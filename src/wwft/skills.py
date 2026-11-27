@@ -15,6 +15,8 @@ class Skill(BaseModel):
     name: str
     aliases: list[str]
     stack: bool
+    # Skills nearly every job lists (Git, Linux, SQL, CI/CD) say nothing about fit.
+    scored: bool = True
 
 
 @cache

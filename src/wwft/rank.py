@@ -1,5 +1,6 @@
 """The match score: skills you have among those the job names, closeness to your resume, and recency."""
 
+import re
 from datetime import date
 from typing import Any
 
@@ -18,12 +19,17 @@ def recency(posted_at: str | None, today: date) -> float:
 
 
 def keyword_match(job: dict[str, Any], mine: set[str]) -> tuple[float, list[str], list[str]]:
-    """Share of the skills the job names that you have, with the matched and missing ones."""
-    named = set(skills.find_skills(f"{job['title']}\n{job['description']}"))
-    if not named:
-        return NEUTRAL, [], []
+    """Share of the skills the job names that you have, smoothed so naming one skill proves little.
+
+    The company's name is left out ("GitLab" is not a Git requirement), and so are skills nearly every
+    job lists. (matched + 1) / (named + 2) is neutral when the job names none.
+    """
+    text = f"{job['title']}\n{job['description']}"
+    if job["company"]:
+        text = re.sub(re.escape(job["company"]), " ", text, flags=re.IGNORECASE)
+    named = {s for s in skills.find_skills(text) if skills.taxonomy()[s].scored}
     matched, missing = sorted(named & mine), sorted(named - mine)
-    return len(matched) / len(named), matched, missing
+    return (len(matched) + 1) / (len(named) + 2), matched, missing
 
 
 def scaled(values: dict[int, float]) -> dict[int, float]:

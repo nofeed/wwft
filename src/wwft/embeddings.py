@@ -13,6 +13,8 @@ import numpy as np
 if TYPE_CHECKING:
     from fastembed import TextEmbedding
 
+    from wwft.packs import RoleFamily
+
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 E5_SMALL = "intfloat/multilingual-e5-small-int8"
 OFF = "off"
@@ -84,6 +86,12 @@ def resume_vector(name: str, cache_dir: Path, text: str) -> np.ndarray:
 def job_text(job: dict[str, Any], name: str) -> str:
     _, passage = PREFIXES.get(name, ("", ""))
     return f"{passage}{job['title']}\n{job['description'][:CHUNK_CHARS]}"
+
+
+def family_text(family: "RoleFamily", name: str) -> str:
+    _, passage = PREFIXES.get(name, ("", ""))
+    words = [word for locale_words in family.synonyms.values() for word in locale_words]
+    return f"{passage}{family.name}. {family.description} {', '.join(words)}"
 
 
 def job_vectors(

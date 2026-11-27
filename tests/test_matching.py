@@ -4,6 +4,7 @@ import pytest
 import respx
 from conftest import RESUMES
 
+import wwft.search as search
 from wwft import embeddings, rank
 from wwft.onboarding import import_resume
 from wwft.search import SearchFilters, search_jobs
@@ -167,3 +168,25 @@ def test_scaled_is_neutral_without_spread():
 
 def test_canonical_keeps_unknown_skills():
     assert (canonical("Node.js"), canonical("COBOL")) == ("javascript", "cobol")
+
+
+def test_company_names_and_noise_skills_do_not_count():
+    job = {"title": "Demo Architect", "company": "GitLab", "description": "Show GitLab and Git on Linux."}
+    assert rank.keyword_match(job, {"git"}) == (0.5, [], [])
+
+
+def test_one_named_skill_proves_less_than_many():
+    one = {"title": "x", "company": None, "description": "Python."}
+    many = {"title": "x", "company": None, "description": "Python, Django, PostgreSQL, Redis, Docker, Java."}
+    mine = {"python", "postgresql", "redis", "docker"}
+    assert rank.keyword_match(one, mine)[0] < rank.keyword_match(many, mine)[0]
+
+
+async def test_a_clear_description_sets_another_family_aside(python_resume, monkeypatch):
+    monkeypatch.setattr(search, "FAMILY_MIN_CLOSENESS", 0.0)
+    monkeypatch.setattr(search, "FAMILY_MIN_LEAD", 0.0)
+    with respx.mock(assert_all_called=False) as mock:
+        manager = remotive_job(9, "Produktmanager", "product manager product owner roadmap discovery")
+        mock.get("https://remotive.com/api/remote-jobs").respond(json={"jobs": [manager]})
+        result = await search_jobs(python_resume, SearchFilters(sources=["remotive"]))
+    assert result["set_aside"] == {"other role family (from its description)": 1}

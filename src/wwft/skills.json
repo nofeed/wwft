@@ -283,7 +283,8 @@
       "aliases": [
         "sql"
       ],
-      "stack": false
+      "stack": false,
+      "scored": false
     },
     {
       "id": "graphql",
@@ -350,7 +351,8 @@
       "aliases": [
         "linux"
       ],
-      "stack": false
+      "stack": false,
+      "scored": false
     },
     {
       "id": "git",
@@ -360,7 +362,8 @@
         "github",
         "gitlab"
       ],
-      "stack": false
+      "stack": false,
+      "scored": false
     },
     {
       "id": "ci_cd",
@@ -371,7 +374,8 @@
         "gitlab ci",
         "jenkins"
       ],
-      "stack": false
+      "stack": false,
+      "scored": false
     },
     {
       "id": "pandas",
