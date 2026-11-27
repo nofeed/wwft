@@ -1,10 +1,11 @@
 # wwft — Will Work For Tokens
 
-A local job-search MCP server. It reads your resume, keeps your preferences and (from Phase 1)
-searches job sources whose terms allow API access, so Claude can find and rank jobs for you.
+A local job-search MCP server. It reads your resume, keeps your preferences and searches job
+sources whose terms allow API access, so Claude can find jobs for you in one merged list.
 Everything stays on your machine; no LLM API key is needed.
 
-Status: Phase 0. Setup, preferences and the source plugin interface work; no job sources yet.
+Status: Phase 1a. Search across Adzuna, Remotive, Arbeitnow and Lever career pages works; saved
+searches, job tracking and resume-based ranking come next.
 
 ## Install and set up
 
@@ -23,11 +24,29 @@ else stays `unknown` until you fill it in; the end of setup lists what is still 
 Change any setting later; every change is logged with its date:
 
 ```sh
-wwft set locations "Milan, Turin"
+wwft set locations "Milano, Torino"
 wwft set salary_floor "60000 EUR"
 wwft set spoken_languages "it native, en C1"
+wwft set remote any                  # remote or any also searches remote-only boards
+wwft set disabled_sources arbeitnow  # switch a source off
+wwft set companies "lever:acme"      # add company career boards
 wwft set remote unknown
 ```
+
+## Sources
+
+| Source | Covers | Key |
+| --- | --- | --- |
+| [Adzuna](https://developer.adzuna.com/) | Your market countries (Italy by default), live search | Free `app_id` and `app_key` |
+| [Remotive](https://remotive.com) | Remote jobs; fetched at most every 6 hours and searched locally | None |
+| [Arbeitnow](https://www.arbeitnow.com) | Remote jobs from its mostly German board; cached 6 hours | None |
+| Lever career pages | The Italian companies seeded in the `it` pack, plus your `companies` | None |
+
+Remote-only boards run when `remote` is `remote` or `any`. Their jobs are labelled by the hiring
+region they state: eligible (worldwide, EU, Europe, Italy), set aside (another country or region
+only), or shown with a "hiring region not stated" flag. Nothing is guessed and nothing is dropped
+silently: every search reports how many jobs it set aside and why, which saved preferences it
+applied, and the status of every source.
 
 ## Use it from Claude
 
@@ -49,8 +68,11 @@ Claude Code):
 | `setup` | Setup from the chat: imports the resume, then saves what Claude read from it (each value with its quote, checked against the resume) and what you told it |
 | `update_preferences` | Changes one setting; logged |
 | `status` | Whether setup is complete, which settings are unknown, which keys are configured |
+| `search_jobs` | Searches every active source at once; omitted filters default to your preferences |
+| `get_job` | Full description and every source link for one job |
+| `list_sources` | Each source: active for which markets, needs a key, or off and why |
 
-Every other tool refuses to run until setup is done.
+Every tool except `setup`, `update_preferences` and `status` refuses to run until setup is done.
 
 ## Where files live
 

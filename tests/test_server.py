@@ -10,7 +10,7 @@ from wwft.settings import open_store, setup_complete
 
 def gated_server():
     server = build_server()
-    server.add_tool(lambda: "ran", name="search_jobs")
+    server.add_tool(lambda: "ran", name="gated_probe")
     return server
 
 
@@ -21,11 +21,11 @@ async def call(client, name, args=None):
 
 async def test_other_tools_refuse_until_setup_is_done(resume_file):
     async with Client(gated_server()) as client:
-        assert await call(client, "search_jobs") == (True, SETUP_REQUIRED)
+        assert await call(client, "gated_probe") == (True, SETUP_REQUIRED)
         error, body = await call(client, "status")
         assert not error and body["setup_complete"] is False
         await call(client, "setup", {"resume": str(resume_file("minimal", "md")), "claims": []})
-        assert await call(client, "search_jobs") == (False, "ran")
+        assert await call(client, "gated_probe") == (False, "ran")
 
 
 async def test_setup_in_two_calls_checks_every_quote(resume_file, caplog):
@@ -87,7 +87,7 @@ async def test_stdio_server_end_to_end(resume_file):
     params = StdioServerParameters(command=sys.executable, args=["-m", "wwft", "serve"], env=env)
     async with Client(params) as client:
         tools = {tool.name for tool in (await client.list_tools()).tools}
-        assert tools == {"setup", "update_preferences", "status"}
+        assert tools == {"setup", "update_preferences", "status", "search_jobs", "get_job", "list_sources"}
         error, done = await call(
             client,
             "setup",

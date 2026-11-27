@@ -1,0 +1,143 @@
+{
+  "count": 6,
+  "results": [
+    {
+      "id": "101",
+      "title": "Senior Backend Engineer",
+      "description": "Lavoro ibrido a Milano, Go e Python.",
+      "created": "2026-11-20T09:00:00Z",
+      "redirect_url": "https://www.adzuna.it/details/101",
+      "company": {
+        "display_name": "Acme Italia"
+      },
+      "location": {
+        "display_name": "Milano",
+        "area": [
+          "Italia",
+          "Milano"
+        ]
+      },
+      "salary_min": 50000,
+      "salary_max": 65000,
+      "contract_time": "full_time",
+      "category": {
+        "label": "IT"
+      }
+    },
+    {
+      "id": "102",
+      "title": "Product Manager",
+      "description": "Product role.",
+      "created": "2026-11-21T09:00:00Z",
+      "redirect_url": "https://www.adzuna.it/details/102",
+      "company": {
+        "display_name": "Beta Srl"
+      },
+      "location": {
+        "display_name": "Milano",
+        "area": [
+          "Italia",
+          "Milano"
+        ]
+      },
+      "salary_min": null,
+      "salary_max": null,
+      "contract_time": "full_time",
+      "category": {
+        "label": "IT"
+      }
+    },
+    {
+      "id": "103",
+      "title": "Backend Developer",
+      "description": "Java services.",
+      "created": "2026-11-22T09:00:00Z",
+      "redirect_url": "https://www.adzuna.it/details/103",
+      "company": {
+        "display_name": "Gamma SpA"
+      },
+      "location": {
+        "display_name": "Roma",
+        "area": [
+          "Italia",
+          "Roma"
+        ]
+      },
+      "salary_min": null,
+      "salary_max": null,
+      "contract_time": "full_time",
+      "category": {
+        "label": "IT"
+      }
+    },
+    {
+      "id": "104",
+      "title": "Sviluppatore Backend",
+      "description": "PHP.",
+      "created": "2026-11-23T09:00:00Z",
+      "redirect_url": "https://www.adzuna.it/details/104",
+      "company": {
+        "display_name": "Delta Srl"
+      },
+      "location": {
+        "display_name": "Milano",
+        "area": [
+          "Italia",
+          "Milano"
+        ]
+      },
+      "salary_min": 25000,
+      "salary_max": 30000,
+      "contract_time": "full_time",
+      "category": {
+        "label": "IT"
+      }
+    },
+    {
+      "id": "105",
+      "title": "Software Engineer",
+      "description": "Various systems.",
+      "created": "2026-11-24T09:00:00Z",
+      "redirect_url": "https://www.adzuna.it/details/105",
+      "company": {
+        "display_name": "Epsilon"
+      },
+      "location": {
+        "display_name": "Milano",
+        "area": [
+          "Italia",
+          "Milano"
+        ]
+      },
+      "salary_min": null,
+      "salary_max": null,
+      "contract_time": "full_time",
+      "category": {
+        "label": "IT"
+      }
+    },
+    {
+      "id": "106",
+      "title": "Senior Backend Engineer",
+      "description": "Insurance platform.",
+      "created": "2026-11-10T09:00:00Z",
+      "redirect_url": "https://www.adzuna.it/details/106",
+      "company": {
+        "display_name": "Prima Assicurazioni"
+      },
+      "location": {
+        "display_name": "Milano",
+        "area": [
+          "Italia",
+          "Milano"
+        ]
+      },
+      "salary_min": null,
+      "salary_max": null,
+      "contract_time": "full_time",
+      "category": {
+        "label": "IT"
+      }
+    }
+  ]
+}

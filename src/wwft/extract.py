@@ -2,8 +2,8 @@
 
 import re
 
-from wwft.claims import Claim, normalize
-from wwft.packs import MarketPack
+from wwft.claims import Claim
+from wwft.packs import RoleFamily, family_hits
 
 HEADER_LINES = 15
 MAX_ROLE_FAMILIES = 4
@@ -66,23 +66,15 @@ def remote(text: str) -> Claim | None:
     return Claim(field="remote", value="remote", quotes=[match[0]]) if match else None
 
 
-def role_families(text: str, pack: MarketPack) -> Claim | None:
-    haystack = normalize(text)
-    hits: list[tuple[int, str, str]] = []
-    for family in pack.role_families:
-        words = {normalize(word) for locale_words in family.synonyms.values() for word in locale_words}
-        counts = {word: len(re.findall(rf"\b{re.escape(word)}\b", haystack)) for word in sorted(words)}
-        found = [word for word, count in counts.items() if count]
-        if found:
-            hits.append((sum(counts.values()), family.id, found[0]))
-    if not hits:
+def role_families(text: str, families: list[RoleFamily]) -> Claim | None:
+    top = family_hits(text, families)[:MAX_ROLE_FAMILIES]
+    if not top:
         return None
-    top = sorted(hits, key=lambda hit: -hit[0])[:MAX_ROLE_FAMILIES]
     return Claim(
         field="role_families", value=[fid for _, fid, _ in top], quotes=[quote for _, _, quote in top]
     )
 
 
-def extract_claims(text: str, pack: MarketPack) -> list[Claim]:
-    found = [spoken_languages(text), locations(text), remote(text), role_families(text, pack)]
+def extract_claims(text: str, families: list[RoleFamily]) -> list[Claim]:
+    found = [spoken_languages(text), locations(text), remote(text), role_families(text, families)]
     return [claim for claim in found if claim is not None]

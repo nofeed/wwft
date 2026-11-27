@@ -13,8 +13,8 @@ def _register(monkeypatch, *entries):
     monkeypatch.setattr(sources, "entry_points", lambda group: [EntryPoint(n, v, group) for n, v in entries])
 
 
-def test_no_adapters_ship_in_phase_0():
-    assert discover_sources() == {}
+def test_built_in_adapters_are_registered():
+    assert set(discover_sources()) == {"adzuna", "arbeitnow", "lever", "remotive"}
 
 
 def test_discovers_registered_adapters(monkeypatch):

@@ -12,8 +12,9 @@ from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, Validatio
 
 from wwft import config
 from wwft.db import get_meta, now, open_db, set_meta
-from wwft.packs import DEFAULT_MARKET, load_pack
+from wwft.packs import DEFAULT_MARKET, MarketPack, all_families, load_packs
 from wwft.paths import Paths, resolve_paths
+from wwft.sources import discover_sources
 
 Source = Literal["resume", "user"]
 UNKNOWN = "unknown"
@@ -23,6 +24,7 @@ SETUP_DONE_KEY = "setup_completed_at"
 Remote = Literal["onsite", "hybrid", "remote", "any"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+CompanyRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z]+:[A-Za-z0-9._-]+$")]
 
 
 class SettingError(Exception):
@@ -90,7 +92,7 @@ class Setting:
 SETTINGS: dict[str, Setting] = {
     s.name: s
     for s in (
-        Setting("market", "market pack id, e.g. it", TypeAdapter(NonEmpty), str.strip),
+        Setting("markets", "market pack ids, comma separated, e.g. it", TypeAdapter(list[NonEmpty]), _items),
         Setting("role_families", "role family ids, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting("locations", "cities or regions, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting("remote", "onsite, hybrid, remote or any", TypeAdapter(Remote), str.strip),
@@ -102,12 +104,24 @@ SETTINGS: dict[str, Setting] = {
             _languages,
         ),
         Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
+        Setting(
+            "disabled_sources",
+            "source names to switch off, comma separated",
+            TypeAdapter(list[NonEmpty]),
+            _items,
+        ),
+        Setting(
+            "companies",
+            "extra company boards as ats:slug, comma separated",
+            TypeAdapter(list[CompanyRef]),
+            _items,
+        ),
         Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
         Setting("sources.adzuna.app_key", "Adzuna app key", TypeAdapter(NonEmpty), str.strip, secret=True),
     )
 }
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
-DEFAULTS: dict[str, Any] = {"market": DEFAULT_MARKET}
+DEFAULTS: dict[str, Any] = {"markets": [DEFAULT_MARKET], "disabled_sources": [], "companies": []}
 
 
 def setting(name: str) -> Setting:
@@ -122,14 +136,29 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
         clean = spec.type.dump_python(spec.type.validate_python(value), mode="json")
     except ValidationError as exc:
         raise SettingError(f"invalid value for {name}: {exc.errors()[0]['msg']}") from exc
-    if name == "market":
-        load_pack(clean)
-    if name == "role_families":
-        known = load_pack(current(conn, "market")).family_ids()
-        unknown = [family for family in clean if family not in known]
+    if name == "markets":
+        load_packs(clean)
+    known = _known_values(name, conn)
+    if known is not None:
+        values = [value.split(":", 1)[0] for value in clean] if name == "companies" else clean
+        unknown = [value for value in values if value not in known]
         if unknown:
-            raise SettingError(f"unknown role families {unknown}; known: {', '.join(known)}")
+            raise SettingError(f"unknown {name} {unknown}; known: {', '.join(sorted(known))}")
     return clean
+
+
+def _known_values(name: str, conn: sqlite3.Connection) -> set[str] | None:
+    if name == "role_families":
+        return {family.id for family in all_families(active_packs(conn))}
+    if name == "disabled_sources":
+        return set(discover_sources())
+    if name == "companies":
+        return {adapter.ats for adapter in discover_sources().values() if adapter.ats}
+    return None
+
+
+def active_packs(conn: sqlite3.Connection) -> list[MarketPack]:
+    return load_packs(current(conn, "markets"))
 
 
 def current(conn: sqlite3.Connection, name: str) -> Any:

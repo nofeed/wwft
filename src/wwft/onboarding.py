@@ -3,14 +3,14 @@
 from typing import Any
 
 from wwft.claims import Claim, quotes_found
-from wwft.packs import PackError, load_pack
+from wwft.packs import PackError, all_families
 from wwft.resume import Resume, ResumeError, load_resume, store_resume
 from wwft.settings import (
     PREFERENCES,
     SETTINGS,
     SettingError,
     Store,
-    current,
+    active_packs,
     keys_configured,
     preference_rows,
     setup_complete,
@@ -39,10 +39,10 @@ def check_claims(claims: list[Claim], resume_text: str) -> tuple[list[Claim], li
 
 
 def setup_guide(store: Store) -> dict[str, Any]:
-    pack = load_pack(current(store.conn, "market"))
+    families = all_families(active_packs(store.conn))
     return {
         "settings": {name: spec.help for name, spec in SETTINGS.items()},
-        "role_families": [f.model_dump(include={"id", "name", "description"}) for f in pack.role_families],
+        "role_families": [f.model_dump(include={"id", "name", "description"}) for f in families],
     }
 
 

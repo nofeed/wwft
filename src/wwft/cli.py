@@ -7,7 +7,7 @@ from typing import Any
 from wwft.claims import Claim
 from wwft.extract import extract_claims
 from wwft.onboarding import USER_ERRORS, check_claims, import_resume
-from wwft.packs import load_pack
+from wwft.packs import all_families
 from wwft.resume import ResumeError
 from wwft.server import build_server
 from wwft.settings import (
@@ -16,6 +16,7 @@ from wwft.settings import (
     SETTINGS,
     SettingError,
     Store,
+    active_packs,
     current,
     keys_configured,
     mark_setup_complete,
@@ -24,6 +25,9 @@ from wwft.settings import (
     set_setting,
     unknown_fields,
 )
+
+# markets is asked first; source switches are edited later with `wwft set`.
+ASKED_LATER_OR_NEVER = {"markets", "disabled_sources", "companies"}
 
 
 def _show(value: Any) -> str:
@@ -73,14 +77,14 @@ def _ask_key(store: Store, name: str) -> None:
 
 
 def init(store: Store) -> None:
-    _ask_setting(store, "market", None)
+    _ask_setting(store, "markets", None)
     text = _ask_resume(store)
-    pack = load_pack(current(store.conn, "market"))
-    accepted, _ = check_claims(extract_claims(text, pack), text)
+    families = all_families(active_packs(store.conn))
+    accepted, _ = check_claims(extract_claims(text, families), text)
     claims = {claim.field: claim for claim in accepted}
-    print("\nRole families: " + ", ".join(pack.family_ids()))
+    print("\nRole families: " + ", ".join(family.id for family in families))
     for spec in PREFERENCES:
-        if spec.name != "market":
+        if spec.name not in ASKED_LATER_OR_NEVER:
             _ask_setting(store, spec.name, claims.get(spec.name))
     print()
     for name, spec in SETTINGS.items():

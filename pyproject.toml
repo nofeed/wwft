@@ -26,6 +26,12 @@ dependencies = [
 [project.scripts]
 wwft = "wwft.cli:main"
 
+[project.entry-points."wwft.sources"]
+adzuna = "wwft.sources.adzuna:Adzuna"
+arbeitnow = "wwft.sources.arbeitnow:Arbeitnow"
+lever = "wwft.sources.lever:Lever"
+remotive = "wwft.sources.remotive:Remotive"
+
 [project.entry-points."wwft.packs"]
 it = "wwft.packs:italy"
 

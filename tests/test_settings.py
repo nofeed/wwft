@@ -31,7 +31,9 @@ from wwft.settings import (
             [{"language": "it", "level": "native"}, {"language": "en", "level": "C1"}],
         ),
         ("deal_breakers", "gambling, defence", ["gambling", "defence"]),
-        ("market", "it", "it"),
+        ("markets", "it", ["it"]),
+        ("disabled_sources", "remotive", ["remotive"]),
+        ("companies", "lever:acme", ["lever:acme"]),
     ],
 )
 def test_parse_and_store_each_preference(store, name, text, value):
@@ -47,7 +49,10 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("spoken_languages", "italian", "code and level"),
         ("spoken_languages", "it fluent", "invalid value for spoken_languages"),
         ("remote", "sometimes", "invalid value for remote"),
-        ("role_families", "astronaut", "unknown role families"),
+        ("role_families", "astronaut", "unknown role_families"),
+        ("disabled_sources", "nope", "unknown disabled_sources"),
+        ("companies", "workable:acme", "unknown companies"),
+        ("companies", "acme", "invalid value for companies"),
         ("nope", "x", "unknown setting"),
     ],
 )
@@ -58,7 +63,7 @@ def test_invalid_values_are_refused(store, name, text, message):
 
 def test_unknown_market_is_refused(store):
     with pytest.raises(PackError):
-        set_setting(store, "market", "zz", "user")
+        set_setting(store, "markets", ["zz"], "user")
 
 
 def test_every_change_is_logged_and_unknown_clears(store):

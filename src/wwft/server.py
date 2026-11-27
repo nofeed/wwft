@@ -1,5 +1,6 @@
 """The wwft MCP server over stdio. Every tool except the setup ones refuses until setup is done."""
 
+import logging
 from typing import Any
 
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
@@ -7,9 +8,11 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from wwft import __version__
+from wwft import __version__, jobs
 from wwft.claims import Claim
 from wwft.onboarding import USER_ERRORS, check_claims, import_resume, setup_guide, status
+from wwft.search import SearchFilters, plan
+from wwft.search import search_jobs as run_search
 from wwft.settings import SettingError, mark_setup_complete, open_store, set_setting, setup_complete
 
 ALWAYS_ALLOWED = frozenset({"setup", "update_preferences", "status"})
@@ -74,9 +77,39 @@ def setup_status() -> dict[str, Any]:
         return status(store)
 
 
+async def search_jobs(filters: SearchFilters | None = None) -> dict[str, Any]:
+    """Search every active job source at once; omitted filters default to your saved preferences.
+
+    Returns compact rows (use get_job for the full description), how many jobs were set aside and why,
+    which preferences were applied, and the status of every source (fetched, cached or failed).
+    """
+    with open_store() as store:
+        return await run_search(store, filters or SearchFilters())
+
+
+def get_job(job_id: int) -> dict[str, Any]:
+    """Full detail for one job: description, salary, every source listing with its link and dates."""
+    with open_store() as store:
+        found = jobs.load_jobs(store.conn, {job_id})
+    if not found:
+        raise ToolError(f"no job with id {job_id}")
+    return found[0]
+
+
+def list_sources() -> list[dict[str, Any]]:
+    """Every installed job source: active for which markets, needs a key, or off and why."""
+    with open_store() as store:
+        return plan(store)[1]
+
+
 def build_server() -> MCPServer:
+    # httpx logs every request URL at INFO, and some sources take their API key in the URL.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     server = MCPServer("wwft", version=__version__, middleware=[setup_gate])
     server.add_tool(setup)
     server.add_tool(update_preferences)
     server.add_tool(setup_status, name="status")
+    server.add_tool(search_jobs)
+    server.add_tool(get_job)
+    server.add_tool(list_sources)
     return server
