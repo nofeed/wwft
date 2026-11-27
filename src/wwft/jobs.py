@@ -6,17 +6,18 @@ import sqlite3
 from typing import Any
 
 from wwft.claims import normalize
+from wwft.companies import normalize_company
 from wwft.sources import JobListing
 
 _SPLIT = re.compile(r"[,(/]")
 
 
 def dedupe_key(job: JobListing) -> str:
-    """Exact match on company, title and city; a listing with no company only matches itself."""
+    """Exact match on company (legal form ignored), title and city; no company only matches itself."""
     if not job.company:
         return f"{job.source}:{job.source_id}"
     city = _SPLIT.split(job.location or "", maxsplit=1)[0]
-    return "|".join(normalize(part) for part in (job.company, job.title, city))
+    return "|".join((normalize_company(job.company), normalize(job.title), normalize(city)))
 
 
 def _job_id(conn: sqlite3.Connection, job: JobListing, seen_at: str) -> int:
