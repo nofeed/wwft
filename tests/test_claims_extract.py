@@ -42,6 +42,7 @@ def test_english_resume_prefills_only_stated_values():
         "locations": ["Turin, Italy"],
         "remote": "remote",
         "role_families": ["backend", "platform"],
+        "skills": ["python", "go", "java", "postgresql", "kubernetes"],
     }
 
 

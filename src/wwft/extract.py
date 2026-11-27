@@ -4,6 +4,7 @@ import re
 
 from wwft.claims import Claim
 from wwft.packs import RoleFamily, family_hits
+from wwft.skills import find_skills
 
 HEADER_LINES = 15
 MAX_ROLE_FAMILIES = 4
@@ -78,6 +79,17 @@ def role_families(text: str, families: list[RoleFamily]) -> Claim | None:
     )
 
 
+def skills(text: str) -> Claim | None:
+    found = find_skills(text)
+    return Claim(field="skills", value=list(found), quotes=list(found.values())) if found else None
+
+
 def extract_claims(text: str, families: list[RoleFamily]) -> list[Claim]:
-    found = [spoken_languages(text), locations(text), remote(text), role_families(text, families)]
+    found = [
+        spoken_languages(text),
+        locations(text),
+        remote(text),
+        role_families(text, families),
+        skills(text),
+    ]
     return [claim for claim in found if claim is not None]

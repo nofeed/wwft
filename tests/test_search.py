@@ -10,6 +10,7 @@ from mcp import Client
 from support.source_mocks import mock_sources
 
 import wwft.search as search
+from wwft import embeddings
 from wwft.search import Judge, SearchFilters, plan, search_jobs
 from wwft.server import build_server
 from wwft.settings import mark_setup_complete, set_setting
@@ -60,9 +61,9 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     }
     jobs = _by_title(result)
     assert result["total"] == len(jobs) == 7
-    assert [len(job["flags"]) for job in result["jobs"]] == sorted(
-        len(job["flags"]) for job in result["jobs"]
-    )
+    scores = [job["score"] for job in result["jobs"]]
+    assert scores == sorted(scores, reverse=True)
+    assert result["ranking"] == {"model": embeddings.DEFAULT_MODEL, "semantic": "no resume or no jobs"}
     merged = jobs[("Senior Backend Engineer", "Prima Assicurazioni")]
     assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever career pages"]
     assert merged["posted_at"] == "2025-11-24"
@@ -170,7 +171,7 @@ def test_own_companies_add_boards(store):
 
 
 def test_age_and_work_mode_checks():
-    judge = Judge(SearchFilters(posted_within_days=7, remote="hybrid"), [], {"it"}, None, set())
+    judge = Judge(SearchFilters(posted_within_days=7, remote="hybrid"), [], {"it"}, None, set(), set())
     today = date.today().isoformat()
     old = (date.today() - timedelta(days=30)).isoformat()
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,

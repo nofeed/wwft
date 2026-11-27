@@ -1,9 +1,13 @@
+import re
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 
+import numpy as np
 import pytest
 from support.documents import write_docx, write_pdf
 
+from wwft import embeddings
 from wwft.settings import Store, open_store
 
 RESUMES = Path(__file__).parent / "fixtures" / "resumes"
@@ -16,6 +20,23 @@ def wwft_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for name in ("WWFT_ADZUNA_APP_ID", "WWFT_ADZUNA_APP_KEY"):
         monkeypatch.delenv(name, raising=False)
     return home
+
+
+@pytest.fixture(autouse=True)
+def fake_model(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """A bag-of-words stand-in for the embedding model: deterministic, offline, no download."""
+    calls: list[list[str]] = []
+
+    def encode(name: str, cache_dir: Path, texts: list[str]) -> np.ndarray:
+        calls.append(texts)
+        rows = np.zeros((len(texts), 256), dtype=np.float32)
+        for row, text in zip(rows, texts, strict=True):
+            for word in re.findall(r"\w+", text.lower()):
+                row[zlib.crc32(word.encode()) % 256] += 1
+        return rows / np.maximum(np.linalg.norm(rows, axis=1, keepdims=True), 1e-12)
+
+    monkeypatch.setattr(embeddings, "encode", encode)
+    return calls
 
 
 @pytest.fixture

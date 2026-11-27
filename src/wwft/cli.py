@@ -4,6 +4,7 @@ import argparse
 import sys
 from typing import Any
 
+from wwft import embeddings
 from wwft.claims import Claim
 from wwft.extract import extract_claims
 from wwft.onboarding import USER_ERRORS, check_claims, import_resume
@@ -27,7 +28,7 @@ from wwft.settings import (
 )
 
 # markets is asked first; source switches are edited later with `wwft set`.
-ASKED_LATER_OR_NEVER = {"markets", "disabled_sources", "companies"}
+ASKED_LATER_OR_NEVER = {"markets", "embedding_model", "disabled_sources", "companies"}
 
 
 def _show(value: Any) -> str:
@@ -76,6 +77,17 @@ def _ask_key(store: Store, name: str) -> None:
         set_setting(store, name, answer, "user")
 
 
+def _warm_up_model(store: Store) -> None:
+    name = current(store.conn, "embedding_model")
+    if name == embeddings.OFF:
+        return
+    print(f"\nLoading the ranking model {name} (downloads once)...")
+    try:
+        embeddings.encode(name, store.paths.cache_dir, ["warm up"])
+    except embeddings.MODEL_ERRORS as exc:
+        print(f"  could not load it ({type(exc).__name__}); searches will rank by skills and date")
+
+
 def init(store: Store) -> None:
     _ask_setting(store, "markets", None)
     text = _ask_resume(store)
@@ -90,6 +102,7 @@ def init(store: Store) -> None:
     for name, spec in SETTINGS.items():
         if spec.secret:
             _ask_key(store, name)
+    _warm_up_model(store)
     mark_setup_complete(store.conn)
     unknown = unknown_fields(store.conn)
     print("\nSetup complete." + (f" Still unknown: {', '.join(unknown)}." if unknown else ""))

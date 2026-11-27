@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from wwft import cli, config
+from wwft import cli, config, embeddings
 from wwft.settings import open_store, preference_rows, setup_complete, unknown_fields
 
 
@@ -30,6 +30,7 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
         "",  # market: keep it
         str(resume_file("en", "pdf")),
         "",  # role families: accept backend, platform
+        "",  # skills: accept what the resume names
         "Turin, Milan",  # locations: change
         "",  # remote: accept
         "a lot",  # salary floor: invalid, asked again
@@ -57,7 +58,12 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
 
 def test_init_retries_a_bad_resume_and_reads_italian_docx(answers, resume_file, tmp_path, capsys):
     answers(
-        "", str(tmp_path / "missing.pdf"), "https://www.linkedin.com/in/x", str(resume_file("it", "docx")), ""
+        "",
+        str(tmp_path / "missing.pdf"),
+        "https://www.linkedin.com/in/x",
+        str(resume_file("it", "docx")),
+        "",
+        "",
     )
     assert cli.main(["init"]) == 1  # answers run out at locations: cancelled
     out = capsys.readouterr().out
@@ -66,25 +72,24 @@ def test_init_retries_a_bad_resume_and_reads_italian_docx(answers, resume_file, 
 
 
 def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_file, capsys):
-    answers("", str(resume_file("minimal", "md")), *[""] * 8)
+    answers("", str(resume_file("minimal", "md")), *[""] * 9)
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
     assert "the resume says" not in out
-    assert (
-        "Still unknown: role_families, locations, remote, salary_floor, spoken_languages, deal_breakers."
-        in out
-    )
+    assert "Loading the ranking model" in out
+    unknown = "role_families, skills, locations, remote, salary_floor, spoken_languages, deal_breakers"
+    assert f"Still unknown: {unknown}." in out
 
 
 def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
-    answers("remote", "", str(resume_file("minimal", "md")), *[""] * 8)
+    answers("remote", "", str(resume_file("minimal", "md")), *[""] * 9)
     assert cli.main(["init"]) == 0
     assert "Remote jobs aren't a market" in capsys.readouterr().out
 
 
 def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     cli.main(["set", "deal_breakers", "gambling"])
-    answers("", str(resume_file("minimal", "md")), *[""] * 8)
+    answers("", str(resume_file("minimal", "md")), *[""] * 9)
     cli.main(["init"])
     assert "[gambling]" in capsys.readouterr().out
     with open_store() as store:
@@ -113,3 +118,21 @@ def test_serve_is_the_default(monkeypatch, argv):
     monkeypatch.setattr(cli, "build_server", lambda: type("S", (), {"run": lambda self, t: runs.append(t)})())
     assert cli.main(argv) == 0
     assert runs == ["stdio"]
+
+
+def test_init_goes_on_when_the_model_cannot_load(answers, resume_file, capsys, monkeypatch):
+    def offline(*args):
+        raise OSError("no network")
+
+    monkeypatch.setattr(embeddings, "encode", offline)
+    answers("", str(resume_file("minimal", "md")), *[""] * 9)
+    assert cli.main(["init"]) == 0
+    assert "could not load it (OSError); searches will rank by skills and date" in capsys.readouterr().out
+
+
+def test_init_skips_the_model_when_ranking_is_off(answers, resume_file, capsys, fake_model):
+    cli.main(["set", "embedding_model", "off"])
+    answers("", str(resume_file("minimal", "md")), *[""] * 9)
+    assert cli.main(["init"]) == 0
+    assert "Loading the ranking model" not in capsys.readouterr().out
+    assert fake_model == []

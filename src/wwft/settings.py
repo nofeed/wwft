@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
 
-from wwft import config
+from wwft import config, embeddings, skills
 from wwft.db import get_meta, now, open_db, set_meta
 from wwft.extract import CODE_BY_NAME, cefr_level
 from wwft.packs import DEFAULT_MARKET, MarketPack, PackError, all_families, load_packs
@@ -103,6 +103,12 @@ SETTINGS: dict[str, Setting] = {
     for s in (
         Setting("markets", "country packs, comma separated, e.g. it", TypeAdapter(list[NonEmpty]), _items),
         Setting("role_families", "role family ids, comma separated", TypeAdapter(list[NonEmpty]), _items),
+        Setting(
+            "skills",
+            "languages, frameworks and tools you know, comma separated",
+            TypeAdapter(list[NonEmpty]),
+            _items,
+        ),
         Setting("locations", "cities or regions, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting("remote", "onsite, hybrid, remote or any", TypeAdapter(Remote), str.strip),
         Setting("salary_floor", "yearly gross, e.g. 60000 EUR", TypeAdapter(SalaryFloor), _salary),
@@ -113,6 +119,7 @@ SETTINGS: dict[str, Setting] = {
             _languages,
         ),
         Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
+        Setting("embedding_model", "ranking model, or off", TypeAdapter(NonEmpty), str.strip),
         Setting(
             "disabled_sources",
             "source names to switch off, comma separated",
@@ -130,7 +137,12 @@ SETTINGS: dict[str, Setting] = {
     )
 }
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
-DEFAULTS: dict[str, Any] = {"markets": [DEFAULT_MARKET], "disabled_sources": [], "companies": []}
+DEFAULTS: dict[str, Any] = {
+    "markets": [DEFAULT_MARKET],
+    "embedding_model": embeddings.DEFAULT_MODEL,
+    "disabled_sources": [],
+    "companies": [],
+}
 
 
 def setting(name: str) -> Setting:
@@ -145,6 +157,12 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
         clean = spec.type.dump_python(spec.type.validate_python(value), mode="json")
     except ValidationError as exc:
         raise SettingError(f"invalid value for {name}: {exc.errors()[0]['msg']}") from exc
+    if name == "skills":
+        clean = list(dict.fromkeys(skills.canonical(value) for value in clean))
+    if name == "embedding_model" and clean not in embeddings.supported_models():
+        raise SettingError(
+            f"unknown model {clean!r}; use off, {embeddings.DEFAULT_MODEL} or {embeddings.E5_SMALL}"
+        )
     if name == "markets":
         try:
             load_packs(clean)

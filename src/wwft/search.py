@@ -9,12 +9,15 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
-from wwft import __version__, config, jobs
+from wwft import __version__, config, embeddings, jobs, rank
 from wwft.claims import normalize
 from wwft.db import now
 from wwft.eligibility import eligibility
+from wwft.onboarding import prefill_skills
 from wwft.packs import Company, all_families, family_hits
+from wwft.resume import latest_resume_text
 from wwft.settings import Remote, Store, active_packs, current
+from wwft.skills import display, required_stack
 from wwft.sources import REMOTE_SCOPE, SOURCE_ERRORS, SearchQuery, SourceAdapter, discover_sources
 
 SOURCE_TIMEOUT_SECONDS = 10
@@ -138,6 +141,7 @@ class Judge:
     countries: set[str]
     query_ids: set[int] | None
     remote_ids: set[int]
+    skills: set[str]
 
     def verdict(self, job: dict[str, Any]) -> tuple[str | None, list[str]]:
         """(reason it is set aside, or None) and the flags it is shown with."""
@@ -146,6 +150,7 @@ class Judge:
             self._eligible,
             self._query,
             self._family,
+            self._stack,
             self._work_mode,
             self._location,
             self._salary,
@@ -180,6 +185,12 @@ class Judge:
             flags.append("role family unclear")
             return None
         return None if hits & set(self.filters.role_families) else "other role family"
+
+    def _stack(self, job: dict[str, Any], flags: list[str]) -> str | None:
+        needed = required_stack(job["title"], job["description"]) if self.skills else set()
+        if not needed or needed & self.skills:
+            return None
+        return f"needs {' or '.join(sorted(display(s) for s in needed))}, not on your resume"
 
     def _work_mode(self, job: dict[str, Any], flags: list[str]) -> str | None:
         accepted = ACCEPTED_WORK_MODES.get(self.filters.remote or "any")
@@ -243,7 +254,26 @@ def _keywords(store: Store, filters: SearchFilters) -> list[str]:
     return [word for family in chosen for word in family.keywords]
 
 
+def _semantic(store: Store, kept: list[dict[str, Any]]) -> tuple[dict[int, float], dict[str, str]]:
+    """Resume-to-job closeness scaled within these results, and how ranking was done."""
+    name = current(store.conn, "embedding_model")
+    text = latest_resume_text(store)
+    if name == embeddings.OFF or not text or not kept:
+        return {}, {"model": name, "semantic": "off" if name == embeddings.OFF else "no resume or no jobs"}
+    try:
+        resume = embeddings.resume_vector(name, store.paths.cache_dir, text)
+        vectors = embeddings.job_vectors(store.conn, name, store.paths.cache_dir, kept)
+    except embeddings.MODEL_ERRORS as exc:
+        return {}, {
+            "model": name,
+            "semantic": f"unavailable ({type(exc).__name__}): skills and date only",
+        }
+    closeness = {job_id: float(vector @ resume) for job_id, vector in vectors.items()}
+    return rank.scaled(closeness), {"model": name, "semantic": "on"}
+
+
 async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
+    prefill_skills(store)
     filters, applied = _apply_preferences(store, requested)
     tasks, _ = plan(store)
     if filters.sources is not None:
@@ -267,16 +297,23 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
         {p.country.lower() for p in active_packs(store.conn)},
         jobs.matching_ids(store.conn, filters.query) if filters.query.strip() else None,
         remote_ids,
+        set(current(store.conn, "skills") or []),
     )
     names = {name: adapter.display_name for name, adapter in discover_sources().items()}
-    kept, set_aside = [], Counter[str]()
+    passed, set_aside = [], Counter[str]()
     for job in sorted(jobs.load_jobs(store.conn, ids), key=lambda j: j["posted_at"] or "", reverse=True):
         reason, flags = judge.verdict(job)
         if reason:
             set_aside[reason] += 1
         else:
-            kept.append(_row(job, flags, names))
-    kept.sort(key=lambda row: len(row["flags"]))  # stable: clean matches first, newest first within
+            passed.append((job, flags))
+    semantic, ranking = _semantic(store, [job for job, _ in passed])
+    today = date.today()
+    kept = [
+        _row(job, flags, names) | rank.score(job, judge.skills, semantic.get(job["id"], rank.NEUTRAL), today)
+        for job, flags in passed
+    ]
+    kept.sort(key=lambda row: row["score"], reverse=True)  # stable: newest first among equal scores
     start = int(filters.cursor or 0)
     page = kept[start : start + filters.limit]
     approximate = [f for f in ("query", "role_families", "locations") if getattr(filters, f)]
@@ -285,6 +322,7 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
         "total": len(kept),
         "next_cursor": str(start + filters.limit) if start + filters.limit < len(kept) else None,
         "set_aside": dict(set_aside),
+        "ranking": ranking,
         "sources": list(reports),
         "applied_preferences": applied,
         "approximate_filters": approximate,

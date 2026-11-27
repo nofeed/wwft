@@ -2,17 +2,20 @@
 
 from typing import Any
 
+from wwft import extract
 from wwft.claims import Claim, quotes_found
 from wwft.packs import PackError, all_families
-from wwft.resume import Resume, ResumeError, load_resume, store_resume
+from wwft.resume import Resume, ResumeError, latest_resume_text, load_resume, store_resume
 from wwft.settings import (
     PREFERENCES,
     SETTINGS,
     SettingError,
     Store,
     active_packs,
+    current,
     keys_configured,
     preference_rows,
+    set_setting,
     setup_complete,
     unknown_fields,
 )
@@ -53,3 +56,13 @@ def status(store: Store) -> dict[str, Any]:
         "preferences": preference_rows(store.conn),
         "keys_configured": keys_configured(store.paths),
     }
+
+
+def prefill_skills(store: Store) -> None:
+    """For setups made before skills existed: take them from the stored resume, quote-checked like init."""
+    text = latest_resume_text(store)
+    if current(store.conn, "skills") is not None or not text:
+        return
+    accepted, _ = check_claims([c for c in [extract.skills(text)] if c], text)
+    for claim in accepted:
+        set_setting(store, claim.field, claim.value, "resume", claim.quotes)
