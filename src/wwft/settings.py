@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, Validatio
 
 from wwft import config
 from wwft.db import get_meta, now, open_db, set_meta
+from wwft.extract import CODE_BY_NAME, cefr_level
 from wwft.packs import DEFAULT_MARKET, MarketPack, PackError, all_families, load_packs
 from wwft.paths import Paths, resolve_paths
 from wwft.sources import discover_sources
@@ -61,11 +62,19 @@ def _items(text: str) -> list[str]:
     return [item.strip() for item in text.split(",") if item.strip()]
 
 
+def _language_code(name: str) -> str:
+    name = name.strip().lower()
+    code = name if re.fullmatch(r"[a-z]{2}", name) else CODE_BY_NAME.get(name)
+    if code is None:
+        raise SettingError(f"unknown language {name!r}: use a two-letter code such as it or en")
+    return code
+
+
 def _languages(text: str) -> list[dict[str, str]]:
     pairs = [re.split(r"[:\s]+", item, maxsplit=1) for item in _items(text)]
     if any(len(pair) != 2 for pair in pairs):
-        raise SettingError("write spoken languages as code and level, e.g. it native, en C1")
-    return [{"language": lang.strip().lower(), "level": level.strip()} for lang, level in pairs]
+        raise SettingError("write spoken languages as language and level, e.g. it native, english C1")
+    return [{"language": _language_code(lang), "level": cefr_level(level)} for lang, level in pairs]
 
 
 def _salary(text: str) -> dict[str, Any]:
@@ -99,7 +108,7 @@ SETTINGS: dict[str, Setting] = {
         Setting("salary_floor", "yearly gross, e.g. 60000 EUR", TypeAdapter(SalaryFloor), _salary),
         Setting(
             "spoken_languages",
-            "code and CEFR level, e.g. it native, en C1",
+            "language and CEFR level or native, e.g. it native, english C1",
             TypeAdapter(list[SpokenLanguage]),
             _languages,
         ),

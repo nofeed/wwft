@@ -45,7 +45,8 @@ def test_parse_and_store_each_preference(store, name, text, value):
     ("name", "text", "message"),
     [
         ("salary_floor", "lots", "amount and currency"),
-        ("spoken_languages", "italian", "code and level"),
+        ("spoken_languages", "italian", "language and level"),
+        ("spoken_languages", "klingon C1", "unknown language 'klingon'"),
         ("spoken_languages", "it fluent", "invalid value for spoken_languages"),
         ("remote", "sometimes", "invalid value for remote"),
         ("role_families", "astronaut", "unknown role_families"),
@@ -107,3 +108,13 @@ def test_setup_flag(store):
     assert not setup_complete(store.conn)
     mark_setup_complete(store.conn)
     assert setup_complete(store.conn)
+
+
+def test_spoken_languages_accept_names_and_native_wording(store):
+    text = "it native, english native, Tedesco mother tongue, fr b2"
+    assert set_setting(store, "spoken_languages", parse_text("spoken_languages", text), "user") == [
+        {"language": "it", "level": "native"},
+        {"language": "en", "level": "native"},
+        {"language": "de", "level": "native"},
+        {"language": "fr", "level": "B2"},
+    ]
