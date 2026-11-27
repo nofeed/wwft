@@ -1,0 +1,41 @@
+"""API keys in config.toml, one table per source; WWFT_<SOURCE>_<FIELD> env vars override them."""
+
+import os
+import tomllib
+from typing import Any
+
+import tomli_w
+
+from wwft.paths import Paths
+
+
+def _read(paths: Paths) -> dict[str, Any]:
+    if not paths.config_file.exists():
+        return {}
+    return tomllib.loads(paths.config_file.read_text(encoding="utf-8"))
+
+
+def env_name(source: str, field: str) -> str:
+    return f"WWFT_{source}_{field}".upper()
+
+
+def get_key(paths: Paths, source: str, field: str) -> str | None:
+    from_env = os.environ.get(env_name(source, field))
+    if from_env:
+        return from_env
+    value = _read(paths).get("sources", {}).get(source, {}).get(field)
+    return value or None
+
+
+def set_key(paths: Paths, source: str, field: str, value: str | None) -> None:
+    data = _read(paths)
+    table = data.setdefault("sources", {}).setdefault(source, {})
+    if value is None:
+        table.pop(field, None)
+    else:
+        table[field] = value
+    paths.config_dir.mkdir(parents=True, exist_ok=True)
+    paths.config_file.write_text(tomli_w.dumps(data), encoding="utf-8")
+    # POSIX only; on Windows the file inherits the user profile's ACL.
+    if os.name == "posix":
+        paths.config_file.chmod(0o600)

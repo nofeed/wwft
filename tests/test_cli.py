@@ -1,0 +1,109 @@
+import logging
+
+import pytest
+
+from wwft import cli, config
+from wwft.settings import open_store, preference_rows, setup_complete, unknown_fields
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """Feed `input()` from a list; running out raises EOFError like a closed terminal."""
+
+    def feed(*lines):
+        queue = list(lines)
+
+        def fake_input(prompt=""):
+            print(prompt, end="")
+            if not queue:
+                raise EOFError
+            return queue.pop(0)
+
+        monkeypatch.setattr("builtins.input", fake_input)
+
+    return feed
+
+
+def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplog):
+    caplog.set_level(logging.DEBUG)
+    answers(
+        "",  # market: keep it
+        str(resume_file("en", "pdf")),
+        "",  # role families: accept backend, platform
+        "Turin, Milan",  # locations: change
+        "",  # remote: accept
+        "a lot",  # salary floor: invalid, asked again
+        "55000 EUR",
+        "",  # spoken languages: accept
+        "",  # deal breakers: leave unknown
+        "test-id",  # adzuna app id
+        "",  # adzuna app key: skip
+    )
+    assert cli.main(["init"]) == 0
+    out = capsys.readouterr().out
+    assert 'the resume says "Italian: native"; "English (C1"; "German – B1"' in out
+    assert "amount and currency" in out
+    assert "Still unknown: deal_breakers." in out
+    with open_store() as store:
+        rows = preference_rows(store.conn)
+        assert setup_complete(store.conn)
+        assert unknown_fields(store.conn) == ["deal_breakers"]
+        assert config.get_key(store.paths, "adzuna", "app_id") == "test-id"
+    assert rows["role_families"] == {"value": ["backend", "platform"], "source": "resume"}
+    assert rows["locations"] == {"value": ["Turin", "Milan"], "source": "user"}
+    assert rows["salary_floor"]["value"] == {"amount": 55000, "currency": "EUR"}
+    assert "Example Payments" not in caplog.text
+
+
+def test_init_retries_a_bad_resume_and_reads_italian_docx(answers, resume_file, tmp_path, capsys):
+    answers(
+        "", str(tmp_path / "missing.pdf"), "https://www.linkedin.com/in/x", str(resume_file("it", "docx")), ""
+    )
+    assert cli.main(["init"]) == 1  # answers run out at locations: cancelled
+    out = capsys.readouterr().out
+    assert "could not open" in out and "Save to PDF" in out
+    assert '"Sede: Milano"; "Residenza: Bologna"' in out
+
+
+def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_file, capsys):
+    answers("", str(resume_file("minimal", "md")), *[""] * 8)
+    assert cli.main(["init"]) == 0
+    out = capsys.readouterr().out
+    assert "the resume says" not in out
+    assert (
+        "Still unknown: role_families, locations, remote, salary_floor, spoken_languages, deal_breakers."
+        in out
+    )
+
+
+def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
+    cli.main(["set", "deal_breakers", "gambling"])
+    answers("", str(resume_file("minimal", "md")), *[""] * 8)
+    cli.main(["init"])
+    assert "[gambling]" in capsys.readouterr().out
+    with open_store() as store:
+        assert preference_rows(store.conn)["deal_breakers"]["value"] == ["gambling"]
+
+
+def test_set(capsys):
+    assert cli.main(["set", "spoken_languages", "it native, en C1"]) == 0
+    assert cli.main(["set", "sources.adzuna.app_key", "test-key"]) == 0
+    assert cli.main(["set", "remote", "unknown"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "spoken_languages = it native, en C1",
+        "sources.adzuna.app_key = <redacted>",
+        "remote = unknown",
+    ]
+
+
+def test_set_refuses_invalid_values(capsys):
+    assert cli.main(["set", "salary_floor", "lots"]) == 1
+    assert "amount and currency" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [[], ["serve"]])
+def test_serve_is_the_default(monkeypatch, argv):
+    runs = []
+    monkeypatch.setattr(cli, "build_server", lambda: type("S", (), {"run": lambda self, t: runs.append(t)})())
+    assert cli.main(argv) == 0
+    assert runs == ["stdio"]

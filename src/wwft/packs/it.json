@@ -1,0 +1,135 @@
+{
+  "id": "it",
+  "version": 1,
+  "name": "Italy",
+  "country": "IT",
+  "locales": ["en", "it"],
+  "role_families": [
+    {
+      "id": "backend",
+      "name": "Backend",
+      "description": "Server-side services, APIs and the data stores behind them.",
+      "synonyms": {
+        "en": ["backend developer", "backend engineer", "back-end developer", "back-end engineer", "server-side developer", "api developer"],
+        "it": ["sviluppatore backend", "sviluppatrice backend", "programmatore backend", "ingegnere backend"]
+      }
+    },
+    {
+      "id": "frontend",
+      "name": "Frontend",
+      "description": "Browser user interfaces and the web client stack.",
+      "synonyms": {
+        "en": ["frontend developer", "frontend engineer", "front-end developer", "front-end engineer", "ui developer", "web developer"],
+        "it": ["sviluppatore frontend", "sviluppatrice frontend", "programmatore frontend", "sviluppatore web"]
+      }
+    },
+    {
+      "id": "fullstack",
+      "name": "Full-stack",
+      "description": "Both server-side and client-side work on the same product.",
+      "synonyms": {
+        "en": ["full-stack developer", "full stack developer", "fullstack developer", "full-stack engineer", "full stack engineer"],
+        "it": ["sviluppatore full stack", "sviluppatrice full stack", "programmatore full stack"]
+      }
+    },
+    {
+      "id": "mobile",
+      "name": "Mobile",
+      "description": "Native or cross-platform apps for iOS and Android.",
+      "synonyms": {
+        "en": ["mobile developer", "mobile engineer", "ios developer", "android developer", "ios engineer", "android engineer"],
+        "it": ["sviluppatore mobile", "sviluppatrice mobile", "sviluppatore ios", "sviluppatore android"]
+      }
+    },
+    {
+      "id": "platform",
+      "name": "Platform / DevOps / SRE",
+      "description": "Infrastructure, deployment, reliability and internal developer platforms.",
+      "synonyms": {
+        "en": ["platform engineer", "devops engineer", "site reliability engineer", "sre", "infrastructure engineer", "cloud engineer"],
+        "it": ["ingegnere devops", "sistemista devops", "ingegnere cloud", "sistemista cloud"]
+      }
+    },
+    {
+      "id": "data_engineering",
+      "name": "Data engineering",
+      "description": "Pipelines, warehouses and the systems that move and store data.",
+      "synonyms": {
+        "en": ["data engineer", "analytics engineer", "etl developer", "big data engineer"],
+        "it": ["ingegnere dei dati", "sviluppatore etl"]
+      }
+    },
+    {
+      "id": "data_science",
+      "name": "Data science and analytics",
+      "description": "Statistical analysis, experimentation and reporting on data.",
+      "synonyms": {
+        "en": ["data scientist", "data analyst", "business intelligence analyst", "bi developer"],
+        "it": ["analista dati", "analista di dati", "scienziato dei dati"]
+      }
+    },
+    {
+      "id": "ml_ai",
+      "name": "ML / AI",
+      "description": "Building, training and deploying machine learning and AI systems.",
+      "synonyms": {
+        "en": ["machine learning engineer", "ml engineer", "ai engineer", "mlops engineer", "research engineer"],
+        "it": ["ingegnere machine learning", "ingegnere intelligenza artificiale", "sviluppatore ai"]
+      }
+    },
+    {
+      "id": "qa",
+      "name": "QA and test",
+      "description": "Test automation, quality assurance and release verification.",
+      "synonyms": {
+        "en": ["qa engineer", "test engineer", "test automation engineer", "sdet", "quality assurance engineer"],
+        "it": ["tester", "collaudatore software", "ingegnere qa"]
+      }
+    },
+    {
+      "id": "security",
+      "name": "Security",
+      "description": "Application, infrastructure and offensive or defensive security.",
+      "synonyms": {
+        "en": ["security engineer", "application security engineer", "penetration tester", "security analyst"],
+        "it": ["esperto di sicurezza informatica", "analista sicurezza", "ingegnere sicurezza"]
+      }
+    },
+    {
+      "id": "embedded",
+      "name": "Embedded",
+      "description": "Firmware and software for devices and constrained hardware.",
+      "synonyms": {
+        "en": ["embedded developer", "embedded engineer", "firmware engineer", "firmware developer"],
+        "it": ["sviluppatore embedded", "sviluppatore firmware", "programmatore embedded"]
+      }
+    },
+    {
+      "id": "engineering_management",
+      "name": "Engineering management",
+      "description": "Leading engineering teams: people, delivery and technical direction.",
+      "synonyms": {
+        "en": ["engineering manager", "head of engineering", "vp of engineering", "cto", "tech lead manager"],
+        "it": ["responsabile sviluppo software", "responsabile tecnico", "direttore tecnico"]
+      }
+    },
+    {
+      "id": "product_management",
+      "name": "Product management",
+      "description": "Owning product direction, discovery and prioritisation.",
+      "synonyms": {
+        "en": ["product manager", "product owner", "technical product manager"],
+        "it": ["responsabile di prodotto"]
+      }
+    },
+    {
+      "id": "solutions_engineering",
+      "name": "Solutions / Sales engineering",
+      "description": "Technical pre-sales, customer integrations and solution design.",
+      "synonyms": {
+        "en": ["solutions engineer", "sales engineer", "solutions architect", "customer engineer"],
+        "it": ["tecnico prevendita", "consulente tecnico prevendita"]
+      }
+    }
+  ]
+}

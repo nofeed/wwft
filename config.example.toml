@@ -1,0 +1,12 @@
+# wwft API keys. `wwft init` writes this file for you; this copy only shows its shape.
+# It lives in the config folder (see README), never in the repo.
+# Environment variables override it: WWFT_<SOURCE>_<FIELD>, e.g. WWFT_ADZUNA_APP_ID.
+
+[sources.adzuna]
+# Free keys from https://developer.adzuna.com/
+app_id = ""
+app_key = ""
+
+# Reserved for a future Jooble source.
+# [sources.jooble]
+# api_key = ""

@@ -1,0 +1,28 @@
+"""Prefill claims: a value plus the resume quotes that state it, accepted only when every quote is found."""
+
+import re
+import unicodedata
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+_DASHES = dict.fromkeys(map(ord, "‐‑‒–—−"), "-")
+_LINE_BREAK_HYPHEN = re.compile(r"(\w)-[ \t]*\n\s*(\w)")
+
+
+class Claim(BaseModel):
+    field: str
+    value: Any
+    quotes: list[str] = Field(min_length=1)
+
+
+def normalize(text: str) -> str:
+    """Fold ligatures, hyphenation, dashes, case and whitespace so quotes match extracted text."""
+    text = unicodedata.normalize("NFKC", text).replace("­", "").translate(_DASHES)
+    text = _LINE_BREAK_HYPHEN.sub(r"\1\2", text).replace("-", " ")
+    return " ".join(text.casefold().split())
+
+
+def quotes_found(claim: Claim, resume_text: str) -> bool:
+    haystack = normalize(resume_text)
+    return all(normalize(quote) and normalize(quote) in haystack for quote in claim.quotes)

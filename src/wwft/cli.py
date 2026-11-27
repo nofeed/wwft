@@ -1,0 +1,127 @@
+"""Command line: `wwft init`, `wwft set FIELD VALUE`, and `wwft serve` (also the default)."""
+
+import argparse
+import sys
+from typing import Any
+
+from wwft.claims import Claim
+from wwft.extract import extract_claims
+from wwft.onboarding import USER_ERRORS, check_claims, import_resume
+from wwft.packs import load_pack
+from wwft.resume import ResumeError
+from wwft.server import build_server
+from wwft.settings import (
+    PREFERENCES,
+    REDACTED,
+    SETTINGS,
+    SettingError,
+    Store,
+    current,
+    keys_configured,
+    mark_setup_complete,
+    open_store,
+    parse_text,
+    set_setting,
+    unknown_fields,
+)
+
+
+def _show(value: Any) -> str:
+    if isinstance(value, list):
+        return ", ".join(_show(item) for item in value)
+    if isinstance(value, dict):
+        return " ".join(str(item) for item in value.values())
+    return str(value)
+
+
+def _ask(prompt: str) -> str:
+    return input(prompt).strip()
+
+
+def _ask_setting(store: Store, name: str, claim: Claim | None) -> None:
+    spec = SETTINGS[name]
+    default = claim.value if claim else current(store.conn, name)
+    if claim:
+        print(f"\n{name}: the resume says " + "; ".join(f'"{quote}"' for quote in claim.quotes))
+    shown = f" [{_show(default)}]" if default is not None else " [unknown]"
+    while True:
+        answer = _ask(f"{name} ({spec.help}){shown}: ")
+        try:
+            if answer:
+                set_setting(store, name, parse_text(name, answer), "user")
+            elif claim:
+                set_setting(store, name, claim.value, "resume", claim.quotes)
+            return
+        except SettingError as exc:
+            print(f"  {exc}")
+
+
+def _ask_resume(store: Store) -> str:
+    while True:
+        source = _ask("Resume file (PDF, DOCX, Markdown) or URL: ")
+        try:
+            return import_resume(store, source).text
+        except ResumeError as exc:
+            print(f"  {exc}")
+
+
+def _ask_key(store: Store, name: str) -> None:
+    configured = keys_configured(store.paths)[name]
+    answer = _ask(f"{SETTINGS[name].help}{' [configured]' if configured else ''} (Enter to skip): ")
+    if answer:
+        set_setting(store, name, answer, "user")
+
+
+def init(store: Store) -> None:
+    _ask_setting(store, "market", None)
+    text = _ask_resume(store)
+    pack = load_pack(current(store.conn, "market"))
+    accepted, _ = check_claims(extract_claims(text, pack), text)
+    claims = {claim.field: claim for claim in accepted}
+    print("\nRole families: " + ", ".join(pack.family_ids()))
+    for spec in PREFERENCES:
+        if spec.name != "market":
+            _ask_setting(store, spec.name, claims.get(spec.name))
+    print()
+    for name, spec in SETTINGS.items():
+        if spec.secret:
+            _ask_key(store, name)
+    mark_setup_complete(store.conn)
+    unknown = unknown_fields(store.conn)
+    print("\nSetup complete." + (f" Still unknown: {', '.join(unknown)}." if unknown else ""))
+    print("Change anything later with `wwft set FIELD VALUE` or by asking Claude.")
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="wwft", description="Will Work For Tokens: job-search MCP server.")
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("serve", help="run the MCP server over stdio (the default)")
+    commands.add_parser("init", help="import your resume and set your preferences")
+    set_cmd = commands.add_parser("set", help="change one setting; 'unknown' clears it")
+    set_cmd.add_argument("field", choices=list(SETTINGS))
+    set_cmd.add_argument("value")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    if args.command in (None, "serve"):
+        build_server().run("stdio")
+        return 0
+    try:
+        with open_store() as store:
+            if args.command == "init":
+                init(store)
+            else:
+                value = set_setting(store, args.field, parse_text(args.field, args.value), "user")
+                shown = (
+                    "unknown" if value is None else REDACTED if SETTINGS[args.field].secret else _show(value)
+                )
+                print(f"{args.field} = {shown}")
+    except USER_ERRORS as exc:
+        print(f"wwft: {exc}", file=sys.stderr)
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print("\nwwft: cancelled", file=sys.stderr)
+        return 1
+    return 0
