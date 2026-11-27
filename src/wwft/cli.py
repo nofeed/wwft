@@ -1,10 +1,11 @@
 """Command line: `wwft init`, `wwft set FIELD VALUE`, and `wwft serve` (also the default)."""
 
 import argparse
+import asyncio
 import sys
 from typing import Any
 
-from wwft import embeddings
+from wwft import embeddings, esco
 from wwft.claims import Claim
 from wwft.extract import extract_claims
 from wwft.onboarding import USER_ERRORS, check_claims, import_resume
@@ -77,6 +78,19 @@ def _ask_key(store: Store, name: str) -> None:
         set_setting(store, name, answer, "user")
 
 
+def build_packs(store: Store) -> None:
+    for pack in active_packs(store.conn):
+        print(f"\nBuilding the {pack.name} pack from ESCO (a few minutes, once)...")
+        try:
+            built = asyncio.run(esco.build_pack(pack))
+        except esco.ESCO_ERRORS as exc:
+            print(f"  ESCO is not reachable ({type(exc).__name__}): the pack has no occupation labels yet.")
+            print("  Role matching uses wwft's own family names until `wwft pack build` works.")
+            continue
+        found, skipped = built["occupations"], built["skipped"]
+        print(f"  {found} occupations ({skipped} skipped by ESCO errors). ESCO, © European Union.")
+
+
 def _warm_up_model(store: Store) -> None:
     name = current(store.conn, "embedding_model")
     if name == embeddings.OFF:
@@ -102,6 +116,7 @@ def init(store: Store) -> None:
     for name, spec in SETTINGS.items():
         if spec.secret:
             _ask_key(store, name)
+    build_packs(store)
     _warm_up_model(store)
     mark_setup_complete(store.conn)
     unknown = unknown_fields(store.conn)
@@ -117,6 +132,8 @@ def _parser() -> argparse.ArgumentParser:
     set_cmd = commands.add_parser("set", help="change one setting; 'unknown' clears it")
     set_cmd.add_argument("field", choices=list(SETTINGS))
     set_cmd.add_argument("value")
+    pack_cmd = commands.add_parser("pack", help="market packs")
+    pack_cmd.add_argument("action", choices=["build"], help="fetch ESCO occupation labels for your markets")
     return parser
 
 
@@ -129,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
         with open_store() as store:
             if args.command == "init":
                 init(store)
+            elif args.command == "pack":
+                build_packs(store)
             else:
                 value = set_setting(store, args.field, parse_text(args.field, args.value), "user")
                 shown = (

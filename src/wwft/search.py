@@ -14,7 +14,7 @@ from wwft.claims import normalize
 from wwft.db import now
 from wwft.eligibility import eligibility
 from wwft.onboarding import prefill_skills
-from wwft.packs import Company, RoleFamily, all_families, family_hits
+from wwft.packs import Company, RoleFamily, all_families, family_hits, groups_of, with_subfamilies
 from wwft.resume import latest_resume_text
 from wwft.settings import Remote, Store, active_packs, current
 from wwft.skills import display, required_stack
@@ -181,10 +181,13 @@ class Judge:
         if not self.filters.role_families:
             return None
         hits = {family_id for _, family_id, _ in family_hits(job["title"], self.families)}
-        if not hits:
+        wanted = with_subfamilies(self.filters.role_families, self.families)
+        if hits & wanted:
+            return None
+        if not hits or hits & groups_of(wanted, self.families):
             flags.append("role family unclear")
             return None
-        return None if hits & set(self.filters.role_families) else "other role family"
+        return "other role family"
 
     def _stack(self, job: dict[str, Any], flags: list[str]) -> str | None:
         needed = required_stack(job["title"], job["description"]) if self.skills else set()
@@ -333,7 +336,8 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
             set_aside[reason] += 1
         else:
             passed.append((job, flags))
-    wanted = [family for family in families if family.id in (filters.role_families or [])]
+    wanted_ids = with_subfamilies(filters.role_families or [], families)
+    wanted = [family for family in families if family.id in wanted_ids]
     semantic, ranking = _semantic(store, [job for job, _ in passed], wanted)
     today = date.today()
     kept = [

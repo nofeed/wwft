@@ -21,6 +21,14 @@ plus an optional [Adzuna](https://developer.adzuna.com/) key.
 It prefills a value only when the resume states it outright, and shows the words it found. Everything
 else stays `unknown` until you fill it in; the end of setup lists what is still unknown.
 
+Setup also builds the role pack for your market (`wwft pack build` reruns it). wwft's role families
+(sales, admin and back office, logistics, healthcare, hospitality, drivers and transport, IT and
+software with its subfamilies, and more) are mapped to ISCO-08 occupation groups; the build fetches
+the matching [ESCO](https://esco.ec.europa.eu) occupation names in Italian and English from ESCO's
+public API and keeps them on your machine, so job titles are recognised in many wordings. It takes a
+few minutes once. If ESCO can't be reached, setup still finishes and wwft uses its own family names.
+ESCO occupation data © European Union.
+
 Change any setting later; every change is logged with its date:
 
 ```sh

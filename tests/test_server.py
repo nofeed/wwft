@@ -36,7 +36,8 @@ async def test_setup_in_two_calls_checks_every_quote(resume_file, caplog):
         assert not error
         assert "Sede: Milano" in first["resume_text"]
         assert "claims" in first["instructions"]
-        assert {"id": "fullstack", "name": "Full-stack"}.items() <= first["role_families"][2].items()
+        families = {family["id"]: family["name"] for family in first["role_families"]}
+        assert (families["fullstack"], families["sales"]) == ("Full-stack", "Sales")
         claims = [
             {"field": "locations", "value": ["Milano"], "quotes": ["Sede: Milano"]},
             {

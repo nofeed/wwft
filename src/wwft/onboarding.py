@@ -4,7 +4,7 @@ from typing import Any
 
 from wwft import extract
 from wwft.claims import Claim, quotes_found
-from wwft.packs import PackError, all_families
+from wwft.packs import PackError, all_families, esco_build
 from wwft.resume import Resume, ResumeError, latest_resume_text, load_resume, store_resume
 from wwft.settings import (
     PREFERENCES,
@@ -55,6 +55,11 @@ def status(store: Store) -> dict[str, Any]:
         "unknown_fields": unknown_fields(store.conn),
         "preferences": preference_rows(store.conn),
         "keys_configured": keys_configured(store.paths),
+        "esco_packs": {
+            pack.id: (built or {}).get("fetched_at", "missing: run `wwft pack build`")
+            for pack in active_packs(store.conn)
+            for built in [esco_build(pack.id)]
+        },
     }
 
 

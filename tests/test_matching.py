@@ -185,11 +185,13 @@ def test_one_named_skill_proves_less_than_many():
 async def test_unclear_titles_rank_by_closeness_to_your_families(python_resume):
     with respx.mock(assert_all_called=False) as mock:
         jobs_ = [
-            remotive_job(10, "Backend Engineer, payments", "Payments."),
-            remotive_job(11, "Agente di commercio", "Vendita."),
+            remotive_job(10, "Payments services, backend work", "Payments."),
+            remotive_job(11, "Gardens and outdoor spaces", "Vendita."),
+            remotive_job(12, "Agente di commercio", "Vendita."),
         ]
         mock.get("https://remotive.com/api/remote-jobs").respond(json={"jobs": jobs_})
         result = await search_jobs(python_resume, SearchFilters(sources=["remotive"]))
-    assert result["set_aside"] == {}
+    assert result["set_aside"] == {"other role family": 1}
     assert [job["company"] for job in result["jobs"]] == ["Company 10", "Company 11"]
+    assert all(job["flags"] == ["role family unclear"] for job in result["jobs"])
     assert result["ranking"]["semantic"] == "on, with role-family fit"

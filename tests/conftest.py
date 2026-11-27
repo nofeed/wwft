@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from support.documents import write_docx, write_pdf
 
-from wwft import embeddings
+from wwft import embeddings, esco
 from wwft.settings import Store, open_store
 
 RESUMES = Path(__file__).parent / "fixtures" / "resumes"
@@ -37,6 +37,14 @@ def fake_model(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
     monkeypatch.setattr(embeddings, "encode", encode)
     return calls
+
+
+@pytest.fixture(autouse=True)
+def offline_esco(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Tests never reach ESCO: its address is an unreachable local port unless a test mocks it."""
+    address = "http://127.0.0.1:9/esco/api"
+    monkeypatch.setattr(esco, "API", address)
+    return address
 
 
 @pytest.fixture

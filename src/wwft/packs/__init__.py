@@ -5,13 +5,18 @@ first found) defines it, the rest add families and synonyms, merged by family id
 removes anything.
 """
 
+import json
 import re
+from functools import cached_property
 from importlib.metadata import entry_points
 from importlib.resources import files
+from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from wwft.claims import normalize
+from wwft.paths import resolve_paths
 
 GROUP = "wwft.packs"
 DEFAULT_MARKET = "it"
@@ -27,9 +32,18 @@ class RoleFamily(BaseModel):
     description: str
     synonyms: dict[str, list[str]]
     keywords: list[str] = Field(default_factory=list)
+    # A subfamily names its group (backend -> it); a job in the group but no subfamily is "unclear".
+    group: str | None = None
+    # ISCO-08 codes this family covers; `wwft pack build` fills in the ESCO occupations under them.
+    isco: list[str] = Field(default_factory=list)
 
     def words(self) -> set[str]:
         return {normalize(word) for locale_words in self.synonyms.values() for word in locale_words}
+
+    @cached_property
+    def pattern(self) -> re.Pattern[str]:
+        words = sorted(self.words(), key=len, reverse=True)
+        return re.compile(rf"\b(?:{'|'.join(re.escape(word) for word in words)})\b")
 
 
 class Company(BaseModel):
@@ -87,7 +101,31 @@ def load_pack(market: str) -> MarketPack:
     if pack is None:
         installed = sorted({entry.name for entry in entry_points(group=GROUP)})
         raise PackError(f"no market pack {market!r} is installed; installed: {', '.join(installed)}")
-    return pack
+    return _with_esco(pack)
+
+
+def esco_build_path(pack_id: str) -> Path:
+    return resolve_paths().data_dir / "packs" / f"{pack_id}.esco.json"
+
+
+def esco_build(pack_id: str) -> dict[str, Any] | None:
+    path = esco_build_path(pack_id)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def _with_esco(pack: MarketPack) -> MarketPack:
+    """Add the locally built ESCO occupation labels to each family's synonyms, if a build exists."""
+    built = esco_build(pack.id)
+    if not built:
+        return pack
+    families = []
+    for family in pack.role_families:
+        synonyms = {locale: list(words) for locale, words in family.synonyms.items()}
+        for locale, labels in built["families"].get(family.id, {}).items():
+            known = synonyms.setdefault(locale, [])
+            known.extend(label for label in labels if label not in known)
+        families.append(family.model_copy(update={"synonyms": synonyms}))
+    return pack.model_copy(update={"role_families": families})
 
 
 def load_packs(markets: list[str]) -> list[MarketPack]:
@@ -108,10 +146,16 @@ def family_hits(text: str, families: list[RoleFamily]) -> list[tuple[int, str, s
     haystack = normalize(text)
     hits = []
     for family in families:
-        counts = {
-            word: len(re.findall(rf"\b{re.escape(word)}\b", haystack)) for word in sorted(family.words())
-        }
-        found = [word for word, count in counts.items() if count]
+        found = family.pattern.findall(haystack)
         if found:
-            hits.append((sum(counts.values()), family.id, found[0]))
+            hits.append((len(found), family.id, found[0]))
     return sorted(hits, key=lambda hit: -hit[0])
+
+
+def with_subfamilies(selected: list[str], families: list[RoleFamily]) -> set[str]:
+    """Choosing a group (it) means all its subfamilies too."""
+    return set(selected) | {family.id for family in families if family.group in selected}
+
+
+def groups_of(ids: set[str], families: list[RoleFamily]) -> set[str]:
+    return {family.group for family in families if family.id in ids and family.group}
