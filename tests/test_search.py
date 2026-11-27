@@ -171,7 +171,7 @@ def test_own_companies_add_boards(store):
 
 
 def test_age_and_work_mode_checks():
-    judge = Judge(SearchFilters(posted_within_days=7, remote="hybrid"), [], {"it"}, None, set(), set(), {})
+    judge = Judge(SearchFilters(posted_within_days=7, remote="hybrid"), [], {"it"}, None, set(), set())
     today = date.today().isoformat()
     old = (date.today() - timedelta(days=30)).isoformat()
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,

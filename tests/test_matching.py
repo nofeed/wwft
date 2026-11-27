@@ -4,7 +4,6 @@ import pytest
 import respx
 from conftest import RESUMES
 
-import wwft.search as search
 from wwft import embeddings, rank
 from wwft.onboarding import import_resume
 from wwft.search import SearchFilters, search_jobs
@@ -66,7 +65,7 @@ async def test_the_python_job_ranks_above_a_go_heavy_one(python_resume):
     assert order.index("Company 2") < order.index("Company 5")
     python_job = next(job for job in result["jobs"] if job["company"] == "Company 2")
     assert python_job["matched_skills"] == ["PostgreSQL", "Python"]
-    assert result["ranking"] == {"model": embeddings.DEFAULT_MODEL, "semantic": "on"}
+    assert result["ranking"] == {"model": embeddings.DEFAULT_MODEL, "semantic": "on, with role-family fit"}
 
 
 async def test_skills_are_prefilled_from_the_stored_resume(python_resume):
@@ -103,10 +102,11 @@ async def test_an_unloadable_model_falls_back_to_skills_and_date(python_resume, 
 
 async def test_job_vectors_are_stored_once_per_model(python_resume, fake_model):
     await _search(python_resume)
-    first = sum(len(batch) for batch in fake_model)
+    stored = python_resume.conn.execute("SELECT count(*) FROM job_vectors").fetchone()[0]
+    fake_model.clear()
     await _search(python_resume)
-    resume_chunks = len(embeddings.chunks((RESUMES / "python.md").read_text()))
-    assert sum(len(batch) for batch in fake_model) - first == resume_chunks
+    job_texts = [text for batch in fake_model for text in batch if "\n" in text]
+    assert stored == 3 and job_texts == []
 
 
 def test_chunks_cover_the_whole_resume_within_the_model_limit():
@@ -182,11 +182,14 @@ def test_one_named_skill_proves_less_than_many():
     assert rank.keyword_match(one, mine)[0] < rank.keyword_match(many, mine)[0]
 
 
-async def test_a_clear_description_sets_another_family_aside(python_resume, monkeypatch):
-    monkeypatch.setattr(search, "FAMILY_MIN_CLOSENESS", 0.0)
-    monkeypatch.setattr(search, "FAMILY_MIN_LEAD", 0.0)
+async def test_unclear_titles_rank_by_closeness_to_your_families(python_resume):
     with respx.mock(assert_all_called=False) as mock:
-        manager = remotive_job(9, "Produktmanager", "product manager product owner roadmap discovery")
-        mock.get("https://remotive.com/api/remote-jobs").respond(json={"jobs": [manager]})
+        jobs_ = [
+            remotive_job(10, "Backend Engineer, payments", "Payments."),
+            remotive_job(11, "Agente di commercio", "Vendita."),
+        ]
+        mock.get("https://remotive.com/api/remote-jobs").respond(json={"jobs": jobs_})
         result = await search_jobs(python_resume, SearchFilters(sources=["remotive"]))
-    assert result["set_aside"] == {"other role family (from its description)": 1}
+    assert result["set_aside"] == {}
+    assert [job["company"] for job in result["jobs"]] == ["Company 10", "Company 11"]
+    assert result["ranking"]["semantic"] == "on, with role-family fit"
