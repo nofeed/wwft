@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, Validatio
 
 from wwft import config
 from wwft.db import get_meta, now, open_db, set_meta
-from wwft.packs import DEFAULT_MARKET, MarketPack, all_families, load_packs
+from wwft.packs import DEFAULT_MARKET, MarketPack, PackError, all_families, load_packs
 from wwft.paths import Paths, resolve_paths
 from wwft.sources import discover_sources
 
@@ -92,7 +92,7 @@ class Setting:
 SETTINGS: dict[str, Setting] = {
     s.name: s
     for s in (
-        Setting("markets", "market pack ids, comma separated, e.g. it", TypeAdapter(list[NonEmpty]), _items),
+        Setting("markets", "country packs, comma separated, e.g. it", TypeAdapter(list[NonEmpty]), _items),
         Setting("role_families", "role family ids, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting("locations", "cities or regions, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting("remote", "onsite, hybrid, remote or any", TypeAdapter(Remote), str.strip),
@@ -137,7 +137,11 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
     except ValidationError as exc:
         raise SettingError(f"invalid value for {name}: {exc.errors()[0]['msg']}") from exc
     if name == "markets":
-        load_packs(clean)
+        try:
+            load_packs(clean)
+        except PackError as exc:
+            hint = " Remote jobs aren't a market: set remote to remote or any." if "remote" in clean else ""
+            raise SettingError(f"{exc}.{hint}") from exc
     known = _known_values(name, conn)
     if known is not None:
         values = [value.split(":", 1)[0] for value in clean] if name == "companies" else clean

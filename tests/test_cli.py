@@ -76,6 +76,12 @@ def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_fi
     )
 
 
+def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
+    answers("remote", "", str(resume_file("minimal", "md")), *[""] * 8)
+    assert cli.main(["init"]) == 0
+    assert "Remote jobs aren't a market" in capsys.readouterr().out
+
+
 def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     cli.main(["set", "deal_breakers", "gambling"])
     answers("", str(resume_file("minimal", "md")), *[""] * 8)

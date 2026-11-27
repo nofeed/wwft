@@ -3,7 +3,6 @@ import json
 import pytest
 
 from wwft import config
-from wwft.packs import PackError
 from wwft.settings import (
     REDACTED,
     SettingError,
@@ -61,9 +60,11 @@ def test_invalid_values_are_refused(store, name, text, message):
         set_setting(store, name, parse_text(name, text), "user")
 
 
-def test_unknown_market_is_refused(store):
-    with pytest.raises(PackError):
+def test_unknown_market_is_refused_with_what_is_installed(store):
+    with pytest.raises(SettingError, match="no market pack 'zz' is installed; installed: it.$"):
         set_setting(store, "markets", ["zz"], "user")
+    with pytest.raises(SettingError, match="set remote to remote or any"):
+        set_setting(store, "markets", ["it", "remote"], "user")
 
 
 def test_every_change_is_logged_and_unknown_clears(store):

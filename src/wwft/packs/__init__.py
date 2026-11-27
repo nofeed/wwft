@@ -85,7 +85,8 @@ def load_pack(market: str) -> MarketPack:
             )
         pack = contributed if pack is None else _merge(pack, contributed)
     if pack is None:
-        raise PackError(f"no market pack {market!r} is installed")
+        installed = sorted({entry.name for entry in entry_points(group=GROUP)})
+        raise PackError(f"no market pack {market!r} is installed; installed: {', '.join(installed)}")
     return pack
 
 
