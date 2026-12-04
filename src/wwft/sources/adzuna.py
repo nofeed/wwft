@@ -3,35 +3,43 @@
 from datetime import datetime
 from typing import Any
 
-from wwft.sources import JobListing, SearchQuery, SourceAdapter, SourceError, work_mode
+from wwft.sources import Country, Job, RawJob, SearchQuery, SourceAdapter, SourceError, SourceInfo
 
 API = "https://api.adzuna.com/v1/api/jobs/{country}/search/1"
 
 
 class Adzuna(SourceAdapter):
-    name = "adzuna"
-    display_name = "Adzuna"
-    terms_url = "https://developer.adzuna.com/docs/terms_of_service"
-    legal_basis = (
-        "Adzuna's API terms list personal job search as a permitted use. Each user brings their own key; "
-        "every listing is labelled Adzuna and links to the local Adzuna page."
+    info = SourceInfo(
+        id="adzuna",
+        name="Adzuna",
+        homepage="https://www.adzuna.com",
+        terms_url="https://developer.adzuna.com/docs/terms_of_service",
+        legality="permitted_by_terms",
+        legal_basis=(
+            "Adzuna's API terms list personal job search as a permitted use. Each user brings their own "
+            "key; one account per person."
+        ),
+        attribution='Label every listing "Adzuna", linked to the local Adzuna domain.',
+        # The terms state no number ("the limits are shown in your account"): a conservative default.
+        rate_limit_per_minute=60,
+        key_fields=("app_id", "app_key"),
+        countries={
+            "it": Country("EUR"),
+            "de": Country("EUR"),
+            "fr": Country("EUR"),
+            "es": Country("EUR"),
+            "nl": Country("EUR"),
+            "at": Country("EUR"),
+            "be": Country("EUR"),
+            "gb": Country("GBP"),
+            "ch": Country("CHF"),
+            "pl": Country("PLN"),
+        },
+        supported_filters=frozenset({"query", "role_families", "posted_within_days"}),
     )
-    key_fields = ("app_id", "app_key")
-    countries = {
-        "it": "EUR",
-        "de": "EUR",
-        "fr": "EUR",
-        "es": "EUR",
-        "nl": "EUR",
-        "at": "EUR",
-        "be": "EUR",
-        "gb": "GBP",
-        "ch": "CHF",
-        "pl": "PLN",
-    }
 
-    async def search(self, query: SearchQuery) -> list[JobListing]:
-        if query.country not in self.countries:
+    async def search(self, query: SearchQuery) -> list[RawJob]:
+        if query.country not in self.info.countries:
             raise SourceError(f"Adzuna does not cover {query.country!r}")
         params: dict[str, Any] = {
             "app_id": self.keys["app_id"],
@@ -47,25 +55,29 @@ class Adzuna(SourceAdapter):
             params["max_days_old"] = query.posted_within_days
         response = await self.client.get(API.format(country=query.country), params=params)
         response.raise_for_status()
-        currency = self.countries[query.country]
-        return [self._listing(item, query.country, currency) for item in response.json()["results"]]
+        results: list[RawJob] = response.json()["results"]
+        return results
 
-    def _listing(self, item: dict[str, Any], country: str, currency: str) -> JobListing:
-        description = item.get("description") or ""
-        return JobListing(
-            source=self.name,
-            source_id=str(item["id"]),
-            url=item["redirect_url"],
-            title=item["title"],
-            company=(item.get("company") or {}).get("display_name"),
-            location=(item.get("location") or {}).get("display_name"),
+    def normalise(self, raw: RawJob, query: SearchQuery) -> Job:
+        country = query.country or ""
+        # Adzuna fills in its own salary estimate when the ad states none; that is not stated pay.
+        stated = raw.get("salary_is_predicted") != "1"
+        salary_min = raw.get("salary_min") if stated else None
+        salary_max = raw.get("salary_max") if stated else None
+        created = raw.get("created")
+        return Job(
+            source=self.info.id,
+            source_id=str(raw["id"]),
+            url=raw["redirect_url"],
+            title=raw["title"],
+            company=(raw.get("company") or {}).get("display_name"),
+            location=(raw.get("location") or {}).get("display_name"),
             country=country.upper(),
-            remote=work_mode(item["title"], description),
-            salary_min=item.get("salary_min"),
-            salary_max=item.get("salary_max"),
-            currency=currency if item.get("salary_min") or item.get("salary_max") else None,
-            employment_type=item.get("contract_time"),
-            posted_at=datetime.fromisoformat(item["created"].replace("Z", "+00:00")).date(),
-            raw=item,
-            description=description,
+            salary_min=salary_min,
+            salary_max=salary_max,
+            currency=self.info.countries[country].currency if salary_min or salary_max else None,
+            employment_type=raw.get("contract_time"),
+            posted_at=datetime.fromisoformat(created.replace("Z", "+00:00")).date() if created else None,
+            raw=raw,
+            description=raw.get("description") or "",
         )

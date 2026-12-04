@@ -31,7 +31,8 @@ JOBS = [
 
 
 @pytest.fixture
-def python_resume(store):
+def python_resume(in_italy):
+    store = in_italy
     import_resume(store, str(RESUMES / "python.md"))
     for name, value in {"role_families": ["backend"], "remote": "any"}.items():
         set_setting(store, name, value, "user")

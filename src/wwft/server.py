@@ -10,7 +10,7 @@ from mcp.types import CallToolResult, TextContent
 
 from wwft import __version__, jobs
 from wwft.claims import Claim
-from wwft.onboarding import USER_ERRORS, check_claims, import_resume, setup_guide, status
+from wwft.onboarding import USER_ERRORS, check_claims, derive_markets, import_resume, setup_guide, status
 from wwft.search import SearchFilters, plan
 from wwft.search import search_jobs as run_search
 from wwft.settings import SettingError, mark_setup_complete, open_store, set_setting, setup_complete
@@ -56,8 +56,12 @@ def setup(
                     rejected.append(claim.field)
             for name, value in (answers or {}).items():
                 set_setting(store, name, value, "user")
+            derived = derive_markets(store)
             mark_setup_complete(store.conn)
-            return {**status(store), "rejected_claims": rejected}
+            confirm = {
+                "confirm_markets": f"Set from your locations: {', '.join(derived)}. Ask the user to confirm."
+            }
+            return {**status(store), "rejected_claims": rejected, **(confirm if derived else {})}
     except USER_ERRORS as exc:
         raise ToolError(str(exc)) from exc
 
@@ -83,8 +87,11 @@ async def search_jobs(filters: SearchFilters | None = None) -> dict[str, Any]:
     Returns compact rows (use get_job for the full description), how many jobs were set aside and why,
     which preferences were applied, and the status of every source (fetched, cached or failed).
     """
-    with open_store() as store:
-        return await run_search(store, filters or SearchFilters())
+    try:
+        with open_store() as store:
+            return await run_search(store, filters or SearchFilters())
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def get_job(job_id: int) -> dict[str, Any]:
@@ -96,8 +103,9 @@ def get_job(job_id: int) -> dict[str, Any]:
     return found[0]
 
 
-def list_sources() -> list[dict[str, Any]]:
-    """Every installed job source: active for which markets, needs a key, or off and why."""
+def list_sources() -> dict[str, list[dict[str, Any]]]:
+    """Every installed job source by country (plus remote and company boards): active, needs a key, or off
+    and why, with its origin, version, legality, terms and attribution."""
     with open_store() as store:
         return plan(store)[1]
 

@@ -32,6 +32,14 @@ from wwft.settings import (
         ("deal_breakers", "gambling, defence", ["gambling", "defence"]),
         ("markets", "it", ["it"]),
         ("disabled_sources", "remotive", ["remotive"]),
+        ("disabled_sources", "adzuna:it, remotive:remote", ["adzuna:it", "remotive:remote"]),
+        ("enabled_sources", "lever", ["lever"]),
+        ("rate_limits", "adzuna=30, lever=0.5", {"adzuna": 30.0, "lever": 0.5}),
+        (
+            "work_mode_phrases",
+            "remote: full remote, da remoto; hybrid: ibrido",
+            {"remote": ["full remote", "da remoto"], "hybrid": ["ibrido"]},
+        ),
         ("companies", "lever:acme", ["lever:acme"]),
     ],
 )
@@ -51,6 +59,13 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("remote", "sometimes", "invalid value for remote"),
         ("role_families", "astronaut", "unknown role_families"),
         ("disabled_sources", "nope", "unknown disabled_sources"),
+        ("disabled_sources", "adzuna:jp", "adzuna does not cover 'jp'; it covers: it, de"),
+        ("disabled_sources", "lever:it", "lever does not cover 'it'; it covers: none"),
+        ("enabled_sources", "nope", "unknown enabled_sources"),
+        ("rate_limits", "adzuna=fast", "source=calls per minute"),
+        ("rate_limits", "nope=3", "unknown rate_limits"),
+        ("rate_limits", "adzuna=0", "invalid value for rate_limits"),
+        ("work_mode_phrases", "full remote", "phrases per work mode"),
         ("companies", "workable:acme", "unknown companies"),
         ("companies", "acme", "invalid value for companies"),
         ("nope", "x", "unknown setting"),
@@ -118,3 +133,8 @@ def test_spoken_languages_accept_names_and_native_wording(store):
         {"language": "de", "level": "native"},
         {"language": "fr", "level": "B2"},
     ]
+
+
+def test_markets_start_unknown(store):
+    assert current(store.conn, "markets") is None
+    assert "markets" in unknown_fields(store.conn)

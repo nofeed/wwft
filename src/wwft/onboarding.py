@@ -4,7 +4,7 @@ from typing import Any
 
 from wwft import extract
 from wwft.claims import Claim, quotes_found
-from wwft.packs import PackError, all_families, esco_build
+from wwft.packs import PackError, all_families, esco_build, installed_packs, markets_for
 from wwft.resume import Resume, ResumeError, latest_resume_text, load_resume, store_resume
 from wwft.settings import (
     PREFERENCES,
@@ -17,6 +17,7 @@ from wwft.settings import (
     preference_rows,
     set_setting,
     setup_complete,
+    taxonomy_packs,
     unknown_fields,
 )
 
@@ -42,7 +43,7 @@ def check_claims(claims: list[Claim], resume_text: str) -> tuple[list[Claim], li
 
 
 def setup_guide(store: Store) -> dict[str, Any]:
-    families = all_families(active_packs(store.conn))
+    families = all_families(taxonomy_packs(store.conn))
     return {
         "settings": {name: spec.help for name, spec in SETTINGS.items()},
         "role_families": [f.model_dump(include={"id", "name", "description"}) for f in families],
@@ -71,3 +72,19 @@ def prefill_skills(store: Store) -> None:
     accepted, _ = check_claims([c for c in [extract.skills(text)] if c], text)
     for claim in accepted:
         set_setting(store, claim.field, claim.value, "resume", claim.quotes)
+
+
+def derive_markets(store: Store) -> list[str]:
+    """When markets is unknown, set it to every pack whose cities or regions your locations name.
+
+    Logged with the locations' own source and the matching locations as evidence; the caller shows the
+    result for confirmation. Returns the markets set, or [] when markets was known or nothing matched.
+    """
+    row = preference_rows(store.conn)["locations"]
+    if current(store.conn, "markets") is not None or not row["value"]:
+        return []
+    found = markets_for(row["value"], installed_packs())
+    if found:
+        evidence = list(dict.fromkeys(where for matched in found.values() for where in matched))
+        set_setting(store, "markets", list(found), row["source"], evidence)
+    return list(found)

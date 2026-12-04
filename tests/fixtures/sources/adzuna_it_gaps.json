@@ -1,0 +1,26 @@
+{
+  "count": 2,
+  "results": [
+    {
+      "id": "201",
+      "title": "Addetto magazzino",
+      "redirect_url": "https://www.adzuna.it/details/201",
+      "location": {"display_name": "Bologna, Emilia-Romagna"},
+      "description": "Magazzino a Bologna.",
+      "salary_is_predicted": "0"
+    },
+    {
+      "id": "202",
+      "title": "Infermiere",
+      "company": {"display_name": "Esempio Salute S.r.l."},
+      "redirect_url": "https://www.adzuna.it/details/202",
+      "location": {"display_name": "Torino, Piemonte"},
+      "description": "Reparto di medicina.",
+      "created": "2026-11-28T04:45:05Z",
+      "salary_min": 28000,
+      "salary_max": 28000,
+      "salary_is_predicted": "1",
+      "contract_time": "full_time"
+    }
+  ]
+}

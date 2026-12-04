@@ -54,6 +54,8 @@ async def test_setup_in_two_calls_checks_every_quote(resume_file, caplog):
     assert done["setup_complete"] is True
     assert done["rejected_claims"] == ["salary_floor", "sources.adzuna.app_key", "role_families"]
     assert done["preferences"]["locations"] == {"value": ["Milano"], "source": "resume"}
+    assert done["preferences"]["markets"] == {"value": ["it"], "source": "resume"}
+    assert done["confirm_markets"].startswith("Set from your locations: it.")
     assert done["preferences"]["remote"] == {"value": "hybrid", "source": "user"}
     assert "salary_floor" in done["unknown_fields"]
     assert done["keys_configured"]["sources.adzuna.app_id"] is True

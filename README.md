@@ -21,6 +21,12 @@ plus an optional [Adzuna](https://developer.adzuna.com/) key.
 It prefills a value only when the resume states it outright, and shows the words it found. Everything
 else stays `unknown` until you fill it in; the end of setup lists what is still unknown.
 
+Your markets (the countries to search) come from your locations: a city or region from a market pack
+sets that market, and setup shows it for you to confirm. If none matches, setup asks; wwft never
+assumes a country. Italy (`it`) is the first pack: its place names are the 20 regions and the
+provincial capitals from ISTAT's list of Italian municipalities (CC BY 4.0), plus English names such
+as Milan and Turin.
+
 Setup also builds the role pack for your market (`wwft pack build` reruns it). wwft's role families
 (sales, admin and back office, logistics, healthcare, hospitality, drivers and transport, IT and
 software with its subfamilies, and more) are mapped to ISCO-08 occupation groups; the build fetches
@@ -36,7 +42,11 @@ wwft set locations "Milano, Torino"
 wwft set salary_floor "60000 EUR"
 wwft set spoken_languages "it native, en C1"
 wwft set remote any                  # remote or any also searches remote-only boards
-wwft set disabled_sources arbeitnow  # switch a source off
+wwft set markets it
+wwft set disabled_sources "arbeitnow, adzuna:it"  # a source off, or off for one country
+wwft set enabled_sources mysource    # third-party sources are off until enabled
+wwft set rate_limits "adzuna=30"     # calls per minute per source
+wwft set work_mode_phrases "remote: full remote, da remoto; hybrid: ibrido"  # replaces the packs' lists
 wwft set companies "lever:acme"      # add company career boards
 wwft set remote unknown
 ```
@@ -45,7 +55,7 @@ wwft set remote unknown
 
 | Source | Covers | Key |
 | --- | --- | --- |
-| [Adzuna](https://developer.adzuna.com/) | Your market countries (Italy by default), live search | Free `app_id` and `app_key` |
+| [Adzuna](https://developer.adzuna.com/) | Your market countries, live search | Free `app_id` and `app_key` |
 | [Remotive](https://remotive.com) | Remote jobs; fetched at most every 6 hours and searched locally | None |
 | [Arbeitnow](https://www.arbeitnow.com) | Remote jobs from its mostly German board; cached 6 hours | None |
 | Lever career pages | The Italian companies seeded in the `it` pack, plus your `companies` | None |
@@ -54,7 +64,13 @@ Remote-only boards run when `remote` is `remote` or `any`. Their jobs are labell
 region they state: eligible (worldwide, EU, Europe, Italy), set aside (another country or region
 only), or shown with a "hiring region not stated" flag. Nothing is guessed and nothing is dropped
 silently: every search reports how many jobs it set aside and why, which saved preferences it
-applied, and the status of every source.
+applied, and the status of every source, with the filters a source couldn't apply itself (wwft
+applies those locally; the response lists them as approximate).
+
+Jobs are tagged on-site, hybrid or remote from the source's own field, or else from explicit wording
+in the ad ("full remote", "da remoto", "smart working", "ibrido"...), kept with the matched phrase as
+evidence; otherwise `unknown`. Salaries are only ever the ones the ad states: Adzuna's own salary
+estimates are dropped.
 
 ## Use it from Claude
 
@@ -78,7 +94,7 @@ Claude Code):
 | `status` | Whether setup is complete, which settings are unknown, which keys are configured |
 | `search_jobs` | Searches every active source at once; omitted filters default to your preferences |
 | `get_job` | Full description and every source link for one job |
-| `list_sources` | Each source: active for which markets, needs a key, or off and why |
+| `list_sources` | Sources by country (plus remote and company boards): active, needs a key, or off and why; origin, version, legality, terms and attribution |
 
 Every tool except `setup`, `update_preferences` and `status` refuses to run until setup is done.
 

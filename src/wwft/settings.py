@@ -13,9 +13,9 @@ from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, Validatio
 from wwft import config, embeddings, skills
 from wwft.db import get_meta, now, open_db, set_meta
 from wwft.extract import CODE_BY_NAME, cefr_level
-from wwft.packs import DEFAULT_MARKET, MarketPack, PackError, all_families, load_packs
+from wwft.packs import MarketPack, PackError, WorkModePhrases, all_families, installed_packs, load_packs
 from wwft.paths import Paths, resolve_paths
-from wwft.sources import discover_sources
+from wwft.sources import REMOTE_SCOPE, discover_sources
 
 Source = Literal["resume", "user"]
 UNKNOWN = "unknown"
@@ -26,6 +26,7 @@ Remote = Literal["onsite", "hybrid", "remote", "any"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 CompanyRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z]+:[A-Za-z0-9._-]+$")]
+SourceRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]*(:[a-z]+)?$")]
 
 
 class SettingError(Exception):
@@ -84,6 +85,21 @@ def _salary(text: str) -> dict[str, Any]:
     return {"amount": int(parts[0]), "currency": parts[1].upper()}
 
 
+def _rates(text: str) -> dict[str, float]:
+    pairs = [item.split("=", 1) for item in _items(text)]
+    try:
+        return {name.strip(): float(rate) for name, rate in pairs}
+    except ValueError as exc:
+        raise SettingError("write rate limits as source=calls per minute, e.g. adzuna=30, lever=10") from exc
+
+
+def _phrases(text: str) -> dict[str, list[str]]:
+    parts = [part.split(":", 1) for part in text.split(";") if part.strip()]
+    if any(len(part) != 2 for part in parts):
+        raise SettingError("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido")
+    return {mode.strip(): _items(words) for mode, words in parts}
+
+
 @dataclass(frozen=True)
 class Setting:
     name: str
@@ -121,10 +137,28 @@ SETTINGS: dict[str, Setting] = {
         Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting("embedding_model", "ranking model, or off", TypeAdapter(NonEmpty), str.strip),
         Setting(
-            "disabled_sources",
-            "source names to switch off, comma separated",
+            "enabled_sources",
+            "third-party sources to switch on, comma separated",
             TypeAdapter(list[NonEmpty]),
             _items,
+        ),
+        Setting(
+            "disabled_sources",
+            "sources to switch off, or source:country for one country, e.g. adzuna:it",
+            TypeAdapter(list[SourceRef]),
+            _items,
+        ),
+        Setting(
+            "rate_limits",
+            "calls per minute per source, e.g. adzuna=30",
+            TypeAdapter(dict[NonEmpty, Annotated[float, Field(gt=0)]]),
+            _rates,
+        ),
+        Setting(
+            "work_mode_phrases",
+            "wording that marks a job remote or hybrid, replacing the market packs' lists",
+            TypeAdapter(WorkModePhrases),
+            _phrases,
         ),
         Setting(
             "companies",
@@ -137,10 +171,13 @@ SETTINGS: dict[str, Setting] = {
     )
 }
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
+# markets has no default: it comes from your locations or you, never assumed.
 DEFAULTS: dict[str, Any] = {
-    "markets": [DEFAULT_MARKET],
     "embedding_model": embeddings.DEFAULT_MODEL,
+    "enabled_sources": [],
     "disabled_sources": [],
+    "rate_limits": {},
+    "work_mode_phrases": None,
     "companies": [],
 }
 
@@ -169,27 +206,46 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
         except PackError as exc:
             hint = " Remote jobs aren't a market: set remote to remote or any." if "remote" in clean else ""
             raise SettingError(f"{exc}.{hint}") from exc
+    if name == "disabled_sources":
+        _check_scopes(clean)
     known = _known_values(name, conn)
     if known is not None:
-        values = [value.split(":", 1)[0] for value in clean] if name == "companies" else clean
+        prefixed = name in ("companies", "disabled_sources")
+        values = [value.split(":", 1)[0] for value in clean] if prefixed else clean
         unknown = [value for value in values if value not in known]
         if unknown:
             raise SettingError(f"unknown {name} {unknown}; known: {', '.join(sorted(known))}")
     return clean
 
 
+def _check_scopes(refs: list[str]) -> None:
+    installed = discover_sources()
+    for ref in refs:
+        name, _, scope = ref.partition(":")
+        info = installed[name].adapter.info if name in installed else None
+        if info and scope and scope not in info.countries and not (info.remote and scope == REMOTE_SCOPE):
+            covered = [*info.countries, *([REMOTE_SCOPE] if info.remote else [])]
+            raise SettingError(f"{name} does not cover {scope!r}; it covers: {', '.join(covered) or 'none'}")
+
+
 def _known_values(name: str, conn: sqlite3.Connection) -> set[str] | None:
     if name == "role_families":
-        return {family.id for family in all_families(active_packs(conn))}
-    if name == "disabled_sources":
+        return {family.id for family in all_families(taxonomy_packs(conn))}
+    if name in ("enabled_sources", "disabled_sources", "rate_limits"):
         return set(discover_sources())
     if name == "companies":
-        return {adapter.ats for adapter in discover_sources().values() if adapter.ats}
+        return {found.adapter.info.ats for found in discover_sources().values() if found.adapter.info.ats}
     return None
 
 
 def active_packs(conn: sqlite3.Connection) -> list[MarketPack]:
-    return load_packs(current(conn, "markets"))
+    markets = current(conn, "markets")
+    return load_packs(markets) if markets else []
+
+
+def taxonomy_packs(conn: sqlite3.Connection) -> list[MarketPack]:
+    """Role families come from your markets, or from every installed pack until markets are known."""
+    return active_packs(conn) or installed_packs()
 
 
 def current(conn: sqlite3.Connection, name: str) -> Any:

@@ -7,22 +7,40 @@ from typing import Any
 
 from wwft.claims import normalize
 from wwft.companies import normalize_company
-from wwft.sources import JobListing
+from wwft.packs import WorkModePhrases
+from wwft.sources import Job
 
 _SPLIT = re.compile(r"[,(/]")
 
 
-def dedupe_key(job: JobListing) -> str:
+def tag_work_mode(job: Job, phrases: WorkModePhrases) -> Job:
+    """Hybrid or remote from explicit wording when the source gave no work mode; the longest phrase wins."""
+    if job.remote != "unknown":
+        return job
+    text = normalize(f"{job.title} {job.description}")
+    found = [
+        (len(phrase), mode, phrase)
+        for mode in ("remote", "hybrid")
+        for phrase in getattr(phrases, mode)
+        if re.search(rf"(?<!\w){re.escape(normalize(phrase))}(?!\w)", text)
+    ]
+    if not found:
+        return job
+    _, mode, phrase = max(found)
+    return job.model_copy(update={"remote": mode, "remote_evidence": phrase})
+
+
+def dedupe_key(job: Job, legal_forms: frozenset[str]) -> str:
     """Exact match on company (legal form ignored), title and city; no company only matches itself."""
     if not job.company:
         return f"{job.source}:{job.source_id}"
     city = _SPLIT.split(job.location or "", maxsplit=1)[0]
-    return "|".join((normalize_company(job.company), normalize(job.title), normalize(city)))
+    return "|".join((normalize_company(job.company, legal_forms), normalize(job.title), normalize(city)))
 
 
-def _job_id(conn: sqlite3.Connection, job: JobListing, seen_at: str) -> int:
+def _job_id(conn: sqlite3.Connection, job: Job, key: str, seen_at: str) -> int:
     posted = job.posted_at.isoformat() if job.posted_at else None
-    row = conn.execute("SELECT id, posted_at FROM jobs WHERE dedupe_key = ?", (dedupe_key(job),)).fetchone()
+    row = conn.execute("SELECT id, posted_at FROM jobs WHERE dedupe_key = ?", (key,)).fetchone()
     if row:
         earliest = min(filter(None, (row["posted_at"], posted)), default=None)
         conn.execute(
@@ -30,16 +48,17 @@ def _job_id(conn: sqlite3.Connection, job: JobListing, seen_at: str) -> int:
         )
         return int(row["id"])
     cursor = conn.execute(
-        "INSERT INTO jobs (dedupe_key, title, company, location, country, remote, hiring_region, salary_min, "
-        "salary_max, currency, employment_type, posted_at, description, first_seen_at, last_seen_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO jobs (dedupe_key, title, company, location, country, remote, remote_evidence, "
+        "hiring_region, salary_min, salary_max, currency, employment_type, posted_at, description, "
+        "first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
-            dedupe_key(job),
+            key,
             job.title,
             job.company,
             job.location,
             job.country,
             job.remote,
+            job.remote_evidence,
             job.hiring_region,
             job.salary_min,
             job.salary_max,
@@ -54,10 +73,12 @@ def _job_id(conn: sqlite3.Connection, job: JobListing, seen_at: str) -> int:
     return int(cursor.lastrowid or 0)
 
 
-def save_listings(conn: sqlite3.Connection, listings: list[JobListing], scope: str, seen_at: str) -> None:
+def save_listings(
+    conn: sqlite3.Connection, listings: list[Job], scope: str, seen_at: str, legal_forms: frozenset[str]
+) -> None:
     with conn:
         for job in listings:
-            job_id = _job_id(conn, job, seen_at)
+            job_id = _job_id(conn, job, dedupe_key(job, legal_forms), seen_at)
             conn.execute(
                 "INSERT INTO job_sources (job_id, source, source_id, scope, url, posted_at, raw, "
                 "first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "

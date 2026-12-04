@@ -9,18 +9,24 @@ wwft only uses sources whose terms allow this kind of access. No scraping of sit
 (LinkedIn, Indeed, Glassdoor and the like). A pull request that adds a source must include:
 
 - **The terms.** A link to the source's API or usage terms (`terms_url`, https).
-- **A legality statement.** One or two sentences on why using the source this way is allowed by those
-  terms (`legal_basis`), for example "Public API; personal job search is a permitted use; listings
-  must link back and name the source."
-- **Attribution.** Every listing keeps the source's name and the original URL.
+- **Legality.** One of `official_api`, `public_feed` or `permitted_by_terms` (`legality`; scraping is
+  not a value), plus one or two sentences on why this use is allowed by those terms (`legal_basis`).
+- **Attribution.** What the terms require (`attribution`). Every listing keeps the source's name and
+  the original URL.
+- **A rate limit.** The number the terms state, or a conservative one (`rate_limit_per_minute`);
+  users can change it with the `rate_limits` setting.
 - **Recorded fixtures.** Tests run offline against recorded HTTP responses, and pass
   `wwft.sources.conformance.check_adapter`.
 
 A source is a subclass of `wwft.sources.SourceAdapter`, registered under the `wwft.sources`
-entry-point group, in this repo or in its own package. It declares what it covers: `countries`
-(code to currency), `remote` for remote-only listings, or `ats` for one company board per call; a
-feed that returns everything at once sets `feed_interval` and is cached and searched locally. See
-`src/wwft/sources/` for the built-in adapters.
+entry-point group: built in (`wwft.sources`), contrib (`wwft.contrib`), or in its own package
+(third-party, off until the user adds it to `enabled_sources`). It describes itself in `info`
+(`wwft.sources.SourceInfo`): what it covers (`countries` with per-country params, `remote` for
+remote-only listings, or `ats` for one company board per call), and the search filters it applies at
+the source (`supported_filters`, overridable per country). A feed that returns everything at once
+sets `feed_interval` and is cached and searched locally. `search` returns the raw records; `normalise`
+maps one to a `Job` and leaves anything the record doesn't state empty. See `src/wwft/sources/` for
+the built-in adapters.
 
 ```toml
 [project.entry-points."wwft.sources"]
@@ -29,9 +35,11 @@ mysource = "mypackage.adapter:MySource"
 
 ## Market packs
 
-Role taxonomies ship as market packs under the `wwft.packs` entry-point group. The Italy pack (`it`)
-is built in and the default. A plugin that registers a pack under an existing id extends it: new role
-families are added and synonyms are merged by family id; nothing is removed.
+A market pack bundles what one country needs: role-family synonyms, legal suffixes, staffing-agency
+phrases and names, remote and hybrid wording, city and region names, the salary convention, and seed
+company boards. Packs register under the `wwft.markets` entry-point group; the Italy pack (`it`) is
+built in. A plugin that registers a pack under an existing id extends it: new role families are added,
+synonyms and word lists are merged; nothing is removed.
 
 ## Personal data
 

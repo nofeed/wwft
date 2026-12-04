@@ -8,7 +8,7 @@ from typing import Any
 from wwft import embeddings, esco
 from wwft.claims import Claim
 from wwft.extract import extract_claims
-from wwft.onboarding import USER_ERRORS, check_claims, import_resume
+from wwft.onboarding import USER_ERRORS, check_claims, derive_markets, import_resume
 from wwft.packs import all_families
 from wwft.resume import ResumeError
 from wwft.server import build_server
@@ -25,11 +25,20 @@ from wwft.settings import (
     open_store,
     parse_text,
     set_setting,
+    taxonomy_packs,
     unknown_fields,
 )
 
-# markets is asked first; source switches are edited later with `wwft set`.
-ASKED_LATER_OR_NEVER = {"markets", "embedding_model", "disabled_sources", "companies"}
+# markets is asked after locations, which suggest it; the rest are edited later with `wwft set`.
+ASKED_LATER_OR_NEVER = {
+    "markets",
+    "embedding_model",
+    "enabled_sources",
+    "disabled_sources",
+    "rate_limits",
+    "work_mode_phrases",
+    "companies",
+}
 
 
 def _show(value: Any) -> str:
@@ -103,15 +112,17 @@ def _warm_up_model(store: Store) -> None:
 
 
 def init(store: Store) -> None:
-    _ask_setting(store, "markets", None)
     text = _ask_resume(store)
-    families = all_families(active_packs(store.conn))
+    families = all_families(taxonomy_packs(store.conn))
     accepted, _ = check_claims(extract_claims(text, families), text)
     claims = {claim.field: claim for claim in accepted}
     print("\nRole families: " + ", ".join(family.id for family in families))
     for spec in PREFERENCES:
         if spec.name not in ASKED_LATER_OR_NEVER:
             _ask_setting(store, spec.name, claims.get(spec.name))
+    if derive_markets(store):
+        print("\nYour locations suggest these markets; press Enter to confirm or change them.")
+    _ask_setting(store, "markets", None)
     print()
     for name, spec in SETTINGS.items():
         if spec.secret:

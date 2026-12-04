@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 from support.documents import write_docx, write_pdf
 
-from wwft import embeddings, esco
-from wwft.settings import Store, open_store
+from wwft import embeddings, esco, search
+from wwft.settings import Store, open_store, set_setting
 
 RESUMES = Path(__file__).parent / "fixtures" / "resumes"
 
@@ -51,6 +51,18 @@ def offline_esco(monkeypatch: pytest.MonkeyPatch) -> str:
 def store() -> Iterator[Store]:
     with open_store() as opened:
         yield opened
+
+
+@pytest.fixture
+def in_italy(store: Store) -> Store:
+    set_setting(store, "markets", ["it"], "user")
+    return store
+
+
+@pytest.fixture(autouse=True)
+def no_rate_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test starts with every source's rate-limit slot free."""
+    monkeypatch.setattr(search, "_next_call", {})
 
 
 def resume_text(name: str) -> str:

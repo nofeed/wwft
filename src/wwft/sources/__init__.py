@@ -1,19 +1,21 @@
-"""Job source adapters: the interface every source implements, and discovery through "wwft.sources".
+"""Job source adapters: the protocol every source implements, and discovery through "wwft.sources".
 
 A source package registers its adapter class as an entry point:
 
     [project.entry-points."wwft.sources"]
     mysource = "mypackage.adapter:MySource"
 
-An adapter declares what it covers: `countries` (code -> currency) it can search in, `remote` if it
-carries remote jobs, or `ats` if it reads one company's career board at a time. Feed adapters set
-`feed_interval`: they return their whole feed, which is cached and searched locally.
+An adapter describes itself in `info`: the countries it covers (with per-country params), `remote` if it
+carries remote jobs, or `ats` if it reads one company's career board at a time. `search` fetches raw
+records and `normalise` maps each one to a Job without inventing anything. Third-party adapters stay off
+until enabled.
 """
 
 import html
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from importlib.metadata import entry_points
 from typing import Any, ClassVar, Literal
@@ -28,10 +30,43 @@ NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 REMOTE_SCOPE = "remote"
 
 WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]
+Legality = Literal["official_api", "public_feed", "permitted_by_terms"]
+Origin = Literal["built-in", "contrib", "third-party"]
+# Search filters an adapter can apply at the source; the core applies the rest locally.
+Filter = Literal["query", "role_families", "locations", "remote", "salary_min", "posted_within_days"]
+RawJob = dict[str, Any]
 
-_REMOTE_WORDS = re.compile(r"\b(?:full(?:y)? remote|100% remote|remote first|da remoto|telelavoro)\b", re.I)
-_HYBRID_WORDS = re.compile(r"\b(?:hybrid|ibrido|ibrida)\b", re.I)
 _TAGS = re.compile(r"<[^>]+>")
+
+
+@dataclass(frozen=True)
+class Country:
+    currency: str
+    supported_filters: frozenset[Filter] | None = None  # None: the adapter's own supported_filters
+
+
+@dataclass(frozen=True)
+class SourceInfo:
+    id: str
+    name: str
+    homepage: str
+    terms_url: str
+    legality: Legality
+    legal_basis: str
+    attribution: str
+    rate_limit_per_minute: float
+    key_fields: tuple[str, ...] = ()
+    countries: Mapping[str, Country] = field(default_factory=dict)
+    remote: bool = False
+    ats: str | None = None
+    feed_interval: timedelta | None = None
+    supported_filters: frozenset[Filter] = frozenset()
+
+    def filters_for(self, scope: str) -> frozenset[Filter]:
+        country = self.countries.get(scope)
+        if country is None or country.supported_filters is None:
+            return self.supported_filters
+        return country.supported_filters
 
 
 class SourceError(Exception):
@@ -52,7 +87,7 @@ class SearchQuery(BaseModel):
     limit: int = Field(default=50, ge=1, le=200)
 
 
-class JobListing(BaseModel):
+class Job(BaseModel):
     source: str
     source_id: str
     url: HttpUrl
@@ -61,6 +96,7 @@ class JobListing(BaseModel):
     location: str | None = None
     country: str | None = None
     remote: WorkMode = "unknown"
+    remote_evidence: str | None = None
     hiring_region: str | None = None
     salary_min: float | None = None
     salary_max: float | None = None
@@ -72,49 +108,47 @@ class JobListing(BaseModel):
 
 
 class SourceAdapter(ABC):
-    """One job source. Subclasses set the class attributes and implement `search`."""
-
-    name: ClassVar[str]
-    display_name: ClassVar[str]
-    terms_url: ClassVar[str]
-    legal_basis: ClassVar[str]
-    key_fields: ClassVar[tuple[str, ...]] = ()
-    countries: ClassVar[Mapping[str, str]] = {}
-    remote: ClassVar[bool] = False
-    ats: ClassVar[str | None] = None
-    feed_interval: ClassVar[timedelta | None] = None
+    info: ClassVar[SourceInfo]
 
     def __init__(self, keys: Mapping[str, str], client: httpx.AsyncClient) -> None:
         self.keys = keys
         self.client = client
 
     @abstractmethod
-    async def search(self, query: SearchQuery) -> list[JobListing]: ...
+    async def search(self, query: SearchQuery) -> list[RawJob]: ...
+
+    @abstractmethod
+    def normalise(self, raw: RawJob, query: SearchQuery) -> Job:
+        """Map one raw record to a Job; a value the record doesn't state stays empty."""
+
+
+@dataclass(frozen=True)
+class Installed:
+    adapter: type[SourceAdapter]
+    origin: Origin
+    version: str
 
 
 def html_to_text(markup: str) -> str:
     return " ".join(html.unescape(_TAGS.sub(" ", markup)).split())
 
 
-def work_mode(*texts: str | None) -> WorkMode:
-    """On-site, hybrid or remote only when the listing says so; unknown otherwise."""
-    joined = " ".join(text for text in texts if text)
-    if _HYBRID_WORDS.search(joined):
-        return "hybrid"
-    if _REMOTE_WORDS.search(joined):
-        return "remote"
-    return "unknown"
+def origin(adapter: type[SourceAdapter]) -> Origin:
+    if adapter.__module__.startswith("wwft.sources."):
+        return "built-in"
+    return "contrib" if adapter.__module__.startswith("wwft.contrib.") else "third-party"
 
 
-def discover_sources() -> dict[str, type[SourceAdapter]]:
-    found: dict[str, type[SourceAdapter]] = {}
+def discover_sources() -> dict[str, Installed]:
+    found: dict[str, Installed] = {}
     for entry in entry_points(group=GROUP):
         adapter = entry.load()
         if not (isinstance(adapter, type) and issubclass(adapter, SourceAdapter)):
             raise SourceError(f"entry point {entry.name} ({entry.value}) is not a SourceAdapter subclass")
-        if entry.name != adapter.name:
-            raise SourceError(f"entry point {entry.name} loads adapter named {adapter.name!r}")
+        if entry.name != adapter.info.id:
+            raise SourceError(f"entry point {entry.name} loads adapter named {adapter.info.id!r}")
         if entry.name in found:
             raise SourceError(f"two adapters are registered as {entry.name!r}")
-        found[entry.name] = adapter
+        version = entry.dist.version if entry.dist else "unknown"
+        found[entry.name] = Installed(adapter, origin(adapter), version)
     return found

@@ -34,7 +34,7 @@ arbeitnow = "wwft.sources.arbeitnow:Arbeitnow"
 lever = "wwft.sources.lever:Lever"
 remotive = "wwft.sources.remotive:Remotive"
 
-[project.entry-points."wwft.packs"]
+[project.entry-points."wwft.markets"]
 it = "wwft.packs:italy"
 
 [tool.ruff]

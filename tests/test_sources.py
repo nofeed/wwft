@@ -1,12 +1,14 @@
+from dataclasses import replace
 from importlib.metadata import EntryPoint
 
 import httpx
 import pytest
-from support.fake_source import BrokenSource, FakeSource
+from support.fake_source import FAKE_INFO, BrokenSource, FakeSource
 
+import wwft
 import wwft.sources as sources
-from wwft.sources import SearchQuery, SourceError, discover_sources
-from wwft.sources.conformance import ConformanceError, check_adapter
+from wwft.sources import Country, Installed, SearchQuery, SourceError, discover_sources
+from wwft.sources.conformance import ConformanceError, check_adapter, metadata_problems
 
 
 def _register(monkeypatch, *entries):
@@ -17,9 +19,14 @@ def test_built_in_adapters_are_registered():
     assert set(discover_sources()) == {"adzuna", "arbeitnow", "lever", "remotive"}
 
 
+def test_built_ins_know_their_origin_and_version():
+    found = discover_sources()["adzuna"]
+    assert (found.origin, found.version) == ("built-in", wwft.__version__)
+
+
 def test_discovers_registered_adapters(monkeypatch):
     _register(monkeypatch, ("fake", "support.fake_source:FakeSource"))
-    assert discover_sources() == {"fake": FakeSource}
+    assert discover_sources() == {"fake": Installed(FakeSource, "third-party", "unknown")}
 
 
 @pytest.mark.parametrize(
@@ -48,19 +55,52 @@ async def test_a_broken_adapter_lists_every_problem():
             await check_adapter(BrokenSource({}, client), SearchQuery())
     assert set(info.value.problems) == {
         "legal_basis must be a non-empty string",
-        "name must be lowercase letters, digits and underscores",
-        "terms_url must be an https URL to the source's terms",
+        "id must be lowercase letters, digits and underscores",
+        "terms_url must be an https URL",
+        "legality must be one of official_api, public_feed, permitted_by_terms",
         "listing 1 has source 'fake'",
         "listing 1 url is not https",
         "source_id values must be unique within one search",
     }
 
 
-async def test_search_must_return_job_listings():
-    class Wrong(FakeSource):
+async def test_search_must_return_raw_records_and_normalise_jobs():
+    class WrongSearch(FakeSource):
         async def search(self, query):
-            return [{"title": "x"}]
+            return ["x"]
+
+    class WrongNormalise(FakeSource):
+        def normalise(self, raw, query):
+            return raw
 
     async with httpx.AsyncClient() as client:
-        with pytest.raises(ConformanceError, match="list of JobListing"):
-            await check_adapter(Wrong({}, client), SearchQuery())
+        with pytest.raises(ConformanceError, match="list of raw records"):
+            await check_adapter(WrongSearch({}, client), SearchQuery())
+        with pytest.raises(ConformanceError, match="normalise must return a Job"):
+            await check_adapter(WrongNormalise({}, client), SearchQuery())
+
+
+def test_info_must_be_declared_and_filters_known():
+    class NoInfo(FakeSource):
+        info = None
+
+    class OddFilters(FakeSource):
+        info = replace(
+            FAKE_INFO, rate_limit_per_minute=0, countries={"it": Country("EUR", frozenset({"colour"}))}
+        )
+
+    assert metadata_problems(NoInfo) == ["info must be a SourceInfo"]
+    assert metadata_problems(OddFilters) == [
+        "rate_limit_per_minute must be positive",
+        "unknown supported filters ['colour']",
+    ]
+
+
+def test_a_country_can_override_the_supported_filters():
+    info = replace(
+        FAKE_INFO,
+        supported_filters=frozenset({"query"}),
+        countries={"it": Country("EUR", frozenset({"query", "locations"})), "de": Country("EUR")},
+    )
+    assert info.filters_for("it") == {"query", "locations"}
+    assert info.filters_for("de") == info.filters_for("remote") == {"query"}
