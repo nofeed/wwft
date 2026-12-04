@@ -35,7 +35,8 @@ public API and keeps them on your machine, so job titles are recognised in many 
 few minutes once. If ESCO can't be reached, setup still finishes and wwft uses its own family names.
 ESCO occupation data © European Union.
 
-Change any setting later; every change is logged with its date:
+Change any setting later; every change is logged with its date and an id, and `wwft undo <id>` (or the
+`undo_change` tool) puts the old value back:
 
 ```sh
 wwft set locations "Milano, Torino"
@@ -43,13 +44,20 @@ wwft set salary_floor "60000 EUR"
 wwft set spoken_languages "it native, en C1"
 wwft set remote any                  # remote or any also searches remote-only boards
 wwft set markets it
-wwft set disabled_sources "arbeitnow, adzuna:it"  # a source off, or off for one country
-wwft set enabled_sources mysource    # third-party sources are off until enabled
-wwft set rate_limits "adzuna=30"     # calls per minute per source
-wwft set work_mode_phrases "remote: full remote, da remoto; hybrid: ibrido"  # replaces the packs' lists
-wwft set companies "lever:acme"      # add company career boards
+wwft set sources.disabled "arbeitnow, adzuna:it"  # a source off, or off for one country
+wwft set sources.enabled mysource    # third-party sources are off until enabled
+wwft set sources.rate_limits "adzuna=30"          # HTTP requests per minute per source
+wwft set sources.max_wait_seconds 2  # longest a search waits for a rate limit before skipping
+wwft set sources.adzuna.max_locations_per_search 5
+wwft set work_mode.phrases "remote: full remote, da remoto; hybrid: ibrido"  # replaces the packs' lists
+wwft set sources.companies "lever:acme"           # add company career boards
 wwft set remote unknown
+wwft undo 12
 ```
+
+The older flat names (`disabled_sources`, `rate_limits`, `work_mode_phrases`...) still work. A change
+wwft makes itself, such as setting your markets from your locations when upgrading, is listed once in
+the next search result with its undo.
 
 ## Sources
 
@@ -60,7 +68,11 @@ wwft set remote unknown
 | [Arbeitnow](https://www.arbeitnow.com) | Remote jobs from its mostly German board; cached 6 hours | None |
 | Lever career pages | The Italian companies seeded in the `it` pack, plus your `companies` | None |
 
-Remote-only boards run when `remote` is `remote` or `any`. Their jobs are labelled by the hiring
+Adzuna is asked once per location (Milan is sent as Milano), up to
+`sources.adzuna.max_locations_per_search`; past that, wwft filters by place itself. Every HTTP request is
+logged, so a source's rate limit holds across searches and processes: a source over its limit is
+skipped with "rate limited until" a time (feeds serve their cache), and one source failing never stops
+the others. Remote-only boards run when `remote` is `remote` or `any`. Their jobs are labelled by the hiring
 region they state: eligible (worldwide, EU, Europe, Italy), set aside (another country or region
 only), or shown with a "hiring region not stated" flag. Nothing is guessed and nothing is dropped
 silently: every search reports how many jobs it set aside and why, which saved preferences it
@@ -68,9 +80,15 @@ applied, and the status of every source, with the filters a source couldn't appl
 applies those locally; the response lists them as approximate).
 
 Jobs are tagged on-site, hybrid or remote from the source's own field, or else from explicit wording
-in the ad ("full remote", "da remoto", "smart working", "ibrido"...), kept with the matched phrase as
-evidence; otherwise `unknown`. Salaries are only ever the ones the ad states: Adzuna's own salary
-estimates are dropped.
+in the ad ("full remote", "da remoto", "smart working", "ibrido"...), kept with every matched phrase as
+evidence; otherwise `unknown`. When an ad says both, hybrid wins ("ibrida, 2 giorni da remoto"), unless
+the hybrid words are part of a remote phrase ("full smart working"). Changing `work_mode.phrases`
+re-tags the jobs already stored and says how many changed. Salaries are only ever the ones the ad
+states, yearly: Adzuna's own salary estimates and hourly or monthly ranges are dropped.
+
+When several sources list the same job, a later one only fills what is still missing; the employer's
+own board (Lever today) wins over aggregators. If two sources state different values, the first stays,
+the job is flagged "sources disagree", and `get_job` shows each source's values.
 
 ## Use it from Claude
 
@@ -90,13 +108,15 @@ Claude Code):
 | Tool | What it does |
 | --- | --- |
 | `setup` | Setup from the chat: imports the resume, then saves what Claude read from it (each value with its quote, checked against the resume) and what you told it |
-| `update_preferences` | Changes one setting; logged |
+| `update_preferences` | Changes one setting; logged, with an id to undo it and its effect on stored jobs |
+| `undo_change` | Puts back the value a logged change replaced |
 | `status` | Whether setup is complete, which settings are unknown, which keys are configured |
-| `search_jobs` | Searches every active source at once; omitted filters default to your preferences |
+| `search_jobs` | Searches every active source at once; omitted filters default to your preferences. Later pages come from the stored results (for 30 minutes, `search.page_cache_minutes`) |
 | `get_job` | Full description and every source link for one job |
 | `list_sources` | Sources by country (plus remote and company boards): active, needs a key, or off and why; origin, version, legality, terms and attribution |
 
-Every tool except `setup`, `update_preferences` and `status` refuses to run until setup is done.
+Every tool except `setup`, `update_preferences`, `undo_change` and `status` refuses to run until setup
+is done.
 
 ## Where files live
 

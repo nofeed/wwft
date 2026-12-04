@@ -3,21 +3,19 @@ import json
 import logging
 from dataclasses import replace
 from datetime import date, timedelta
-from importlib.metadata import EntryPoint
 
 import httpx
 import pytest
 import respx
 from mcp import Client
-from support.fake_source import FakeSource
-from support.source_mocks import mock_sources
+from support.fake_source import FakeSource, register_sources
+from support.source_mocks import fixture, mock_sources
 
 import wwft.search as search
-import wwft.sources as sources
 from wwft import embeddings
-from wwft.search import Judge, SearchFilters, plan, search_jobs
+from wwft.search import NO_COVERAGE, Judge, SearchFilters, plan, search_jobs
 from wwft.server import build_server
-from wwft.settings import SettingError, mark_setup_complete, set_setting
+from wwft.settings import SettingError, active_packs, mark_setup_complete, set_setting, write_preference
 from wwft.sources import Country
 
 
@@ -35,6 +33,10 @@ def ready(in_italy):
         set_setting(store, name, value, "user")
     mark_setup_complete(store.conn)
     return store
+
+
+def _plan(store):
+    return plan(store, active_packs(store.conn))
 
 
 def _by_title(result):
@@ -145,16 +147,25 @@ async def test_explicit_filters_win_over_preferences(ready):
 
 
 @respx.mock
-async def test_paging(ready):
-    mock_sources(respx.mock)
+async def test_paging_reads_the_stored_results(ready):
+    routes = mock_sources(respx.mock)
     first = await search_jobs(ready, SearchFilters(limit=5))
+    calls = routes["adzuna"].call_count
     second = await search_jobs(ready, SearchFilters(limit=5, cursor=first["next_cursor"]))
-    assert (len(first["jobs"]), first["next_cursor"], len(second["jobs"]), second["next_cursor"]) == (
+    assert (len(first["jobs"]), len(second["jobs"]), second["next_cursor"], second["total"]) == (
         5,
-        "5",
         2,
         None,
+        7,
     )
+    assert {j["id"] for j in first["jobs"]}.isdisjoint({j["id"] for j in second["jobs"]})
+    assert routes["adzuna"].call_count == calls
+    set_setting(ready, "search.page_cache_minutes", 1, "user")
+    ready.conn.execute("UPDATE search_pages SET created_at = '2000-01-01T00:00:00+00:00'")
+    with pytest.raises(SettingError, match="run the search again"):
+        await search_jobs(ready, SearchFilters(cursor=first["next_cursor"]))
+    with pytest.raises(ValueError, match="cursor"):
+        SearchFilters(cursor="-3")
 
 
 def _states(groups):
@@ -163,40 +174,38 @@ def _states(groups):
 
 def test_plan_groups_sources_by_country_and_explains_inactive_ones(in_italy):
     set_setting(in_italy, "remote", "onsite", "user")
-    set_setting(in_italy, "disabled_sources", ["lever"], "user")
-    _, groups = plan(in_italy)
+    set_setting(in_italy, "sources.disabled", ["lever"], "user")
+    _, groups = _plan(in_italy)
     states = _states(groups)
     assert states[("it", "adzuna")] == "needs key: sources.adzuna.app_id, sources.adzuna.app_key"
     assert states[("de", "arbeitnow")] == "not in your markets"
-    assert states[("company boards", "lever")] == "off: in disabled_sources"
+    assert states[("company boards", "lever")] == "off: in sources.disabled"
     assert states[("remote", "remotive")] == "remote market is off: set remote to remote or any"
     adzuna = next(row for row in groups["it"] if row["source"] == "adzuna")
-    assert (adzuna["origin"], adzuna["legality"], adzuna["needs_key"]) == (
-        "built-in", "permitted_by_terms", True,
-    )  # fmt: skip
+    assert (adzuna["origin"], adzuna["legality"]) == ("built-in", "permitted_by_terms")
     assert adzuna["terms_url"].startswith("https://") and adzuna["version"]
 
 
 def test_a_source_can_be_switched_off_for_one_country(ready):
-    set_setting(ready, "disabled_sources", ["adzuna:it"], "user")
-    tasks, groups = plan(ready)
-    assert _states(groups)[("it", "adzuna")] == "off for it: in disabled_sources"
+    set_setting(ready, "sources.disabled", ["adzuna:it"], "user")
+    tasks, groups = _plan(ready)
+    assert _states(groups)[("it", "adzuna")] == "off for it: in sources.disabled"
     assert "adzuna" not in {task.adapter.info.id for task in tasks}
-    log = ready.conn.execute("SELECT new_value FROM preference_changes WHERE field = 'disabled_sources'")
+    log = ready.conn.execute("SELECT new_value FROM preference_changes WHERE field = 'sources.disabled'")
     assert [row[0] for row in log] == ['["adzuna:it"]']
 
 
 def test_third_party_sources_are_off_until_enabled(in_italy, monkeypatch):
-    third = EntryPoint("fake", "support.fake_source:FakeSource", "wwft.sources")
-    monkeypatch.setattr(sources, "entry_points", lambda group: [third])
+    register_sources(monkeypatch, ("fake", "support.fake_source:FakeSource"))
     set_setting(in_italy, "remote", "any", "user")
-    _, groups = plan(in_italy)
-    assert groups == {}
+    _, groups = _plan(in_italy)
+    off = "off: third-party, add it to sources.enabled to switch it on"
+    assert _states(groups) == {(NO_COVERAGE, "fake"): off}
     monkeypatch.setattr(FakeSource, "info", replace(FakeSource.info, countries={"it": Country("EUR")}))
-    _, groups = plan(in_italy)
-    assert _states(groups) == {("it", "fake"): "off: third-party, add it to enabled_sources to switch it on"}
-    set_setting(in_italy, "enabled_sources", ["fake"], "user")
-    tasks, groups = plan(in_italy)
+    _, groups = _plan(in_italy)
+    assert _states(groups) == {("it", "fake"): off}
+    set_setting(in_italy, "sources.enabled", ["fake"], "user")
+    tasks, groups = _plan(in_italy)
     assert _states(groups) == {("it", "fake"): "active"} and [t.scope for t in tasks] == ["it"]
 
 
@@ -216,55 +225,65 @@ async def test_english_place_names_match_italian_listings(ready):
 
 @respx.mock
 async def test_work_mode_wording_is_tagged_with_evidence_and_filters_count_as_approximate(ready):
-    mock_sources(respx.mock)
+    routes = mock_sources(respx.mock)
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], remote="hybrid"))
     adzuna = result["sources"][0]
-    assert adzuna["approximate"] == ["locations", "remote", "salary_min"]
-    assert result["approximate_filters"] == ["locations", "remote", "salary_min"]
+    assert adzuna["approximate"] == ["remote", "role_families", "salary_min"]
+    assert result["approximate_filters"] == ["remote", "role_families", "salary_min"]
+    assert routes["adzuna"].calls.last.request.url.params["where"] == "Milano"
     tagged = ready.conn.execute("SELECT remote, remote_evidence FROM jobs WHERE remote_evidence IS NOT NULL")
-    assert {tuple(row) for row in tagged} == {("hybrid", "ibrido")}
+    assert {tuple(row) for row in tagged} == {("hybrid", '["ibrido"]')}
+
+
+@respx.mock
+async def test_adzuna_gets_one_call_per_location_up_to_the_cap(ready):
+    routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.adzuna.max_locations_per_search", 2, "user")
+    where = ["Milan", "Torino", "Roma"]
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=where))
+    sent = [call.request.url.params.get("where") for call in routes["adzuna"].calls]
+    assert sent == ["Milano", "Torino", None]
+    assert result["sources"][0]["approximate"] == ["locations", "role_families", "salary_min"]
 
 
 @respx.mock
 async def test_own_work_mode_phrases_replace_the_packs(ready):
     mock_sources(respx.mock)
-    set_setting(ready, "work_mode_phrases", {"remote": ["ibrido"], "hybrid": []}, "user")
+    set_setting(ready, "work_mode.phrases", {"remote": ["ibrido"], "hybrid": []}, "user")
     await search_jobs(ready, SearchFilters(sources=["adzuna"]))
-    tagged = ready.conn.execute("SELECT remote FROM jobs WHERE remote_evidence = 'ibrido'")
+    tagged = ready.conn.execute("""SELECT remote FROM jobs WHERE remote_evidence = '["ibrido"]'""")
     assert {row[0] for row in tagged} == {"remote"}
 
 
 @respx.mock
-async def test_a_rate_limit_spaces_out_calls(ready, monkeypatch):
+async def test_a_source_over_its_budget_is_skipped_not_waited_for(ready, monkeypatch):
     routes = mock_sources(respx.mock)
-    set_setting(ready, "rate_limits", {"adzuna": 6000}, "user")
-    waits = []
-    real = search._wait_for
-
-    def record(name, rate):
-        waits.append((name, rate, real(name, rate)))
-        return waits[-1][2]
-
-    monkeypatch.setattr(search, "_wait_for", record)
+    set_setting(ready, "sources.rate_limits", {"adzuna": 1}, "user")
+    sleeps = []
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(search.asyncio, "sleep", lambda s: sleeps.append(s) or real_sleep(0))
     await search_jobs(ready, SearchFilters(sources=["adzuna"]))
-    await search_jobs(ready, SearchFilters(sources=["adzuna"]))
-    assert [(name, rate) for name, rate, _ in waits] == [("adzuna", 6000)] * 2
-    assert waits[0][2] == 0 and 0 <= waits[1][2] <= 0.01 and routes["adzuna"].call_count == 2
+    again = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    (adzuna,) = again["sources"]
+    assert (adzuna["status"], routes["adzuna"].call_count) == ("rate_limited", 1)
+    assert adzuna["note"].startswith("rate limited until ")
+    assert all(s <= 2 for s in sleeps)
 
 
 def test_own_companies_add_boards(in_italy):
     store = in_italy
-    set_setting(store, "companies", ["lever:acme", "lever:prima"], "user")
-    tasks, _ = plan(store)
+    set_setting(store, "sources.companies", ["lever:acme", "lever:prima"], "user")
+    tasks, _ = _plan(store)
     assert [t.scope for t in tasks if t.adapter.info.id == "lever"] == ["prima", "musixmatch", "acme"]
 
 
 def test_age_and_work_mode_checks():
-    judge = Judge(SearchFilters(posted_within_days=7, remote="hybrid"), [], {"it"}, None, set(), set())
+    filters = SearchFilters(posted_within_days=7, remote="hybrid")
+    judge = Judge(filters, [], {"it"}, None, set(), set(), date.today())
     today = date.today().isoformat()
     old = (date.today() - timedelta(days=30)).isoformat()
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,
-           "salary_max": None, "currency": None, "hiring_region": None}  # fmt: skip
+           "salary_max": None, "currency": None, "hiring_region": None, "disagree": []}  # fmt: skip
     assert judge.verdict(job | {"posted_at": today}) == ("not hybrid or remote", [])
     assert judge.verdict(job | {"posted_at": old, "remote": "remote"}) == ("posted more than 7 days ago", [])
     assert judge.verdict(job | {"posted_at": None, "remote": "unknown", "location": None}) == (
@@ -300,3 +319,89 @@ async def test_search_is_gated_until_setup():
     async with Client(build_server()) as client:
         result = await client.call_tool("search_jobs", {})
     assert result.is_error
+
+
+@respx.mock
+async def test_an_unexpected_error_fails_only_its_own_source(ready, caplog):
+    routes = mock_sources(respx.mock)
+    routes["remotive"].respond(json=[])  # a list where an object was expected: TypeError in the adapter
+    result = await search_jobs(ready, SearchFilters())
+    statuses = {(s["source"], s["scope"]): s["status"] for s in result["sources"]}
+    remotive = next(s for s in result["sources"] if s["source"] == "remotive")
+    assert remotive == {"source": "remotive", "scope": "remote", "status": "failed", "error": "TypeError"}
+    assert statuses[("adzuna", "it")] == "fetched" and result["total"] > 0
+    assert "Traceback" in caplog.text
+
+
+@respx.mock
+async def test_a_bad_record_is_skipped_and_counted(ready):
+    routes = mock_sources(respx.mock)
+    body = fixture("adzuna_it.json")
+    del body["results"][0]["redirect_url"]
+    routes["adzuna"].respond(json=body)
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    (adzuna,) = result["sources"]
+    assert (adzuna["status"], adzuna["count"], adzuna["skipped"]) == ("fetched", 5, {"KeyError": 1})
+
+
+@respx.mock
+async def test_a_failed_fetch_counts_against_the_budget_without_hanging_the_next_search(ready):
+    routes = mock_sources(respx.mock)
+    routes["remotive"].respond(500)
+    await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    again = await asyncio.wait_for(search_jobs(ready, SearchFilters(sources=["remotive"])), timeout=5)
+    (remotive,) = again["sources"]
+    assert remotive["status"] == "rate_limited" and routes["remotive"].call_count == 1
+    attempts = ready.conn.execute(
+        "SELECT kind, status FROM source_fetches WHERE source = 'remotive' ORDER BY id"
+    )
+    assert [tuple(row) for row in attempts] == [("request", "500"), ("fetch", "failed")]
+
+
+@respx.mock
+async def test_changes_nobody_made_are_listed_once_in_the_next_search(ready):
+    mock_sources(respx.mock)
+    with ready.conn:
+        write_preference(ready.conn, "markets", ["it"], "migration", ["Milano"])
+    first = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    assert [(c["field"], c["after"], c["undo"][:12]) for c in first["changes"]] == [
+        ("markets", ["it"], "undo_change ")
+    ]
+    assert (await search_jobs(ready, SearchFilters(sources=["adzuna"])))["changes"] == []
+
+
+@respx.mock
+async def test_rows_show_disagreement_and_whole_salaries(ready):
+    mock_sources(respx.mock)
+    ready.conn.execute("UPDATE jobs SET disagree = NULL")
+    await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    with ready.conn:
+        ready.conn.execute("""UPDATE jobs SET disagree = '["remote"]'""")
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    row = next(job for job in result["jobs"] if job["salary"])
+    assert "sources disagree: remote" in row["flags"]
+    assert ".0" not in row["salary"]
+
+
+async def test_an_unknown_role_family_filter_is_refused(ready):
+    with pytest.raises(SettingError, match="unknown role_families"):
+        await search_jobs(ready, SearchFilters(role_families=["backnd"]))
+
+
+def test_place_names_match_whole_words_only():
+    filters = SearchFilters(locations=["rome", "roma"])
+    judge = Judge(filters, [], {"it"}, None, set(), set(), date.today())
+    job = {"id": 1, "title": "x", "remote": "onsite", "salary_min": None, "salary_max": None,
+           "currency": None, "hiring_region": None, "posted_at": None, "disagree": []}  # fmt: skip
+    assert judge.verdict(job | {"location": "Bologna, Emilia-Romagna"})[0] == "outside your locations"
+    assert judge.verdict(job | {"location": "Roma, Lazio"})[0] is None
+
+
+@respx.mock
+async def test_cached_sources_still_report_approximate_filters_and_any_is_no_filter(ready):
+    mock_sources(respx.mock)
+    await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    (remotive,) = again["sources"]
+    assert remotive["status"] == "cached" and "locations" in remotive["approximate"]
+    assert "remote" not in remotive["approximate"]  # the ready profile's remote is "any"

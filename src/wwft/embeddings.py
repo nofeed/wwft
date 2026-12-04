@@ -3,6 +3,7 @@
 fastembed is imported lazily, so CLI commands that never rank stay fast.
 """
 
+import asyncio
 import sqlite3
 from functools import cache
 from pathlib import Path
@@ -62,8 +63,17 @@ def encode(name: str, cache_dir: Path, texts: list[str]) -> np.ndarray:
     return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
 
 
-def chunks(text: str, size: int = CHUNK_CHARS) -> list[str]:
-    """Consecutive pieces of at most `size` characters, split at line ends where possible."""
+def query_prefix(name: str) -> str:
+    return PREFIXES.get(name, ("", ""))[0]
+
+
+def passage_prefix(name: str) -> str:
+    return PREFIXES.get(name, ("", ""))[1]
+
+
+def chunks(text: str) -> list[str]:
+    """Consecutive pieces of at most CHUNK_CHARS characters, split at line ends where possible."""
+    size = CHUNK_CHARS
     pieces: list[str] = []
     current = ""
     for line in (line.strip() for line in text.splitlines()):
@@ -78,26 +88,26 @@ def chunks(text: str, size: int = CHUNK_CHARS) -> list[str]:
 
 def resume_vector(name: str, cache_dir: Path, text: str) -> np.ndarray:
     """The average of the resume's chunks, so the whole resume counts, not just its opening lines."""
-    query, _ = PREFIXES.get(name, ("", ""))
-    mean = encode(name, cache_dir, [query + piece for piece in chunks(text)]).mean(axis=0)
+    mean = encode(name, cache_dir, [query_prefix(name) + piece for piece in chunks(text)]).mean(axis=0)
     return mean / max(float(np.linalg.norm(mean)), 1e-12)
 
 
 def job_text(job: dict[str, Any], name: str) -> str:
-    _, passage = PREFIXES.get(name, ("", ""))
-    return f"{passage}{job['title']}\n{job['description'][:CHUNK_CHARS]}"
+    return f"{passage_prefix(name)}{job['title']}\n{job['description'][:CHUNK_CHARS]}"
 
 
 def family_text(family: "RoleFamily", name: str) -> str:
-    _, passage = PREFIXES.get(name, ("", ""))
     words = [word for locale_words in family.synonyms.values() for word in locale_words]
-    return f"{passage}{family.name}. {family.description} {', '.join(words)}"
+    return f"{passage_prefix(name)}{family.name}. {family.description} {', '.join(words)}"
 
 
-def job_vectors(
+async def job_vectors(
     conn: sqlite3.Connection, name: str, cache_dir: Path, jobs: list[dict[str, Any]]
 ) -> dict[int, np.ndarray]:
-    """Stored vectors for these jobs under this model, embedding only the ones not seen before."""
+    """Stored vectors for these jobs under this model, embedding only the ones not seen before.
+
+    Encoding runs in a worker thread so the server's event loop never blocks; the database stays on it.
+    """
     ids = [job["id"] for job in jobs]
     marks = ",".join("?" * len(ids))
     rows = conn.execute(
@@ -106,7 +116,7 @@ def job_vectors(
     found = {row["job_id"]: np.frombuffer(row["vector"], dtype=np.float32) for row in rows}
     missing = [job for job in jobs if job["id"] not in found]
     if missing:
-        fresh = encode(name, cache_dir, [job_text(job, name) for job in missing])
+        fresh = await asyncio.to_thread(encode, name, cache_dir, [job_text(job, name) for job in missing])
         with conn:
             conn.executemany(
                 "INSERT OR REPLACE INTO job_vectors (job_id, model, vector) VALUES (?, ?, ?)",

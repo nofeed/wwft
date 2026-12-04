@@ -1,6 +1,10 @@
 from dataclasses import replace
+from importlib.metadata import EntryPoint
 
-from wwft.sources import Job, RawJob, SearchQuery, SourceAdapter, SourceInfo
+import pytest
+
+import wwft.sources as sources
+from wwft.sources import Job, NormaliseContext, RawJob, SearchQuery, SourceAdapter, SourceInfo
 
 FAKE_INFO = SourceInfo(
     id="fake",
@@ -21,7 +25,7 @@ class FakeSource(SourceAdapter):
     async def search(self, query: SearchQuery) -> list[RawJob]:
         return [{"id": n, "title": query.query} for n in (1, 2)]
 
-    def normalise(self, raw: RawJob, query: SearchQuery) -> Job:
+    def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         return Job(
             source=self.info.id,
             source_id=str(raw["id"]),
@@ -42,8 +46,13 @@ class BrokenSource(FakeSource):
     async def search(self, query: SearchQuery) -> list[RawJob]:
         return [{"id": 1}, {"id": 1}]
 
-    def normalise(self, raw: RawJob, query: SearchQuery) -> Job:
+    def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         return Job(source="fake", source_id="1", url="http://fake.example/1", title="x")
 
 
 not_an_adapter = object()
+
+
+def register_sources(monkeypatch: pytest.MonkeyPatch, *entries: tuple[str, str]) -> None:
+    """Make (name, "module:Class") pairs the only installed source adapters."""
+    monkeypatch.setattr(sources, "entry_points", lambda group: [EntryPoint(n, v, group) for n, v in entries])

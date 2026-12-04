@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from wwft import cli, config, embeddings
+from wwft import cli, config
 from wwft.settings import open_store, preference_rows, setup_complete, unknown_fields
 
 
@@ -104,9 +104,9 @@ def test_set(capsys):
     assert cli.main(["set", "sources.adzuna.app_key", "test-key"]) == 0
     assert cli.main(["set", "remote", "unknown"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "spoken_languages = it native, en C1",
-        "sources.adzuna.app_key = <redacted>",
-        "remote = unknown",
+        "spoken_languages = it native, en C1  (change 1; `wwft undo 1` reverts it)",
+        "sources.adzuna.app_key = <redacted>  (change 2; `wwft undo 2` reverts it)",
+        "remote = unknown  (change 3; `wwft undo 3` reverts it)",
     ]
 
 
@@ -123,11 +123,7 @@ def test_serve_is_the_default(monkeypatch, argv):
     assert runs == ["stdio"]
 
 
-def test_init_goes_on_when_the_model_cannot_load(answers, resume_file, capsys, monkeypatch):
-    def offline(*args):
-        raise OSError("no network")
-
-    monkeypatch.setattr(embeddings, "encode", offline)
+def test_init_goes_on_when_the_model_cannot_load(answers, resume_file, capsys, offline_model):
     answers(str(resume_file("minimal", "md")), *[""] * 10)
     assert cli.main(["init"]) == 0
     assert "could not load it (OSError); searches will rank by skills and date" in capsys.readouterr().out

@@ -1,4 +1,4 @@
-"""Command line: `wwft init`, `wwft set FIELD VALUE`, and `wwft serve` (also the default)."""
+"""Command line: `wwft init`, `wwft set FIELD VALUE`, `wwft undo ID`, and `wwft serve` (the default)."""
 
 import argparse
 import asyncio
@@ -8,17 +8,20 @@ from typing import Any
 from wwft import embeddings, esco
 from wwft.claims import Claim
 from wwft.extract import extract_claims
-from wwft.onboarding import USER_ERRORS, check_claims, derive_markets, import_resume
+from wwft.messages import t
+from wwft.onboarding import RESUME_FIELDS, USER_ERRORS, check_claims, derive_markets, import_resume
 from wwft.packs import all_families
 from wwft.resume import ResumeError
 from wwft.server import build_server
 from wwft.settings import (
-    PREFERENCES,
+    ALIASES,
     REDACTED,
     SETTINGS,
+    Change,
     SettingError,
     Store,
     active_packs,
+    apply_setting,
     current,
     keys_configured,
     mark_setup_complete,
@@ -26,19 +29,12 @@ from wwft.settings import (
     parse_text,
     set_setting,
     taxonomy_packs,
+    undo_change,
     unknown_fields,
 )
 
-# markets is asked after locations, which suggest it; the rest are edited later with `wwft set`.
-ASKED_LATER_OR_NEVER = {
-    "markets",
-    "embedding_model",
-    "enabled_sources",
-    "disabled_sources",
-    "rate_limits",
-    "work_mode_phrases",
-    "companies",
-}
+# markets is asked after these, since locations suggest it; the rest are edited later with `wwft set`.
+ASKED_AT_SETUP = (*RESUME_FIELDS, "deal_breakers")
 
 
 def _show(value: Any) -> str:
@@ -101,7 +97,7 @@ def build_packs(store: Store) -> None:
 
 
 def _warm_up_model(store: Store) -> None:
-    name = current(store.conn, "embedding_model")
+    name = current(store.conn, "ranking.embedding_model")
     if name == embeddings.OFF:
         return
     print(f"\nLoading the ranking model {name} (downloads once)...")
@@ -117,9 +113,8 @@ def init(store: Store) -> None:
     accepted, _ = check_claims(extract_claims(text, families), text)
     claims = {claim.field: claim for claim in accepted}
     print("\nRole families: " + ", ".join(family.id for family in families))
-    for spec in PREFERENCES:
-        if spec.name not in ASKED_LATER_OR_NEVER:
-            _ask_setting(store, spec.name, claims.get(spec.name))
+    for name in ASKED_AT_SETUP:
+        _ask_setting(store, name, claims.get(name))
     if derive_markets(store):
         print("\nYour locations suggest these markets; press Enter to confirm or change them.")
     _ask_setting(store, "markets", None)
@@ -135,14 +130,25 @@ def init(store: Store) -> None:
     print("Change anything later with `wwft set FIELD VALUE` or by asking Claude.")
 
 
+def _print_change(change: Change) -> None:
+    value = change.value
+    shown = "unknown" if value is None else REDACTED if SETTINGS[change.field].secret else _show(value)
+    line = "{field} = {value}  (change {change_id}; `wwft undo {change_id}` reverts it)"
+    print(t("cli.changed", line, field=change.field, value=shown, change_id=change.change_id))
+    for mode, count in change.effect.get("retagged", {}).items():
+        print(t("cli.retagged", "  {count} stored jobs now {mode}", count=count, mode=mode))
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wwft", description="Will Work For Tokens: job-search MCP server.")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("serve", help="run the MCP server over stdio (the default)")
     commands.add_parser("init", help="import your resume and set your preferences")
     set_cmd = commands.add_parser("set", help="change one setting; 'unknown' clears it")
-    set_cmd.add_argument("field", choices=list(SETTINGS))
+    set_cmd.add_argument("field", choices=[*SETTINGS, *ALIASES])
     set_cmd.add_argument("value")
+    undo_cmd = commands.add_parser("undo", help="undo one logged settings change")
+    undo_cmd.add_argument("change_id", type=int)
     pack_cmd = commands.add_parser("pack", help="market packs")
     pack_cmd.add_argument("action", choices=["build"], help="fetch ESCO occupation labels for your markets")
     return parser
@@ -159,12 +165,10 @@ def main(argv: list[str] | None = None) -> int:
                 init(store)
             elif args.command == "pack":
                 build_packs(store)
+            elif args.command == "undo":
+                _print_change(undo_change(store, args.change_id))
             else:
-                value = set_setting(store, args.field, parse_text(args.field, args.value), "user")
-                shown = (
-                    "unknown" if value is None else REDACTED if SETTINGS[args.field].secret else _show(value)
-                )
-                print(f"{args.field} = {shown}")
+                _print_change(apply_setting(store, args.field, parse_text(args.field, args.value), "user"))
     except USER_ERRORS as exc:
         print(f"wwft: {exc}", file=sys.stderr)
         return 1

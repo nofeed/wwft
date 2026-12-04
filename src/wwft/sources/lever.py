@@ -1,10 +1,18 @@
 """Lever postings API: one company's public career board per call, global or EU host."""
 
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 
-import httpx
-
-from wwft.sources import Job, RawJob, SearchQuery, SourceAdapter, SourceError, SourceInfo, WorkMode
+from wwft.sources import (
+    Job,
+    NormaliseContext,
+    RawJob,
+    SearchQuery,
+    SourceAdapter,
+    SourceError,
+    SourceInfo,
+    WorkMode,
+)
 
 HOSTS = {"global": "https://api.lever.co", "eu": "https://api.eu.lever.co"}
 WORKPLACE: dict[str, WorkMode] = {
@@ -41,22 +49,24 @@ class Lever(SourceAdapter):
             response = await self.client.get(
                 f"{host}/v0/postings/{query.company.slug}", params={"mode": "json"}
             )
-            if response.status_code != httpx.codes.NOT_FOUND:
+            if response.status_code != HTTPStatus.NOT_FOUND:
                 response.raise_for_status()
                 postings: list[RawJob] = response.json()
                 return postings
         raise SourceError(f"no Lever board named {query.company.slug!r}")
 
-    def normalise(self, raw: RawJob, query: SearchQuery) -> Job:
+    def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         categories = raw.get("categories") or {}
+        # Only a yearly range compares with a yearly floor; hourly or monthly pay is left unstated.
         salary = raw.get("salaryRange") or {}
+        salary = salary if salary.get("interval") == "per-year-salary" else {}
         workplace = WORKPLACE.get(raw.get("workplaceType") or "", "unknown")
         return Job(
             source=self.info.id,
             source_id=raw["id"],
             url=raw["hostedUrl"],
             title=raw["text"],
-            company=query.company.name if query.company else None,
+            company=ctx.company.name if ctx.company else None,
             location=categories.get("location"),
             country=raw.get("country"),
             remote=workplace,

@@ -7,7 +7,6 @@ from wwft.claims import Claim, quotes_found
 from wwft.packs import PackError, all_families, esco_build, installed_packs, markets_for
 from wwft.resume import Resume, ResumeError, latest_resume_text, load_resume, store_resume
 from wwft.settings import (
-    PREFERENCES,
     SETTINGS,
     SettingError,
     Store,
@@ -21,7 +20,8 @@ from wwft.settings import (
     unknown_fields,
 )
 
-CLAIMABLE = {spec.name for spec in PREFERENCES}
+# What a resume can state; the rest (sources, rate limits, ranking) only the user sets.
+RESUME_FIELDS = ("role_families", "skills", "locations", "remote", "salary_floor", "spoken_languages")
 USER_ERRORS = (ResumeError, SettingError, PackError)
 
 
@@ -35,7 +35,7 @@ def check_claims(claims: list[Claim], resume_text: str) -> tuple[list[Claim], li
     """Split claims into those whose every quote is in the resume and the fields of the rest."""
     accepted, rejected = [], []
     for claim in claims:
-        if claim.field in CLAIMABLE and quotes_found(claim, resume_text):
+        if claim.field in RESUME_FIELDS and quotes_found(claim, resume_text):
             accepted.append(claim)
         else:
             rejected.append(claim.field)

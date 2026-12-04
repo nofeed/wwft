@@ -47,12 +47,20 @@ async def test_setup_in_two_calls_checks_every_quote(resume_file, caplog):
             },
             {"field": "sources.adzuna.app_key", "value": "x", "quotes": ["Milano"]},
             {"field": "role_families", "value": ["astronaut"], "quotes": ["Sviluppatrice Full Stack"]},
+            # A resume can't switch sources on, whatever its quotes.
+            {"field": "sources.enabled", "value": ["lever"], "quotes": ["Milano"]},
         ]
-        answers = {"remote": "hybrid", "sources.adzuna.app_id": "test-id"}
+        answers = {"remote": "hybrid", "sources.adzuna.app_id": "test-id", "salary_floor": "lots"}
         error, done = await call(client, "setup", {"resume": path, "claims": claims, "answers": answers})
     assert not error
     assert done["setup_complete"] is True
-    assert done["rejected_claims"] == ["salary_floor", "sources.adzuna.app_key", "role_families"]
+    assert done["rejected_claims"] == [
+        "salary_floor",
+        "sources.adzuna.app_key",
+        "sources.enabled",
+        "role_families",
+    ]
+    assert list(done["rejected_answers"]) == ["salary_floor"]
     assert done["preferences"]["locations"] == {"value": ["Milano"], "source": "resume"}
     assert done["preferences"]["markets"] == {"value": ["it"], "source": "resume"}
     assert done["confirm_markets"].startswith("Set from your locations: it.")
@@ -74,12 +82,12 @@ async def test_update_preferences_validates_and_logs():
     async with Client(build_server()) as client:
         assert await call(client, "update_preferences", {"field": "locations", "value": ["Milan"]}) == (
             False,
-            {"field": "locations", "value": ["Milan"]},
+            {"field": "locations", "value": ["Milan"], "change_id": 1, "effect": {}},
         )
         error, body = await call(client, "update_preferences", {"field": "remote", "value": "maybe"})
         assert error and "invalid value for remote" in body
         error, body = await call(client, "update_preferences", {"field": "locations", "value": None})
-        assert body == {"field": "locations", "value": None}
+        assert body == {"field": "locations", "value": None, "change_id": 2, "effect": {}}
     with open_store() as store:
         assert store.conn.execute("SELECT count(*) FROM preference_changes").fetchone()[0] == 2
 
@@ -90,7 +98,9 @@ async def test_stdio_server_end_to_end(resume_file):
     params = StdioServerParameters(command=sys.executable, args=["-m", "wwft", "serve"], env=env)
     async with Client(params) as client:
         tools = {tool.name for tool in (await client.list_tools()).tools}
-        assert tools == {"setup", "update_preferences", "status", "search_jobs", "get_job", "list_sources"}
+        assert tools == {
+            "setup", "update_preferences", "undo_change", "status", "search_jobs", "get_job", "list_sources",
+        }  # fmt: skip
         error, done = await call(
             client,
             "setup",
@@ -99,3 +109,33 @@ async def test_stdio_server_end_to_end(resume_file):
         assert not error and done["setup_complete"]
     with open_store() as store:
         assert setup_complete(store.conn)
+
+
+async def test_markets_already_set_are_kept_and_not_offered_for_confirmation(resume_file):
+    path = str(resume_file("it", "md"))
+    claims = [{"field": "locations", "value": ["Milano"], "quotes": ["Sede: Milano"]}]
+    async with Client(build_server()) as client:
+        await call(client, "update_preferences", {"field": "markets", "value": ["it"]})
+        error, done = await call(client, "setup", {"resume": path, "claims": claims})
+    assert not error and "confirm_markets" not in done
+    assert done["preferences"]["markets"] == {"value": ["it"], "source": "user"}
+
+
+async def test_derived_markets_keep_the_locations_as_evidence(resume_file):
+    path = str(resume_file("it", "md"))
+    claims = [{"field": "locations", "value": ["Milano"], "quotes": ["Sede: Milano"]}]
+    async with Client(build_server()) as client:
+        await call(client, "setup", {"resume": path, "claims": claims})
+    with open_store() as store:
+        row = store.conn.execute("SELECT evidence FROM preferences WHERE field = 'markets'").fetchone()
+    assert row["evidence"] == '["Milano"]'
+
+
+async def test_undo_change_over_mcp():
+    async with Client(build_server()) as client:
+        _, first = await call(client, "update_preferences", {"field": "remote", "value": "hybrid"})
+        _, second = await call(client, "update_preferences", {"field": "remote", "value": "remote"})
+        error, undone = await call(client, "undo_change", {"change_id": second["change_id"]})
+        assert not error and (undone["field"], undone["value"]) == ("remote", "hybrid")
+        error, body = await call(client, "undo_change", {"change_id": second["change_id"]})
+        assert error and "already undone" in body

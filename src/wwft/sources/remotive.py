@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 
-from wwft.sources import Job, RawJob, SearchQuery, SourceAdapter, SourceInfo, html_to_text
+from wwft.sources import Job, NormaliseContext, RawJob, SearchQuery, SourceAdapter, SourceInfo, html_to_text
 
 API = "https://remotive.com/api/remote-jobs"
 
@@ -30,7 +30,7 @@ class Remotive(SourceAdapter):
         jobs: list[RawJob] = response.json()["jobs"]
         return jobs
 
-    def normalise(self, raw: RawJob, query: SearchQuery) -> Job:
+    def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         return Job(
             source=self.info.id,
             source_id=str(raw["id"]),

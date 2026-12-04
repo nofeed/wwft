@@ -7,8 +7,8 @@ A source package registers its adapter class as an entry point:
 
 An adapter describes itself in `info`: the countries it covers (with per-country params), `remote` if it
 carries remote jobs, or `ats` if it reads one company's career board at a time. `search` fetches raw
-records and `normalise` maps each one to a Job without inventing anything. Third-party adapters stay off
-until enabled.
+records through the client it is given, never httpx directly, and `normalise` maps each one to a Job
+without inventing anything. Third-party adapters stay off until enabled.
 """
 
 import html
@@ -18,10 +18,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from importlib.metadata import entry_points
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Protocol
 
 import httpx
-from pydantic import BaseModel, Field, HttpUrl, ValidationError
+from pydantic import BaseModel, Field, HttpUrl
 
 from wwft.packs import Company
 
@@ -61,6 +61,13 @@ class SourceInfo:
     ats: str | None = None
     feed_interval: timedelta | None = None
     supported_filters: frozenset[Filter] = frozenset()
+    # Regions the whole feed hires from; empty when only each listing says (read per listing).
+    hiring_regions: tuple[str, ...] = ()
+
+    @property
+    def scopes(self) -> list[str]:
+        """Countries it covers, plus the remote market when it carries remote jobs."""
+        return [*self.countries, *([REMOTE_SCOPE] if self.remote else [])]
 
     def filters_for(self, scope: str) -> frozenset[Filter]:
         country = self.countries.get(scope)
@@ -73,7 +80,14 @@ class SourceError(Exception):
     pass
 
 
-SOURCE_ERRORS = (httpx.HTTPError, TimeoutError, SourceError, ValidationError, ValueError, KeyError)
+class RateLimited(SourceError):
+    def __init__(self, until: str) -> None:
+        super().__init__(f"rate limited until {until}")
+        self.until = until
+
+
+# ValueError covers pydantic's ValidationError.
+SOURCE_ERRORS = (httpx.HTTPError, TimeoutError, SourceError, ValueError, KeyError)
 
 
 class SearchQuery(BaseModel):
@@ -84,7 +98,39 @@ class SearchQuery(BaseModel):
     country: str | None = None
     company: Company | None = None
     posted_within_days: int | None = Field(default=None, ge=1)
+    # Place names as the market pack spells them (Milano); a source that filters by place sends these.
+    locations: list[str] = Field(default_factory=list)
+    max_locations: int | None = Field(default=None, ge=1)
     limit: int = Field(default=50, ge=1, le=200)
+
+
+@dataclass(frozen=True)
+class NormaliseContext:
+    """The query plus the facts of this call that a raw record doesn't carry."""
+
+    query: SearchQuery
+    country: str | None = None
+    currency: str | None = None
+    company: Company | None = None
+
+
+def normalise_context(info: SourceInfo, query: SearchQuery) -> NormaliseContext:
+    """What normalise needs for one call: the query's country (and its currency) or company board."""
+    country = info.countries.get(query.country or "")
+    return NormaliseContext(
+        query,
+        country=query.country if country else None,
+        currency=country.currency if country else None,
+        company=query.company,
+    )
+
+
+class Client(Protocol):
+    """The HTTP client an adapter gets: every request is recorded and counted against the source's budget."""
+
+    async def get(self, url: str, params: Mapping[str, Any] | None = None) -> httpx.Response: ...
+
+    def budget_left(self) -> int: ...
 
 
 class Job(BaseModel):
@@ -96,7 +142,7 @@ class Job(BaseModel):
     location: str | None = None
     country: str | None = None
     remote: WorkMode = "unknown"
-    remote_evidence: str | None = None
+    remote_evidence: list[str] | None = None  # the phrases that set remote, when wording did
     hiring_region: str | None = None
     salary_min: float | None = None
     salary_max: float | None = None
@@ -110,15 +156,16 @@ class Job(BaseModel):
 class SourceAdapter(ABC):
     info: ClassVar[SourceInfo]
 
-    def __init__(self, keys: Mapping[str, str], client: httpx.AsyncClient) -> None:
+    def __init__(self, keys: Mapping[str, str], client: Client) -> None:
         self.keys = keys
         self.client = client
 
     @abstractmethod
-    async def search(self, query: SearchQuery) -> list[RawJob]: ...
+    async def search(self, query: SearchQuery) -> list[RawJob]:
+        """Raw records; a paging adapter checks client.budget_left() before each next page."""
 
     @abstractmethod
-    def normalise(self, raw: RawJob, query: SearchQuery) -> Job:
+    def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         """Map one raw record to a Job; a value the record doesn't state stays empty."""
 
 

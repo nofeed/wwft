@@ -1,8 +1,12 @@
 {
   "id": "it",
-  "version": 4,
+  "version": 5,
   "name": "Italy",
   "country": "IT",
+  "country_names": [
+    "Italia",
+    "Italy"
+  ],
   "locales": [
     "en",
     "it"
@@ -88,22 +92,30 @@
   "places": [
     {
       "name": "Piemonte",
-      "aliases": []
+      "aliases": [
+        "Piedmont"
+      ]
     },
     {
       "name": "Valle d'Aosta",
       "aliases": [
-        "Vallée d'Aoste"
+        "Vallée d'Aoste",
+        "Aosta Valley"
       ]
     },
     {
       "name": "Lombardia",
-      "aliases": []
+      "aliases": [
+        "Lombardy"
+      ]
     },
     {
       "name": "Trentino-Alto Adige",
       "aliases": [
-        "Südtirol"
+        "Südtirol",
+        "Trentino-South Tyrol",
+        "Alto Adige",
+        "South Tyrol"
       ]
     },
     {
@@ -124,7 +136,9 @@
     },
     {
       "name": "Toscana",
-      "aliases": []
+      "aliases": [
+        "Tuscany"
+      ]
     },
     {
       "name": "Umbria",
@@ -152,7 +166,9 @@
     },
     {
       "name": "Puglia",
-      "aliases": []
+      "aliases": [
+        "Apulia"
+      ]
     },
     {
       "name": "Basilicata",
@@ -164,11 +180,15 @@
     },
     {
       "name": "Sicilia",
-      "aliases": []
+      "aliases": [
+        "Sicily"
+      ]
     },
     {
       "name": "Sardegna",
-      "aliases": []
+      "aliases": [
+        "Sardinia"
+      ]
     },
     {
       "name": "Torino",
@@ -386,7 +406,9 @@
     },
     {
       "name": "Reggio nell'Emilia",
-      "aliases": [],
+      "aliases": [
+        "Reggio Emilia"
+      ],
       "region": "Emilia-Romagna"
     },
     {
@@ -654,7 +676,9 @@
     },
     {
       "name": "Reggio di Calabria",
-      "aliases": [],
+      "aliases": [
+        "Reggio Calabria"
+      ],
       "region": "Calabria"
     },
     {

@@ -3,7 +3,7 @@ from importlib.metadata import EntryPoint
 import pytest
 
 import wwft.packs as packs
-from wwft.packs import PackError, installed_packs, load_pack, markets_for, place_names
+from wwft.packs import PackError, installed_packs, load_pack, markets_for, pack_place_name, place_names
 
 PLUGIN = {
     "id": "it",
@@ -11,6 +11,8 @@ PLUGIN = {
     "name": "Italy extras",
     "country": "IT",
     "locales": ["it", "de"],
+    "work_mode_phrases": {"remote": ["vollständig remote"], "hybrid": ["ibrido"]},
+    "companies": [{"name": "Prima again", "ats": "lever", "slug": "prima"}],
     "role_families": [
         {
             "id": "backend",
@@ -49,7 +51,8 @@ def test_the_italy_pack():
     assert "per conto di" in pack.agency_phrases and pack.agency_names == []
     assert "smart working" in pack.work_mode_phrases.hybrid
     regions = [place for place in pack.places if place.region is None]
-    assert len(regions) == 20
+    capitals = [place for place in pack.places if place.region is not None]
+    assert (len(regions), len(capitals)) == (20, 109)
     boards = {(c.name, c.ats, c.region) for c in pack.companies}
     assert ("Prima Assicurazioni", "lever", "eu") in boards and ("Musixmatch", "lever", "global") in boards
     assert "Trustfull" not in {c.name for c in pack.companies}
@@ -62,6 +65,14 @@ def test_the_italy_pack():
         (["Bolzano/Bozen, Südtirol"], {"it": ["Bolzano/Bozen, Südtirol"]}),
         (["Lombardia", "Berlin"], {"it": ["Lombardia"]}),
         (["Berlin"], {}),
+        (["Milano (MI), Italia"], {"it": ["Milano (MI), Italia"]}),
+        # Accents, curly apostrophes and the English or short forms people write.
+        (
+            ["Reggio Emilia", "Forli", "L’Aquila", "Alto Adige", "Sicily", "Tuscany"],
+            {"it": ["Reggio Emilia", "Forli", "L’Aquila", "Alto Adige", "Sicily", "Tuscany"]},
+        ),
+        # A place word inside another country's location is not that place.
+        (["Venice, CA", "Naples, FL", "Como, Spain", "Remote (America Latina)", "Latina Ave"], {}),
     ],
 )
 def test_markets_from_locations(locations, markets):
@@ -70,6 +81,8 @@ def test_markets_from_locations(locations, markets):
 
 def test_english_names_reach_the_italian_ones():
     assert place_names("Leghorn", [load_pack("it")]) == {"leghorn", "livorno"}
+    assert pack_place_name("Milan", [load_pack("it")]) == "Milano"
+    assert pack_place_name("Somewhere", [load_pack("it")]) == "Somewhere"
     assert place_names("Somewhere", [load_pack("it")]) == {"somewhere"}
 
 
@@ -87,6 +100,21 @@ def test_plugins_extend_a_pack_without_removing_anything(monkeypatch):
     assert pack.family_ids()[-1] == "gamedev"
     assert pack.locales == ["en", "it", "de"]
     assert pack.legal_suffixes[0] == "S.p.A." and pack.places
+    assert pack.work_mode_phrases.remote[-1] == "vollständig remote"
+    assert pack.work_mode_phrases.hybrid.count("ibrido") == 1
+    assert [c.name for c in pack.companies if c.slug == "prima"] == ["Prima Assicurazioni"]
+
+
+def broken_pack():
+    return PLUGIN | {
+        "role_families": [{"id": "empty", "name": "x", "description": "x", "synonyms": {"en": []}}]
+    }
+
+
+def test_a_broken_plugin_pack_is_a_pack_error(monkeypatch):
+    _entry_points(monkeypatch, EntryPoint("it", "test_packs:broken_pack", packs.GROUP))
+    with pytest.raises(PackError, match="role family empty has no synonyms"):
+        load_pack("it")
 
 
 def test_a_plugin_must_return_the_pack_it_registers(monkeypatch):

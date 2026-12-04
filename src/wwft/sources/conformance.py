@@ -3,7 +3,16 @@
 from typing import get_args
 from urllib.parse import urlparse
 
-from wwft.sources import NAME_PATTERN, Filter, Job, Legality, SearchQuery, SourceAdapter, SourceInfo
+from wwft.sources import (
+    NAME_PATTERN,
+    Filter,
+    Job,
+    Legality,
+    SearchQuery,
+    SourceAdapter,
+    SourceInfo,
+    normalise_context,
+)
 
 
 class ConformanceError(AssertionError):
@@ -57,7 +66,8 @@ async def check_adapter(adapter: SourceAdapter, query: SearchQuery) -> list[Job]
     raws = await adapter.search(query)
     if not isinstance(raws, list) or not all(isinstance(raw, dict) for raw in raws):
         raise ConformanceError(type(adapter), [*problems, "search must return a list of raw records (dicts)"])
-    jobs = [adapter.normalise(raw, query) for raw in raws]
+    ctx = normalise_context(adapter.info, query)
+    jobs = [adapter.normalise(raw, ctx) for raw in raws]
     if not all(isinstance(job, Job) for job in jobs):
         raise ConformanceError(type(adapter), [*problems, "normalise must return a Job"])
     problems += result_problems(adapter, jobs)

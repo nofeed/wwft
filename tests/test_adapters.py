@@ -1,3 +1,4 @@
+import inspect
 from datetime import date
 
 import httpx
@@ -5,9 +6,20 @@ import pytest
 import respx
 from support.source_mocks import fixture, mock_sources
 
+from wwft.budget import Budget, RecordingClient
 from wwft.jobs import tag_work_mode
 from wwft.packs import Company, WorkModePhrases, italy
-from wwft.sources import REMOTE_SCOPE, Job, SearchQuery, SourceError, html_to_text
+from wwft.sources import (
+    REMOTE_SCOPE,
+    Job,
+    SearchQuery,
+    SourceError,
+    adzuna,
+    arbeitnow,
+    html_to_text,
+    lever,
+    remotive,
+)
 from wwft.sources.adzuna import Adzuna
 from wwft.sources.arbeitnow import Arbeitnow
 from wwft.sources.conformance import check_adapter
@@ -18,15 +30,16 @@ KEYS = {"app_id": "test-id", "app_key": "test-key"}
 PRIMA = Company(name="Prima Assicurazioni", ats="lever", slug="prima")
 
 
-async def _search(adapter_cls, query, keys=None):
-    async with httpx.AsyncClient() as client:
-        return await check_adapter(adapter_cls(keys or {}, client), query)
+async def _search(client, adapter_cls, query, keys=None):
+    return await check_adapter(adapter_cls(keys or {}, client), query)
 
 
 @respx.mock
-async def test_adzuna():
+async def test_adzuna(source_client):
     routes = mock_sources(respx.mock)
-    jobs = await _search(Adzuna, SearchQuery(keywords=["backend"], country="it", posted_within_days=7), KEYS)
+    jobs = await _search(
+        source_client, Adzuna, SearchQuery(keywords=["backend"], country="it", posted_within_days=7), KEYS
+    )
     params = routes["adzuna"].calls.last.request.url.params
     assert (params["what_or"], params["max_days_old"], params["app_key"]) == ("backend", "7", "test-key")
     first = jobs[0]
@@ -39,17 +52,19 @@ async def test_adzuna():
 
 
 @respx.mock
-async def test_adzuna_uses_the_free_text_query_first():
+async def test_adzuna_uses_the_free_text_query_first(source_client):
     routes = mock_sources(respx.mock)
-    await _search(Adzuna, SearchQuery(query="golang", keywords=["backend"], country="it"), KEYS)
+    await _search(
+        source_client, Adzuna, SearchQuery(query="golang", keywords=["backend"], country="it"), KEYS
+    )
     params = routes["adzuna"].calls.last.request.url.params
     assert params["what"] == "golang" and "what_or" not in params
 
 
 @respx.mock
-async def test_adzuna_leaves_what_a_listing_does_not_state_empty():
+async def test_adzuna_leaves_what_a_listing_does_not_state_empty(source_client):
     respx.get("https://api.adzuna.com/v1/api/jobs/it/search/1").respond(json=fixture("adzuna_it_gaps.json"))
-    bare, predicted = await _search(Adzuna, SearchQuery(country="it"), KEYS)
+    bare, predicted = await _search(source_client, Adzuna, SearchQuery(country="it"), KEYS)
     assert (bare.company, bare.salary_min, bare.currency, bare.posted_at, bare.employment_type) == (
         None, None, None, None, None,
     )  # fmt: skip
@@ -65,9 +80,9 @@ async def test_adzuna_refuses_an_uncovered_country():
 
 
 @respx.mock
-async def test_remotive_keeps_the_stated_hiring_region():
+async def test_remotive_keeps_the_stated_hiring_region(source_client):
     mock_sources(respx.mock)
-    jobs = await _search(Remotive, SearchQuery(country=REMOTE_SCOPE))
+    jobs = await _search(source_client, Remotive, SearchQuery(country=REMOTE_SCOPE))
     assert [(j.hiring_region, j.remote) for j in jobs] == [
         ("Europe, EMEA", "remote"), ("USA Only", "remote"), (None, "remote"),
     ]  # fmt: skip
@@ -76,29 +91,29 @@ async def test_remotive_keeps_the_stated_hiring_region():
 
 
 @respx.mock
-async def test_arbeitnow_pages_and_keeps_only_remote_jobs_for_the_remote_market():
+async def test_arbeitnow_pages_and_keeps_only_remote_jobs_for_the_remote_market(source_client):
     routes = mock_sources(respx.mock)
-    remote = await _search(Arbeitnow, SearchQuery(country=REMOTE_SCOPE))
+    remote = await _search(source_client, Arbeitnow, SearchQuery(country=REMOTE_SCOPE))
     assert routes["arbeitnow"].call_count == 2
     assert [(j.source_id, j.hiring_region) for j in remote] == [
         ("backend-remote-1", None),
         ("platform-remote-2", "Worldwide"),
     ]
-    assert len(await _search(Arbeitnow, SearchQuery(country="de"))) == 3
+    assert len(await _search(source_client, Arbeitnow, SearchQuery(country="de"))) == 3
 
 
 @respx.mock
-async def test_lever_falls_back_to_the_eu_host():
+async def test_lever_falls_back_to_the_eu_host(source_client):
     routes = mock_sources(respx.mock)
-    jobs = await _search(Lever, SearchQuery(company=PRIMA))
+    jobs = await _search(source_client, Lever, SearchQuery(company=PRIMA))
     assert routes["lever_prima_global"].called and routes["lever_prima_eu"].called
     assert (jobs[0].company, jobs[0].remote, jobs[0].salary_max) == ("Prima Assicurazioni", "hybrid", 70000)
 
 
 @respx.mock
-async def test_lever_uses_the_recorded_region_only():
+async def test_lever_uses_the_recorded_region_only(source_client):
     routes = mock_sources(respx.mock)
-    await _search(Lever, SearchQuery(company=PRIMA.model_copy(update={"region": "eu"})))
+    await _search(source_client, Lever, SearchQuery(company=PRIMA.model_copy(update={"region": "eu"})))
     assert routes["lever_prima_eu"].called and not routes["lever_prima_global"].called
 
 
@@ -117,14 +132,24 @@ async def test_lever_board_not_found():
 @pytest.mark.parametrize(
     ("text", "mode", "evidence"),
     [
-        ("Full remote role", "remote", "full remote"),
-        ("Lavoro da remoto", "remote", "lavoro da remoto"),
-        ("Ibrido, Milano", "hybrid", "ibrido"),
-        ("Smart working 2 giorni", "hybrid", "smart working"),
-        ("Lavoro agile", "hybrid", "lavoro agile"),
-        ("100% smart working", "remote", "100% smart working"),
-        ("Full smart working", "remote", "full smart working"),
+        ("Full remote role", "remote", ["full remote"]),
+        ("Lavoro da remoto", "remote", ["lavoro da remoto", "da remoto"]),
+        ("Ibrido, Milano", "hybrid", ["ibrido"]),
+        ("Smart working 2 giorni", "hybrid", ["smart working"]),
+        ("Lavoro agile", "hybrid", ["lavoro agile"]),
+        ("100% smart working", "remote", ["100% smart working", "smart working"]),
+        ("Full smart working", "remote", ["full smart working", "smart working"]),
         ("Milano", "unknown", None),
+        # Hybrid wins over remote wording, unless it sits inside a remote phrase.
+        ("Modalità di lavoro ibrida: 2 giorni da remoto", "hybrid", ["ibrida", "da remoto"]),
+        ("Hybrid role, remote first culture", "hybrid", ["hybrid", "remote first"]),
+        (
+            "Smart working: possibilità di lavoro da remoto",
+            "hybrid",
+            ["smart working", "lavoro da remoto", "da remoto"],
+        ),
+        # Whole words only.
+        ("Ibridazione dei dati", "unknown", None),
     ],
 )
 def test_work_mode_only_from_explicit_wording(text, mode, evidence):
@@ -140,3 +165,44 @@ def test_a_work_mode_from_the_source_is_kept():
 
 def test_html_to_text():
     assert html_to_text("<p>A &amp; <b>B</b></p>") == "A & B"
+
+
+@respx.mock
+async def test_adzuna_drops_a_predicted_salary_given_as_a_number(source_client):
+    gaps = fixture("adzuna_it_gaps.json")
+    gaps["results"][1]["salary_is_predicted"] = 1
+    respx.get("https://api.adzuna.com/v1/api/jobs/it/search/1").respond(json=gaps)
+    _, predicted = await _search(source_client, Adzuna, SearchQuery(country="it"), KEYS)
+    assert (predicted.salary_min, predicted.salary_max) == (None, None)
+
+
+@respx.mock
+async def test_lever_keeps_only_yearly_pay(source_client):
+    posting = fixture("lever_prima.json")[0]
+    hourly = posting | {
+        "id": "h1",
+        "salaryRange": {"min": 30, "max": 40, "currency": "EUR", "interval": "per-hour-wage"},
+    }
+    respx.get("https://api.eu.lever.co/v0/postings/prima").respond(json=[posting, hourly])
+    yearly, by_hour = await _search(
+        source_client, Lever, SearchQuery(company=PRIMA.model_copy(update={"region": "eu"}))
+    )
+    assert (yearly.salary_min, yearly.currency) == (55000, "EUR")
+    assert (by_hour.salary_min, by_hour.salary_max, by_hour.currency) == (None, None, None)
+
+
+@respx.mock
+async def test_arbeitnow_stops_paging_when_the_budget_runs_out(store):
+    routes = mock_sources(respx.mock)
+    async with httpx.AsyncClient() as http:
+        client = RecordingClient(http, Budget(store.conn, "arbeitnow", 1), "remote")
+        remote = await Arbeitnow({}, client).search(SearchQuery(country=REMOTE_SCOPE))
+    assert routes["arbeitnow"].call_count == 1 and client.stopped_short
+    assert [item["slug"] for item in remote] == ["backend-remote-1"]
+    sent = store.conn.execute("SELECT status FROM source_fetches WHERE kind = 'request'").fetchall()
+    assert [row[0] for row in sent] == ["200"]
+
+
+def test_adapters_reach_the_network_only_through_their_client():
+    for module in (adzuna, arbeitnow, lever, remotive):
+        assert "httpx" not in inspect.getsource(module), module.__name__

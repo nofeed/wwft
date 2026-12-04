@@ -1,18 +1,13 @@
 from dataclasses import replace
-from importlib.metadata import EntryPoint
 
 import httpx
 import pytest
-from support.fake_source import FAKE_INFO, BrokenSource, FakeSource
+from support.fake_source import FAKE_INFO, BrokenSource, FakeSource, register_sources
 
 import wwft
 import wwft.sources as sources
 from wwft.sources import Country, Installed, SearchQuery, SourceError, discover_sources
 from wwft.sources.conformance import ConformanceError, check_adapter, metadata_problems
-
-
-def _register(monkeypatch, *entries):
-    monkeypatch.setattr(sources, "entry_points", lambda group: [EntryPoint(n, v, group) for n, v in entries])
 
 
 def test_built_in_adapters_are_registered():
@@ -25,7 +20,7 @@ def test_built_ins_know_their_origin_and_version():
 
 
 def test_discovers_registered_adapters(monkeypatch):
-    _register(monkeypatch, ("fake", "support.fake_source:FakeSource"))
+    register_sources(monkeypatch, ("fake", "support.fake_source:FakeSource"))
     assert discover_sources() == {"fake": Installed(FakeSource, "third-party", "unknown")}
 
 
@@ -38,7 +33,7 @@ def test_discovers_registered_adapters(monkeypatch):
     ],
 )
 def test_bad_registrations(monkeypatch, entries, message):
-    _register(monkeypatch, *entries)
+    register_sources(monkeypatch, *entries)
     with pytest.raises(SourceError, match=message):
         discover_sources()
 
@@ -104,3 +99,13 @@ def test_a_country_can_override_the_supported_filters():
     )
     assert info.filters_for("it") == {"query", "locations"}
     assert info.filters_for("de") == info.filters_for("remote") == {"query"}
+
+
+def test_contrib_adapters_know_their_origin():
+    contrib = type("ContribSource", (FakeSource,), {"__module__": "wwft.contrib.example"})
+    assert (sources.origin(contrib), sources.origin(FakeSource)) == ("contrib", "third-party")
+
+
+def test_scopes_are_the_countries_plus_remote():
+    info = replace(FAKE_INFO, countries={"it": Country("EUR")}, remote=True)
+    assert (info.scopes, FAKE_INFO.scopes, FAKE_INFO.hiring_regions) == (["it", "remote"], [], ())

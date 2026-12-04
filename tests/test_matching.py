@@ -91,11 +91,7 @@ async def test_ranking_without_the_model(python_resume, fake_model):
     assert fake_model == []
 
 
-async def test_an_unloadable_model_falls_back_to_skills_and_date(python_resume, monkeypatch):
-    def offline(*args):
-        raise OSError("no network")
-
-    monkeypatch.setattr(embeddings, "encode", offline)
+async def test_an_unloadable_model_falls_back_to_skills_and_date(python_resume, offline_model):
     result = await _search(python_resume)
     assert result["ranking"]["semantic"] == "unavailable (OSError): skills and date only"
     assert result["total"] == 3

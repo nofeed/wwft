@@ -1,9 +1,18 @@
-"""Adzuna job search API: one live query per country."""
+"""Adzuna job search API: live queries per country, one per location (capped per search)."""
 
 from datetime import datetime
 from typing import Any
 
-from wwft.sources import Country, Job, RawJob, SearchQuery, SourceAdapter, SourceError, SourceInfo
+from wwft.sources import (
+    Country,
+    Job,
+    NormaliseContext,
+    RawJob,
+    SearchQuery,
+    SourceAdapter,
+    SourceError,
+    SourceInfo,
+)
 
 API = "https://api.adzuna.com/v1/api/jobs/{country}/search/1"
 
@@ -35,7 +44,7 @@ class Adzuna(SourceAdapter):
             "ch": Country("CHF"),
             "pl": Country("PLN"),
         },
-        supported_filters=frozenset({"query", "role_families", "posted_within_days"}),
+        supported_filters=frozenset({"query", "locations", "posted_within_days"}),
     )
 
     async def search(self, query: SearchQuery) -> list[RawJob]:
@@ -53,15 +62,21 @@ class Adzuna(SourceAdapter):
             params["what_or"] = " ".join(query.keywords)
         if query.posted_within_days:
             params["max_days_old"] = query.posted_within_days
-        response = await self.client.get(API.format(country=query.country), params=params)
-        response.raise_for_status()
-        results: list[RawJob] = response.json()["results"]
-        return results
+        places = query.locations[: query.max_locations]
+        # Past the cap, one call without a place; the core filters those by location itself.
+        wheres: list[str | None] = [*places] + ([None] if len(places) < len(query.locations) else [])
+        found: dict[str, RawJob] = {}
+        for where in wheres or [None]:
+            response = await self.client.get(
+                API.format(country=query.country), params=params | ({"where": where} if where else {})
+            )
+            response.raise_for_status()
+            found |= {str(raw["id"]): raw for raw in response.json()["results"]}
+        return list(found.values())
 
-    def normalise(self, raw: RawJob, query: SearchQuery) -> Job:
-        country = query.country or ""
+    def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         # Adzuna fills in its own salary estimate when the ad states none; that is not stated pay.
-        stated = raw.get("salary_is_predicted") != "1"
+        stated = str(raw.get("salary_is_predicted")) != "1"
         salary_min = raw.get("salary_min") if stated else None
         salary_max = raw.get("salary_max") if stated else None
         created = raw.get("created")
@@ -72,10 +87,10 @@ class Adzuna(SourceAdapter):
             title=raw["title"],
             company=(raw.get("company") or {}).get("display_name"),
             location=(raw.get("location") or {}).get("display_name"),
-            country=country.upper(),
+            country=(ctx.country or "").upper() or None,
             salary_min=salary_min,
             salary_max=salary_max,
-            currency=self.info.countries[country].currency if salary_min or salary_max else None,
+            currency=ctx.currency if salary_min or salary_max else None,
             employment_type=raw.get("contract_time"),
             posted_at=datetime.fromisoformat(created.replace("Z", "+00:00")).date() if created else None,
             raw=raw,

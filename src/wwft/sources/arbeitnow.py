@@ -6,6 +6,7 @@ from wwft.sources import (
     REMOTE_SCOPE,
     Country,
     Job,
+    NormaliseContext,
     RawJob,
     SearchQuery,
     SourceAdapter,
@@ -39,6 +40,8 @@ class Arbeitnow(SourceAdapter):
     async def search(self, query: SearchQuery) -> list[RawJob]:
         items: list[RawJob] = []
         for page in range(1, MAX_PAGES + 1):
+            if page > 1 and not self.client.budget_left():
+                break
             response = await self.client.get(API, params={"page": page})
             response.raise_for_status()
             body = response.json()
@@ -49,7 +52,7 @@ class Arbeitnow(SourceAdapter):
             return [item for item in items if item.get("remote") is True]
         return items
 
-    def normalise(self, raw: RawJob, query: SearchQuery) -> Job:
+    def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         location = (raw.get("location") or "").strip() or None
         is_remote = raw.get("remote") is True
         stated_region = location if location and location.lower() not in REGION_WORDS else None

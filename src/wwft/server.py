@@ -1,6 +1,7 @@
 """The wwft MCP server over stdio. Every tool except the setup ones refuses until setup is done."""
 
 import logging
+from dataclasses import asdict
 from typing import Any
 
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
@@ -13,9 +14,18 @@ from wwft.claims import Claim
 from wwft.onboarding import USER_ERRORS, check_claims, derive_markets, import_resume, setup_guide, status
 from wwft.search import SearchFilters, plan
 from wwft.search import search_jobs as run_search
-from wwft.settings import SettingError, mark_setup_complete, open_store, set_setting, setup_complete
+from wwft.settings import (
+    SettingError,
+    active_packs,
+    apply_setting,
+    mark_setup_complete,
+    open_store,
+    set_setting,
+    setup_complete,
+    undo_change,
+)
 
-ALWAYS_ALLOWED = frozenset({"setup", "update_preferences", "status"})
+ALWAYS_ALLOWED = frozenset({"setup", "update_preferences", "undo_change", "status"})
 SETUP_REQUIRED = "wwft is not set up yet: run `wwft init` in a terminal, or call the `setup` tool."
 CLAIM_INSTRUCTIONS = (
     "Read resume_text and call setup again with the same resume and `claims`: one per setting the resume "
@@ -54,23 +64,43 @@ def setup(
                     set_setting(store, claim.field, claim.value, "resume", claim.quotes)
                 except SettingError:
                     rejected.append(claim.field)
+            rejected_answers = {}
             for name, value in (answers or {}).items():
-                set_setting(store, name, value, "user")
+                try:
+                    set_setting(store, name, value, "user")
+                except SettingError as exc:
+                    rejected_answers[name] = str(exc)
             derived = derive_markets(store)
             mark_setup_complete(store.conn)
             confirm = {
                 "confirm_markets": f"Set from your locations: {', '.join(derived)}. Ask the user to confirm."
             }
-            return {**status(store), "rejected_claims": rejected, **(confirm if derived else {})}
+            return {
+                **status(store),
+                "rejected_claims": rejected,
+                "rejected_answers": rejected_answers,
+                **(confirm if derived else {}),
+            }
     except USER_ERRORS as exc:
         raise ToolError(str(exc)) from exc
 
 
 def update_preferences(field: str, value: Any) -> dict[str, Any]:
-    """Change one setting (null marks it unknown). Every change is logged with its date."""
+    """Change one setting (null marks it unknown). Every change is logged and can be undone with
+    undo_change; the result says what the change did to stored jobs, if anything."""
     try:
         with open_store() as store:
-            return {"field": field, "value": set_setting(store, field, value, "user")}
+            return asdict(apply_setting(store, field, value, "user"))
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def undo_change_tool(change_id: int) -> dict[str, Any]:
+    """Undo one logged settings change (its id comes from update_preferences or a search's `changes`),
+    restoring the value it replaced. The undo is logged as a change too."""
+    try:
+        with open_store() as store:
+            return asdict(undo_change(store, change_id))
     except USER_ERRORS as exc:
         raise ToolError(str(exc)) from exc
 
@@ -106,8 +136,11 @@ def get_job(job_id: int) -> dict[str, Any]:
 def list_sources() -> dict[str, list[dict[str, Any]]]:
     """Every installed job source by country (plus remote and company boards): active, needs a key, or off
     and why, with its origin, version, legality, terms and attribution."""
-    with open_store() as store:
-        return plan(store)[1]
+    try:
+        with open_store() as store:
+            return plan(store, active_packs(store.conn))[1]
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def build_server() -> MCPServer:
@@ -116,6 +149,7 @@ def build_server() -> MCPServer:
     server = MCPServer("wwft", version=__version__, middleware=[setup_gate])
     server.add_tool(setup)
     server.add_tool(update_preferences)
+    server.add_tool(undo_change_tool, name="undo_change")
     server.add_tool(setup_status, name="status")
     server.add_tool(search_jobs)
     server.add_tool(get_job)

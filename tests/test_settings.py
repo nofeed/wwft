@@ -6,6 +6,7 @@ from wwft import config
 from wwft.settings import (
     REDACTED,
     SettingError,
+    apply_setting,
     current,
     keys_configured,
     mark_setup_complete,
@@ -13,7 +14,10 @@ from wwft.settings import (
     preference_rows,
     set_setting,
     setup_complete,
+    undo_change,
     unknown_fields,
+    unreported_changes,
+    write_preference,
 )
 
 
@@ -31,16 +35,16 @@ from wwft.settings import (
         ),
         ("deal_breakers", "gambling, defence", ["gambling", "defence"]),
         ("markets", "it", ["it"]),
-        ("disabled_sources", "remotive", ["remotive"]),
-        ("disabled_sources", "adzuna:it, remotive:remote", ["adzuna:it", "remotive:remote"]),
-        ("enabled_sources", "lever", ["lever"]),
-        ("rate_limits", "adzuna=30, lever=0.5", {"adzuna": 30.0, "lever": 0.5}),
+        ("sources.disabled", "remotive", ["remotive"]),
+        ("sources.disabled", "adzuna:it, remotive:remote", ["adzuna:it", "remotive:remote"]),
+        ("sources.enabled", "lever", ["lever"]),
+        ("sources.rate_limits", "adzuna=30, lever=0.5", {"adzuna": 30.0, "lever": 0.5}),
         (
-            "work_mode_phrases",
+            "work_mode.phrases",
             "remote: full remote, da remoto; hybrid: ibrido",
             {"remote": ["full remote", "da remoto"], "hybrid": ["ibrido"]},
         ),
-        ("companies", "lever:acme", ["lever:acme"]),
+        ("sources.companies", "lever:acme", ["lever:acme"]),
     ],
 )
 def test_parse_and_store_each_preference(store, name, text, value):
@@ -58,16 +62,16 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("spoken_languages", "it fluent", "invalid value for spoken_languages"),
         ("remote", "sometimes", "invalid value for remote"),
         ("role_families", "astronaut", "unknown role_families"),
-        ("disabled_sources", "nope", "unknown disabled_sources"),
-        ("disabled_sources", "adzuna:jp", "adzuna does not cover 'jp'; it covers: it, de"),
-        ("disabled_sources", "lever:it", "lever does not cover 'it'; it covers: none"),
-        ("enabled_sources", "nope", "unknown enabled_sources"),
-        ("rate_limits", "adzuna=fast", "source=calls per minute"),
-        ("rate_limits", "nope=3", "unknown rate_limits"),
-        ("rate_limits", "adzuna=0", "invalid value for rate_limits"),
-        ("work_mode_phrases", "full remote", "phrases per work mode"),
-        ("companies", "workable:acme", "unknown companies"),
-        ("companies", "acme", "invalid value for companies"),
+        ("sources.disabled", "nope", "unknown sources.disabled"),
+        ("sources.disabled", "adzuna:jp", "adzuna does not cover 'jp'; it covers: it, de"),
+        ("sources.disabled", "lever:it", "lever does not cover 'it'; it covers: none"),
+        ("sources.enabled", "nope", "unknown sources.enabled"),
+        ("sources.rate_limits", "adzuna=fast", "source=calls per minute"),
+        ("sources.rate_limits", "nope=3", "unknown sources.rate_limits"),
+        ("sources.rate_limits", "adzuna=0", "invalid value for sources.rate_limits"),
+        ("work_mode.phrases", "full remote", "phrases per work mode"),
+        ("sources.companies", "workable:acme", "unknown sources.companies"),
+        ("sources.companies", "acme", "invalid value for sources.companies"),
         ("nope", "x", "unknown setting"),
     ],
 )
@@ -138,3 +142,67 @@ def test_spoken_languages_accept_names_and_native_wording(store):
 def test_markets_start_unknown(store):
     assert current(store.conn, "markets") is None
     assert "markets" in unknown_fields(store.conn)
+
+
+def test_flat_names_are_aliases_of_the_dotted_ones(store):
+    assert set_setting(store, "enabled_sources", ["lever"], "user") == ["lever"]
+    assert current(store.conn, "sources.enabled") == current(store.conn, "enabled_sources") == ["lever"]
+    assert "enabled_sources" not in preference_rows(store.conn)
+
+
+def test_undo_restores_the_replaced_value_and_is_logged(store):
+    set_setting(store, "remote", "hybrid", "user")
+    change = apply_setting(store, "remote", "remote", "user")
+    with pytest.raises(SettingError, match="changed again after change 1"):
+        undo_change(store, 1)
+    undone = undo_change(store, change.change_id)
+    assert (undone.field, undone.value, current(store.conn, "remote")) == ("remote", "hybrid", "hybrid")
+    log = store.conn.execute("SELECT id, source, undone FROM preference_changes ORDER BY id").fetchall()
+    assert [tuple(row) for row in log] == [(1, "user", 0), (2, "user", 1), (3, "undo", 0)]
+    with pytest.raises(SettingError, match="already undone"):
+        undo_change(store, change.change_id)
+    undo_change(store, undone.change_id)
+    assert current(store.conn, "remote") == "remote"
+
+
+def test_undo_to_unknown_and_what_cannot_be_undone(store):
+    first = apply_setting(store, "locations", ["Milano"], "user")
+    assert undo_change(store, first.change_id).value is None
+    assert "locations" in unknown_fields(store.conn)
+    key = apply_setting(store, "sources.adzuna.app_key", "test-key", "user")
+    with pytest.raises(SettingError, match="set the key again"):
+        undo_change(store, key.change_id)
+    with pytest.raises(SettingError, match="no change 99"):
+        undo_change(store, 99)
+
+
+def test_changes_nobody_saw_are_reported_once(store):
+    set_setting(store, "remote", "remote", "user")
+    with store.conn:
+        write_preference(store.conn, "markets", ["it"], "migration", ["Torino"])
+    (reported,) = unreported_changes(store.conn)
+    assert reported | {"change_id": 0} == {
+        "change_id": 0, "field": "markets", "before": None, "after": ["it"], "source": "migration",
+        "undo": f"undo_change {reported['change_id']}",
+    }  # fmt: skip
+    assert unreported_changes(store.conn) == []
+
+
+def test_changing_work_mode_phrases_retags_stored_jobs(in_italy):
+    store = in_italy
+    with store.conn:
+        for n, text in enumerate(["Ruolo ibrido a Milano", "Lavoro full remote", "Sede a Torino"]):
+            store.conn.execute(
+                "INSERT INTO jobs (dedupe_key, title, remote, description, first_seen_at, last_seen_at) "
+                "VALUES (?, 'Dev', 'unknown', ?, 'x', 'x')",
+                (str(n), text),
+            )
+    first = apply_setting(
+        store, "work_mode.phrases", {"remote": ["full remote"], "hybrid": ["ibrido"]}, "user"
+    )
+    assert first.effect == {"retagged": {"hybrid": 1, "remote": 1}}
+    second = apply_setting(
+        store, "work_mode.phrases", {"remote": ["ibrido", "full remote"], "hybrid": []}, "user"
+    )
+    assert second.effect == {"retagged": {"remote": 1}}
+    assert undo_change(store, second.change_id).effect == {"retagged": {"hybrid": 1}}

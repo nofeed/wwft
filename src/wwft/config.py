@@ -35,7 +35,9 @@ def set_key(paths: Paths, source: str, field: str, value: str | None) -> None:
     else:
         table[field] = value
     paths.config_dir.mkdir(parents=True, exist_ok=True)
-    paths.config_file.write_text(tomli_w.dumps(data), encoding="utf-8")
+    # Created private, so a key is never in a world-readable file; chmod covers files made earlier.
     # POSIX only; on Windows the file inherits the user profile's ACL.
+    paths.config_file.touch(mode=0o600, exist_ok=True)
     if os.name == "posix":
         paths.config_file.chmod(0o600)
+    paths.config_file.write_text(tomli_w.dumps(data), encoding="utf-8")
