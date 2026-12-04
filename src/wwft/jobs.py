@@ -12,8 +12,12 @@ from wwft.packs import WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode
 
 _SPLIT = re.compile(r"[,(/]")
-# Fields a later listing of the same job may fill in, or disagree on.
-MERGED = ("location", "country", "remote", "hiring_region", "salary_min", "salary_max", "currency")
+# Each listing's own values; the job's are recomputed from them on every save.
+MERGED = (
+    "location", "country", "remote", "hiring_region", "salary_min", "salary_max", "currency",
+    "employment_type",
+)  # fmt: skip
+CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
 EMPTY = (None, "", "unknown")
 
 
@@ -47,24 +51,25 @@ def tag_work_mode(job: Job, phrases: WorkModePhrases) -> Job:
 
 
 def retag(conn: sqlite3.Connection, phrases: WorkModePhrases) -> dict[str, int]:
-    """Re-tag every stored job whose work mode came from wording (or is unknown); how many now are what.
+    """Re-tag every stored job no listing states a work mode for; how many now are what.
 
     Runs inside the caller's transaction.
     """
     changed: dict[str, int] = {}
     rows = conn.execute(
-        "SELECT id, title, description, remote, remote_evidence FROM jobs "
+        "SELECT id, title, description, remote FROM jobs "
         "WHERE remote_evidence IS NOT NULL OR remote = 'unknown'"
     ).fetchall()
     for row in rows:
         mode, evidence = phrase_work_mode(f"{row['title']} {row['description']}", phrases)
-        stored = json.dumps(evidence) if evidence else None
-        if (mode, stored) == (row["remote"], row["remote_evidence"]):
-            continue
-        conn.execute(
-            "UPDATE jobs SET remote = ?, remote_evidence = ? WHERE id = ?", (mode, stored, row["id"])
-        )
-        if mode != row["remote"]:
+        for listing in conn.execute("SELECT id, fields FROM job_sources WHERE job_id = ?", (row["id"],)):
+            fields = json.loads(listing["fields"])
+            if not _stated(fields, "remote"):
+                fields |= {"remote": mode, "remote_evidence": evidence}
+                conn.execute(
+                    "UPDATE job_sources SET fields = ? WHERE id = ?", (json.dumps(fields), listing["id"])
+                )
+        if refresh_job(conn, row["id"])["remote"] != row["remote"]:
             changed[mode] = changed.get(mode, 0) + 1
     return changed
 
@@ -73,87 +78,68 @@ def dedupe_key(job: Job, legal_forms: frozenset[str]) -> str:
     """Exact match on company (legal form ignored), title and city; no company only matches itself."""
     if not job.company:
         return f"{job.source}:{job.source_id}"
-    city = _SPLIT.split(job.location or "", maxsplit=1)[0]
-    return "|".join((normalize_company(job.company, legal_forms), normalize(job.title), normalize(city)))
+    return "|".join((normalize_company(job.company, legal_forms), normalize(job.title), _city(job.location)))
+
+
+def _city(location: str | None) -> str:
+    return normalize(_SPLIT.split(location or "", maxsplit=1)[0])
 
 
 def _fields(job: Job) -> dict[str, Any]:
-    return {name: getattr(job, name) for name in MERGED}
+    return {name: getattr(job, name) for name in MERGED} | {"remote_evidence": job.remote_evidence}
 
 
-def _stated_elsewhere(conn: sqlite3.Connection, job_id: int, source: str, name: str, value: Any) -> bool:
-    """Whether a listing from another source states this value: then it isn't this source's to replace."""
-    rows = conn.execute(
-        "SELECT fields FROM job_sources WHERE job_id = ? AND source != ? AND fields IS NOT NULL",
-        (job_id, source),
-    )
-    return any(json.loads(row["fields"]).get(name) == value for row in rows)
+def _stated(fields: dict[str, Any], name: str) -> bool:
+    """A value the listing states; a work mode only its wording suggests doesn't count."""
+    return fields.get(name) not in EMPTY and not (name == "remote" and fields.get("remote_evidence"))
 
 
-def _merge(conn: sqlite3.Connection, row: sqlite3.Row, job: Job, info: SourceInfo) -> dict[str, Any]:
-    """Fill what the stored job lacks; the employer's own board (an ATS) overrides aggregators.
+def merged_fields(listings: list[dict[str, Any]]) -> dict[str, Any]:
+    """A job's fields from its listings' own, given in precedence order (the employer's ATS, then oldest).
 
-    A value only wording suggested gives way to a stated one. A real conflict keeps the stored value and
-    names the field in `disagree`; every listing keeps its own values for get_job.
+    Each field is the first listing's that states it; a worded work mode only applies when none states
+    one. Listings naming the same city are one place; different places are all shown.
     """
-    update: dict[str, Any] = {}
-    disagree = set(json.loads(row["disagree"] or "[]"))
-    inferred = row["remote_evidence"] is not None
-    for name, new in _fields(job).items():
-        old = row[name]
-        if new in EMPTY or new == old:
-            continue
-        if name == "remote" and job.remote_evidence and not inferred and old not in EMPTY:
-            continue
-        replace = (
-            info.ats is not None
-            or old in EMPTY
-            or (name == "remote" and inferred)
-            or not _stated_elsewhere(conn, row["id"], job.source, name, old)
-        )
-        if replace:
-            update[name] = new
-        else:
-            disagree.add(name)
-    if "remote" in update:
-        update["remote_evidence"] = json.dumps(job.remote_evidence) if job.remote_evidence else None
-    if not row["description"] and job.description:
-        update["description"] = job.description
-    update["disagree"] = json.dumps(sorted(disagree)) if disagree else None
-    return update
+    merged = {name: next((f[name] for f in listings if _stated(f, name)), None) for name in MERGED}
+    worded = next((f for f in listings if f.get("remote") not in EMPTY), {})
+    evidence = None if merged["remote"] else worded.get("remote_evidence")
+    merged["remote"] = merged["remote"] or worded.get("remote") or "unknown"
+    merged["remote_evidence"] = json.dumps(evidence) if evidence else None
+    places: dict[str, str] = {}
+    for f in listings:
+        if f.get("location"):
+            places.setdefault(_city(f["location"]), f["location"])
+    merged["location"] = " · ".join(places.values()) or None
+    disagree = [name for name in CONFLICTS if len({f[name] for f in listings if _stated(f, name)}) > 1]
+    merged["disagree"] = json.dumps(disagree) if disagree else None
+    return merged
 
 
-def _job_id(conn: sqlite3.Connection, job: Job, info: SourceInfo, key: str, seen_at: str) -> int:
+def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
+    """Recompute a job's fields from its listings; runs inside the caller's transaction."""
+    rows = conn.execute(
+        "SELECT fields FROM job_sources WHERE job_id = ? ORDER BY ats DESC, first_seen_at, id", (job_id,)
+    )
+    merged = merged_fields([json.loads(row["fields"]) for row in rows])
+    assignments = ", ".join(f"{name} = ?" for name in merged)
+    conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*merged.values(), job_id))
+    return merged
+
+
+def _job_id(conn: sqlite3.Connection, job: Job, key: str, seen_at: str) -> int:
     posted = job.posted_at.isoformat() if job.posted_at else None
     row = conn.execute("SELECT * FROM jobs WHERE dedupe_key = ?", (key,)).fetchone()
     if row:
         earliest = min(filter(None, (row["posted_at"], posted)), default=None)
-        update = _merge(conn, row, job, info) | {"last_seen_at": seen_at, "posted_at": earliest}
-        assignments = ", ".join(f"{name} = ?" for name in update)
-        conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*update.values(), row["id"]))
+        conn.execute(
+            "UPDATE jobs SET last_seen_at = ?, posted_at = ?, description = ? WHERE id = ?",
+            (seen_at, earliest, row["description"] or job.description, row["id"]),
+        )
         return int(row["id"])
     cursor = conn.execute(
-        "INSERT INTO jobs (dedupe_key, title, company, location, country, remote, remote_evidence, "
-        "hiring_region, salary_min, salary_max, currency, employment_type, posted_at, description, "
-        "first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            key,
-            job.title,
-            job.company,
-            job.location,
-            job.country,
-            job.remote,
-            json.dumps(job.remote_evidence) if job.remote_evidence else None,
-            job.hiring_region,
-            job.salary_min,
-            job.salary_max,
-            job.currency,
-            job.employment_type,
-            posted,
-            job.description,
-            seen_at,
-            seen_at,
-        ),
+        "INSERT INTO jobs (dedupe_key, title, company, remote, posted_at, description, first_seen_at, "
+        "last_seen_at) VALUES (?, ?, ?, 'unknown', ?, ?, ?, ?)",
+        (key, job.title, job.company, posted, job.description, seen_at, seen_at),
     )
     return inserted_id(cursor)
 
@@ -164,10 +150,10 @@ def save_listings(
     """Store one fetch: each listing under its dedupe key (see dedupe_key)."""
     with conn:
         for key, job in keyed:
-            job_id = _job_id(conn, job, info, key, seen_at)
+            job_id = _job_id(conn, job, key, seen_at)
             conn.execute(
                 "INSERT INTO job_sources (job_id, source, source_id, scope, url, posted_at, raw, fields, "
-                "first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ats, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(source, source_id) DO UPDATE SET job_id = excluded.job_id, "
                 "scope = excluded.scope, raw = excluded.raw, fields = excluded.fields, "
                 "last_seen_at = excluded.last_seen_at",
@@ -178,12 +164,14 @@ def save_listings(
                     scope,
                     str(job.url),
                     job.posted_at.isoformat() if job.posted_at else None,
-                    json.dumps(job.raw, ensure_ascii=False),
+                    json.dumps(job.raw, ensure_ascii=False, default=str),
                     json.dumps(_fields(job), ensure_ascii=False),
+                    info.ats is not None,
                     seen_at,
                     seen_at,
                 ),
             )
+            refresh_job(conn, job_id)
 
 
 def current_job_ids(conn: sqlite3.Connection, source: str, scope: str) -> set[int]:

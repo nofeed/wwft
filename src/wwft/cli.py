@@ -15,13 +15,11 @@ from wwft.resume import ResumeError
 from wwft.server import build_server
 from wwft.settings import (
     ALIASES,
-    REDACTED,
     SETTINGS,
     Change,
     SettingError,
     Store,
     active_packs,
-    apply_setting,
     current,
     keys_configured,
     mark_setup_complete,
@@ -131,8 +129,7 @@ def init(store: Store) -> None:
 
 
 def _print_change(change: Change) -> None:
-    value = change.value
-    shown = "unknown" if value is None else REDACTED if SETTINGS[change.field].secret else _show(value)
+    shown = "unknown" if change.value is None else _show(change.value)
     line = "{field} = {value}  (change {change_id}; `wwft undo {change_id}` reverts it)"
     print(t("cli.changed", line, field=change.field, value=shown, change_id=change.change_id))
     for mode, count in change.effect.get("retagged", {}).items():
@@ -168,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
             elif args.command == "undo":
                 _print_change(undo_change(store, args.change_id))
             else:
-                _print_change(apply_setting(store, args.field, parse_text(args.field, args.value), "user"))
+                _print_change(set_setting(store, args.field, parse_text(args.field, args.value), "user"))
     except USER_ERRORS as exc:
         print(f"wwft: {exc}", file=sys.stderr)
         return 1

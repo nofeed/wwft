@@ -12,14 +12,31 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
 from wwft.claims import normalize
 from wwft.messages import t
 from wwft.paths import resolve_paths
 
 GROUP = "wwft.markets"
-NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+def _has_words(text: str) -> str:
+    if not normalize(text):
+        raise ValueError("has no letters or digits")
+    return text
+
+
+# Text that still says something once normalised ("-" matches everything, so it doesn't).
+NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_has_words)]
 
 
 class PackError(Exception):
@@ -201,8 +218,8 @@ def installed_packs() -> list[MarketPack]:
 
 
 def _parts(location: str) -> list[str]:
-    """Milano (MI), Lombardia -> [milano, lombardia]: comma or slash parts, without parentheses."""
-    parts = re.split(r"[,/]", re.sub(r"\(.*?\)", " ", location))
+    """Milano (MI), Lombardia -> [milano, lombardia]: comma, slash or " - " parts, without parentheses."""
+    parts = re.split(r"[,/]|\s-\s", re.sub(r"\(.*?\)", " ", location))
     return [normalize(part) for part in parts if part.strip()]
 
 

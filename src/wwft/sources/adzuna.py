@@ -66,12 +66,16 @@ class Adzuna(SourceAdapter):
         # Past the cap, one call without a place; the core filters those by location itself.
         wheres: list[str | None] = [*places] + ([None] if len(places) < len(query.locations) else [])
         found: dict[str, RawJob] = {}
-        for where in wheres or [None]:
+        for call, where in enumerate(wheres or [None]):
+            if call and not self.client.budget_left():
+                break
             response = await self.client.get(
                 API.format(country=query.country), params=params | ({"where": where} if where else {})
             )
             response.raise_for_status()
-            found |= {str(raw["id"]): raw for raw in response.json()["results"]}
+            for raw in response.json()["results"]:
+                # A record without an id still reaches normalise, which skips it.
+                found.setdefault(str(raw.get("id") or f"no id {len(found)}"), raw)
         return list(found.values())
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:

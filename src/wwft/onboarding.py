@@ -1,5 +1,6 @@
 """Setup steps shared by `wwft init` and the `setup` MCP tool."""
 
+import sqlite3
 from typing import Any
 
 from wwft import extract
@@ -74,17 +75,21 @@ def prefill_skills(store: Store) -> None:
         set_setting(store, claim.field, claim.value, "resume", claim.quotes)
 
 
-def derive_markets(store: Store) -> list[str]:
-    """When markets is unknown, set it to every pack whose cities or regions your locations name.
+def markets_from_locations(conn: sqlite3.Connection) -> tuple[list[str], list[str]]:
+    """While markets is unknown: every pack whose places your locations name, and those locations."""
+    locations = current(conn, "locations")
+    if current(conn, "markets") is not None or not locations:
+        return [], []
+    found = markets_for(locations, installed_packs())
+    return list(found), list(dict.fromkeys(where for matched in found.values() for where in matched))
 
-    Logged with the locations' own source and the matching locations as evidence; the caller shows the
-    result for confirmation. Returns the markets set, or [] when markets was known or nothing matched.
+
+def derive_markets(store: Store) -> list[str]:
+    """Set markets from your locations, logged with the locations' own source; the caller confirms it.
+
+    Returns the markets set, or [] when markets was known or nothing matched.
     """
-    row = preference_rows(store.conn)["locations"]
-    if current(store.conn, "markets") is not None or not row["value"]:
-        return []
-    found = markets_for(row["value"], installed_packs())
-    if found:
-        evidence = list(dict.fromkeys(where for matched in found.values() for where in matched))
-        set_setting(store, "markets", list(found), row["source"], evidence)
-    return list(found)
+    markets, evidence = markets_from_locations(store.conn)
+    if markets:
+        set_setting(store, "markets", markets, preference_rows(store.conn)["locations"]["source"], evidence)
+    return markets

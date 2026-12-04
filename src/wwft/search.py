@@ -17,7 +17,7 @@ from wwft import __version__, config, embeddings, jobs, rank
 from wwft.budget import Budget, RecordingClient, last_fetch, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
-from wwft.db import now
+from wwft.db import now, pop_notices
 from wwft.eligibility import eligibility
 from wwft.messages import t
 from wwft.onboarding import prefill_skills
@@ -81,7 +81,7 @@ class SearchFilters(BaseModel):
     posted_within_days: int | None = Field(default=None, ge=1)
     sources: list[str] | None = None
     limit: int = Field(default=20, ge=1, le=100)
-    cursor: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}:[0-9]+$")
+    cursor: str | None = None
 
 
 @dataclass(frozen=True)
@@ -227,27 +227,26 @@ async def _listings(
             listings.append(jobs.tag_work_mode(adapter.normalise(raw, normalise), phrases))
         except Exception as exc:  # a plugin's or a source's bad record: skip it, keep the rest
             skipped[type(exc).__name__] += 1
-            log.warning("%s: skipped a record: %s", adapter.info.id, json.dumps(raw)[:2000], exc_info=True)
+            log.warning(
+                "%s: skipped a record: %s", adapter.info.id, json.dumps(raw, default=str), exc_info=True
+            )
     return listings, skipped
 
 
-async def _run(task: Task, ctx: Context) -> dict[str, Any]:
-    """Fetch one source and scope; any failure becomes this source's status, never the search's."""
+async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any]:
     info = task.adapter.info
-    report: dict[str, Any] = {"source": info.id, "scope": task.scope}
     query, normalise = _scoped(task, ctx)
-    approximate = _approximate(info, task.scope, query, ctx)
+    approximate = {"approximate": _approximate(info, task.scope, query, ctx)}
     if _is_fresh(info, last_fetch(ctx.store.conn, info.id, task.scope)):
-        return report | {"status": "cached", "approximate": approximate}
+        return {"status": "cached"} | approximate
     budget = Budget(ctx.store.conn, info.id, ctx.rate_limits.get(info.id, info.rate_limit_per_minute))
     wait = (budget.next_slot() - datetime.now(UTC)).total_seconds()
     if wait > ctx.max_wait:
         until = budget.next_slot().isoformat(timespec="seconds")
         served = "cached" if info.feed_interval and last_fetch(ctx.store.conn, info.id, task.scope) else None
         message = t("source.rate_limited", "rate limited until {until}", until=until)
-        return report | {"status": served or "rate_limited", "until": until, "note": message}
+        return {"status": served or "rate_limited", "until": until, "note": message} | approximate
     await asyncio.sleep(max(wait, 0))
-    started = now()
     client = RecordingClient(ctx.http, budget, task.scope)
     keys = {field: config.get_key(ctx.store.paths, info.id, field) or "" for field in info.key_fields}
     try:
@@ -255,27 +254,33 @@ async def _run(task: Task, ctx: Context) -> dict[str, Any]:
             listings, skipped = await _listings(task.adapter(keys, client), query, normalise, ctx.phrases)
     except RateLimited as exc:
         record_fetch(ctx.store.conn, info.id, task.scope, "rate_limited", started)
-        note = t(
-            "source.partial", "partial: rate limit, nothing saved; next request at {until}", until=exc.until
-        )
-        return report | {"status": "partial", "count": 0, "note": note}
+        note = t("source.refused", "rate limited until {until}; nothing saved", until=exc.until)
+        return {"status": "rate_limited", "until": exc.until, "note": note}
     except SOURCE_ERRORS as exc:
         record_fetch(ctx.store.conn, info.id, task.scope, "failed", started)
-        # The type, never the message: an HTTP error message carries the request URL and its API key.
+        # The type, never the message or a traceback: an HTTP error carries the request URL and its API key.
         code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
-        return report | {"status": "failed", "error": type(exc).__name__ + (f" {code}" if code else "")}
-    except Exception as exc:  # a plugin bug: the traceback goes to the log, the type to the user
-        log.exception("%s failed", info.id)
-        record_fetch(ctx.store.conn, info.id, task.scope, "failed", started)
-        return report | {"status": "failed", "error": type(exc).__name__}
+        return {"status": "failed", "error": type(exc).__name__ + (f" {code}" if code else "")}
     keyed = [(jobs.dedupe_key(job, ctx.legal_forms), job) for job in listings]
     jobs.save_listings(ctx.store.conn, info, keyed, task.scope, started)
     status = "partial" if client.stopped_short else "ok"
     record_fetch(ctx.store.conn, info.id, task.scope, status, started)
-    report |= {"status": "fetched" if status == "ok" else "partial", "count": len(listings)}
+    report: dict[str, Any] = {"status": "fetched" if status == "ok" else "partial", "count": len(listings)}
     report |= {"note": t("source.partial_paging", "partial: rate limit")} if status == "partial" else {}
     report |= {"skipped": dict(skipped)} if skipped else {}
-    return report | {"approximate": approximate}
+    return report | approximate
+
+
+async def _run(task: Task, ctx: Context) -> dict[str, Any]:
+    """Fetch one source and scope; any failure becomes this source's status, never the search's."""
+    info = task.adapter.info
+    started = now()
+    try:
+        return {"source": info.id, "scope": task.scope} | await _fetch_source(task, ctx, started)
+    except Exception as exc:  # a plugin bug: the traceback goes to the log, the type to the user
+        log.exception("%s failed", info.id)
+        record_fetch(ctx.store.conn, info.id, task.scope, "failed", started)
+        return {"source": info.id, "scope": task.scope, "status": "failed", "error": type(exc).__name__}
 
 
 def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilters, dict[str, Any]]:
@@ -396,7 +401,7 @@ class Judge:
 def _row(job: dict[str, Any], flags: list[str], names: dict[str, str]) -> dict[str, Any]:
     salary = None
     if job["salary_min"] or job["salary_max"]:
-        low, high = (f"{amount:g}" if amount else "?" for amount in (job["salary_min"], job["salary_max"]))
+        low, high = (f"{amount:.0f}" if amount else "?" for amount in (job["salary_min"], job["salary_max"]))
         salary = f"{low}-{high} {job['currency'] or ''}".strip()
     return {
         "id": job["id"],
@@ -416,8 +421,9 @@ def _row(job: dict[str, Any], flags: list[str], names: dict[str, str]) -> dict[s
 
 
 def _keywords(families: list[RoleFamily], filters: SearchFilters) -> list[str]:
-    chosen = {family.id: family for family in families}
-    return [word for family_id in filters.role_families or [] for word in chosen[family_id].keywords]
+    """Keywords of the chosen families; a saved family no installed pack knows any more is skipped."""
+    chosen = set(filters.role_families or [])
+    return [word for family in families if family.id in chosen for word in family.keywords]
 
 
 def _check_families(filters: SearchFilters, families: list[RoleFamily]) -> None:
@@ -515,13 +521,16 @@ async def _fetch(
     return [task.result() for task in running]
 
 
+def _fresh_since(store: Store) -> str:
+    minutes = current(store.conn, "search.page_cache_minutes")
+    return (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat(timespec="microseconds")
+
+
 def _save_page(store: Store, body: dict[str, Any]) -> str:
     """Keep the full result list, so later pages read it instead of fetching again."""
     search_id = uuid.uuid4().hex
-    minutes = current(store.conn, "search.page_cache_minutes")
-    expired = (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat(timespec="microseconds")
     with store.conn:
-        store.conn.execute("DELETE FROM search_pages WHERE created_at < ?", (expired,))
+        store.conn.execute("DELETE FROM search_pages WHERE created_at < ?", (_fresh_since(store),))
         store.conn.execute(
             "INSERT INTO search_pages (id, created_at, body) VALUES (?, ?, ?)",
             (search_id, now(), json.dumps(body, ensure_ascii=False)),
@@ -530,13 +539,12 @@ def _save_page(store: Store, body: dict[str, Any]) -> str:
 
 
 def _load_page(store: Store, cursor: str) -> tuple[str, int, dict[str, Any]]:
-    search_id, start = cursor.split(":")
-    minutes = current(store.conn, "search.page_cache_minutes")
-    fresh_since = (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat(timespec="microseconds")
+    """The stored results a cursor points into; a cursor that's expired or made up gets the same answer."""
+    search_id, _, start = cursor.partition(":")
     row = store.conn.execute(
-        "SELECT body FROM search_pages WHERE id = ? AND created_at >= ?", (search_id, fresh_since)
+        "SELECT body FROM search_pages WHERE id = ? AND created_at >= ?", (search_id, _fresh_since(store))
     ).fetchone()
-    if row is None:
+    if row is None or not start.isdigit():
         raise SettingError(t("search.page_expired", "These results have expired: run the search again."))
     return search_id, int(start), json.loads(row["body"])
 
@@ -549,6 +557,13 @@ def _page(search_id: str, start: int, limit: int, body: dict[str, Any]) -> dict[
         "total": len(rows),
         "next_cursor": f"{search_id}:{end}" if end < len(rows) else None,
     }
+
+
+def _notices(store: Store) -> list[str]:
+    """What wwft did on its own since the last result, once."""
+    merged = pop_notices(store.conn).get("jobs.merged")
+    message = "{count} duplicate jobs merged: names now match without accents"
+    return [t("notice.jobs_merged", message, count=merged)] if merged else []
 
 
 def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], remote_ids: set[int]) -> Judge:
@@ -605,6 +620,6 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
         "sources": reports,
         "applied_preferences": applied,
         "approximate_filters": sorted({f for report in reports for f in report.get("approximate", [])}),
-        "changes": unreported_changes(store.conn),
     }
-    return _page(_save_page(store, body), 0, filters.limit, body)
+    first = _page(_save_page(store, body), 0, filters.limit, body)
+    return first | {"changes": unreported_changes(store.conn), "notices": _notices(store)}

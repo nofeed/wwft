@@ -86,9 +86,14 @@ the hybrid words are part of a remote phrase ("full smart working"). Changing `w
 re-tags the jobs already stored and says how many changed. Salaries are only ever the ones the ad
 states, yearly: Adzuna's own salary estimates and hourly or monthly ranges are dropped.
 
-When several sources list the same job, a later one only fills what is still missing; the employer's
-own board (Lever today) wins over aggregators. If two sources state different values, the first stays,
-the job is flagged "sources disagree", and `get_job` shows each source's values.
+When several sources list the same job, each listing keeps its own values and the job takes, field by
+field, the first one stated: the employer's own board (Lever today) first, then the oldest listing.
+If two listings state different work modes, salaries or contract types, the job is flagged "sources
+disagree" until they agree again, and `get_job` shows each source's values. "Milano" and "Milano,
+Lombardia" are one place.
+
+The MCP server and the CLI can run at the same time: rate limits and upgrades are shared through the
+database. Before an upgrade changes the database, wwft copies it to `wwft.db.bak-<version>` next to it.
 
 ## Use it from Claude
 

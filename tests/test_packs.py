@@ -66,6 +66,7 @@ def test_the_italy_pack():
         (["Lombardia", "Berlin"], {"it": ["Lombardia"]}),
         (["Berlin"], {}),
         (["Milano (MI), Italia"], {"it": ["Milano (MI), Italia"]}),
+        (["Milano - Lombardia"], {"it": ["Milano - Lombardia"]}),
         # Accents, curly apostrophes and the English or short forms people write.
         (
             ["Reggio Emilia", "Forli", "L’Aquila", "Alto Adige", "Sicily", "Tuscany"],

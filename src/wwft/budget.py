@@ -50,19 +50,24 @@ class Budget:
         return recent[len(recent) - allowed] + span
 
 
+def _log(conn: sqlite3.Connection, *row: str) -> int:
+    """One row of the log: source, scope, kind, status, time."""
+    cursor = conn.execute(
+        "INSERT INTO source_fetches (source, scope, kind, status, at) VALUES (?, ?, ?, ?, ?)", row
+    )
+    return inserted_id(cursor)
+
+
 def record_fetch(conn: sqlite3.Connection, source: str, scope: str, status: str, at: str) -> None:
     with conn:
-        conn.execute(
-            "INSERT INTO source_fetches (source, scope, kind, status, at) VALUES (?, ?, 'fetch', ?, ?)",
-            (source, scope, status, at),
-        )
+        _log(conn, source, scope, "fetch", status, at)
 
 
 def last_fetch(conn: sqlite3.Connection, source: str, scope: str) -> str | None:
-    """When the latest fetch that saved listings started."""
+    """When the latest complete fetch started (a partial one doesn't make the cache fresh)."""
     row = conn.execute(
         "SELECT max(at) AS at FROM source_fetches WHERE source = ? AND scope = ? AND kind = 'fetch' "
-        "AND status IN ('ok', 'partial')",
+        "AND status = 'ok'",
         (source, scope),
     ).fetchone()
     return row["at"] if row else None
@@ -82,13 +87,15 @@ class RecordingClient:
         self.stopped_short = self.stopped_short or left == 0
         return left
 
-    def _log(self, status: str) -> int:
-        with self._budget.conn:
-            cursor = self._budget.conn.execute(
-                "INSERT INTO source_fetches (source, scope, kind, status, at) VALUES (?, ?, 'request', ?, ?)",
-                (self._budget.source, self._scope, status, now()),
-            )
-        return inserted_id(cursor)
+    def _claim(self) -> int:
+        """Take one request from the budget: checked and logged under a write lock, so two processes
+        can't both take the last one."""
+        conn = self._budget.conn
+        conn.execute("BEGIN IMMEDIATE")
+        with conn:
+            if self._budget.left() == 0:
+                raise RateLimited(self._budget.next_slot().isoformat(timespec="seconds"))
+            return _log(conn, self._budget.source, self._scope, "request", "sent", now())
 
     def _set_status(self, request_id: int, status: str) -> None:
         with self._budget.conn:
@@ -97,9 +104,7 @@ class RecordingClient:
             )
 
     async def get(self, url: str, params: Mapping[str, Any] | None = None) -> httpx.Response:
-        if self._budget.left() == 0:
-            raise RateLimited(self._budget.next_slot().isoformat(timespec="seconds"))
-        request_id = self._log("sent")
+        request_id = self._claim()
         try:
             response = await self._http.get(url, params=params)
         except httpx.HTTPError as exc:

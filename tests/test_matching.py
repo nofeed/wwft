@@ -139,13 +139,15 @@ def test_required_stack_reads_title_and_requirements_only():
 
 
 def test_skills_setting_uses_canonical_names(store):
-    value = set_setting(store, "skills", parse_text("skills", "Golang, k8s, Python, Erlang, python"), "user")
+    value = set_setting(
+        store, "skills", parse_text("skills", "Golang, k8s, Python, Erlang, python"), "user"
+    ).value
     assert value == ["go", "kubernetes", "python", "erlang"]
 
 
 def test_embedding_model_setting(store):
-    assert set_setting(store, "embedding_model", "off", "user") == "off"
-    assert set_setting(store, "embedding_model", embeddings.E5_SMALL, "user") == embeddings.E5_SMALL
+    assert set_setting(store, "embedding_model", "off", "user").value == "off"
+    assert set_setting(store, "embedding_model", embeddings.E5_SMALL, "user").value == embeddings.E5_SMALL
     with pytest.raises(SettingError, match="unknown model 'gpt'"):
         set_setting(store, "embedding_model", "gpt", "user")
 

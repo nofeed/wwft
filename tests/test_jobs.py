@@ -1,4 +1,9 @@
-from wwft.jobs import dedupe_key, load_jobs, save_listings
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from wwft.budget import Budget, record_fetch
+from wwft.jobs import current_job_ids, dedupe_key, load_jobs, merged_fields, save_listings
 from wwft.sources import Job
 from wwft.sources.adzuna import Adzuna
 from wwft.sources.arbeitnow import Arbeitnow
@@ -22,13 +27,15 @@ def _job(store):
 
 def test_a_later_source_fills_what_the_first_left_empty(store):
     _save(store, Adzuna.info, _listing("adzuna", description="short"))
-    _save(store, Remotive.info, _listing("remotive", remote="remote", hiring_region="Europe",
-                                         salary_min=50000, salary_max=60000, currency="EUR"))  # fmt: skip
+    stated = {"remote": "remote", "hiring_region": "Europe", "salary_min": 50000, "salary_max": 60000,
+              "currency": "EUR", "employment_type": "full_time"}  # fmt: skip
+    _save(store, Remotive.info, _listing("remotive", **stated))
     job = _job(store)
     assert (job["remote"], job["hiring_region"], job["salary_min"], job["currency"]) == (
         "remote", "Europe", 50000, "EUR",
     )  # fmt: skip
     assert (job["description"], job["disagree"], len(job["listings"])) == ("short", [], 2)
+    assert job["employment_type"] == "full_time"
 
 
 def test_aggregators_that_disagree_keep_the_first_value_and_say_so(store):
@@ -39,11 +46,25 @@ def test_aggregators_that_disagree_keep_the_first_value_and_say_so(store):
     assert [listing["fields"]["remote"] for listing in job["listings"]] == ["hybrid", "remote"]
 
 
-def test_the_employer_board_overrides_aggregators(store):
-    _save(store, Adzuna.info, _listing("adzuna", remote="hybrid", salary_min=40000))
-    _save(store, Lever.info, _listing("lever", remote="onsite", salary_min=42000))
+@pytest.mark.parametrize("order", [("adzuna", "lever"), ("lever", "adzuna")])
+def test_the_employer_board_comes_first_whatever_the_save_order(store, order):
+    listings = {
+        "adzuna": (Adzuna.info, _listing("adzuna", remote="hybrid", salary_min=40000, description="")),
+        "lever": (Lever.info, _listing("lever", remote="onsite", salary_min=42000, description="Full ad")),
+    }
+    for source in order:
+        _save(store, *listings[source])
     job = _job(store)
-    assert (job["remote"], job["salary_min"], job["disagree"]) == ("onsite", 42000, [])
+    assert (job["remote"], job["salary_min"], job["disagree"]) == ("onsite", 42000, ["remote", "salary_min"])
+    assert job["description"] == "Full ad"  # the first listing's was empty
+
+
+def test_disagreement_clears_when_sources_agree_again(store):
+    _save(store, Adzuna.info, _listing("adzuna", salary_min=40000, employment_type="full_time"))
+    _save(store, Remotive.info, _listing("remotive", salary_min=45000, employment_type="contract"))
+    assert _job(store)["disagree"] == ["salary_min", "employment_type"]
+    _save(store, Remotive.info, _listing("remotive", salary_min=40000, employment_type="full_time"))
+    assert _job(store)["disagree"] == []
 
 
 def test_a_source_updating_its_own_value_is_not_a_conflict(store):
@@ -52,10 +73,39 @@ def test_a_source_updating_its_own_value_is_not_a_conflict(store):
     assert (_job(store)["salary_min"], _job(store)["disagree"]) == (41000, [])
 
 
-def test_stated_work_mode_beats_wording_and_wording_never_beats_stated(store):
+def test_wording_only_counts_when_no_listing_states_a_work_mode(store):
     _save(store, Adzuna.info, _listing("adzuna", remote="hybrid", remote_evidence=["ibrido"]))
+    assert (_job(store)["remote"], _job(store)["remote_evidence"]) == ("hybrid", ["ibrido"])
     _save(store, Arbeitnow.info, _listing("arbeitnow", remote="remote"))
     job = _job(store)
     assert (job["remote"], job["remote_evidence"], job["disagree"]) == ("remote", [], [])
     _save(store, Remotive.info, _listing("remotive", remote="hybrid", remote_evidence=["ibrido"]))
     assert (_job(store)["remote"], _job(store)["disagree"]) == ("remote", [])
+
+
+def test_the_same_place_spelled_twice_is_one_place():
+    listings = [{"location": "Milano"}, {"location": "Milano, Lombardia"}, {"location": "Roma"}, {}]
+    merged = merged_fields(listings)
+    assert (merged["location"], merged["disagree"], merged["remote"]) == ("Milano · Roma", None, "unknown")
+
+
+def test_a_failed_fetch_after_a_good_one_still_serves_the_good_one(store):
+    _save(store, Adzuna.info, _listing("adzuna"))
+    record_fetch(store.conn, "adzuna", "it", "ok", "2026-12-04T00:00:00+00:00")
+    record_fetch(store.conn, "adzuna", "it", "failed", "2026-12-05T00:00:00+00:00")
+    assert current_job_ids(store.conn, "adzuna", "it") == {1}
+
+
+def test_the_budget_frees_up_when_its_oldest_request_leaves_the_window(store):
+    now = datetime.now(UTC)
+    with store.conn:
+        for seconds in (50, 10):
+            store.conn.execute(
+                "INSERT INTO source_fetches (source, scope, kind, status, at) "
+                "VALUES ('a', 'it', 'request', '200', ?)",
+                ((now - timedelta(seconds=seconds)).isoformat(),),
+            )
+    budget = Budget(store.conn, "a", 2)
+    assert budget.left() == 0
+    assert abs((budget.next_slot() - (now + timedelta(seconds=10))).total_seconds()) < 1
+    assert Budget(store.conn, "a", 3).left() == 1

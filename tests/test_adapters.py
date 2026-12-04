@@ -183,12 +183,14 @@ async def test_lever_keeps_only_yearly_pay(source_client):
         "id": "h1",
         "salaryRange": {"min": 30, "max": 40, "currency": "EUR", "interval": "per-hour-wage"},
     }
-    respx.get("https://api.eu.lever.co/v0/postings/prima").respond(json=[posting, hourly])
-    yearly, by_hour = await _search(
+    monthly = hourly | {"id": "m1", "salaryRange": hourly["salaryRange"] | {"interval": "per-month-salary"}}
+    respx.get("https://api.eu.lever.co/v0/postings/prima").respond(json=[posting, hourly, monthly])
+    yearly, by_hour, by_month = await _search(
         source_client, Lever, SearchQuery(company=PRIMA.model_copy(update={"region": "eu"}))
     )
     assert (yearly.salary_min, yearly.currency) == (55000, "EUR")
     assert (by_hour.salary_min, by_hour.salary_max, by_hour.currency) == (None, None, None)
+    assert (by_month.salary_min, by_month.currency) == (None, None)
 
 
 @respx.mock

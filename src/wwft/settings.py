@@ -133,7 +133,13 @@ def retag_jobs(conn: sqlite3.Connection) -> dict[str, Any]:
 SETTINGS: dict[str, Setting] = {
     s.name: s
     for s in (
-        Setting("markets", "country packs, comma separated, e.g. it", TypeAdapter(list[NonEmpty]), _items),
+        Setting(
+            "markets",
+            "country packs, comma separated, e.g. it",
+            TypeAdapter(list[NonEmpty]),
+            _items,
+            after=retag_jobs,
+        ),  # fmt: skip
         Setting("role_families", "role family ids, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting(
             "skills",
@@ -375,7 +381,7 @@ class Change:
     effect: dict[str, Any]
 
 
-def apply_setting(
+def set_setting(
     store: Store, name: str, value: Any, source: Source, evidence: list[str] | None = None
 ) -> Change:
     """Validate and store one setting, logging the change; None marks it unknown again."""
@@ -387,13 +393,7 @@ def apply_setting(
         else:
             change_id = write_preference(store.conn, spec.name, clean, source, evidence)
         effect = spec.after(store.conn) if spec.after else {}
-    return Change(spec.name, clean, change_id, effect)
-
-
-def set_setting(
-    store: Store, name: str, value: Any, source: Source, evidence: list[str] | None = None
-) -> Any:
-    return apply_setting(store, name, value, source, evidence).value
+    return Change(spec.name, REDACTED if spec.secret and clean else clean, change_id, effect)
 
 
 def undo_change(store: Store, change_id: int) -> Change:
@@ -405,11 +405,18 @@ def undo_change(store: Store, change_id: int) -> Change:
     if row["undone"]:
         raise SettingError(t("undo.done", "change {change_id} is already undone", change_id=change_id))
     if spec.secret:
-        raise SettingError(t("undo.secret", "API keys are not kept in the log: set the key again instead"))
+        message = "API keys are not kept in the log: set the key again with wwft set"
+        raise SettingError(t("undo.secret", message))
     stored = store.conn.execute("SELECT value FROM preferences WHERE field = ?", (spec.name,)).fetchone()
     if (stored["value"] if stored else None) != row["new_value"]:
-        message = "{field} changed again after change {change_id}: undo the later change first"
-        raise SettingError(t("undo.later_change", message, field=spec.name, change_id=change_id))
+        later = store.conn.execute(
+            "SELECT id FROM preference_changes WHERE field IN (?, ?) AND id > ? AND undone = 0 "
+            "ORDER BY id DESC",
+            (spec.name, row["field"], change_id),
+        )
+        message = "{field} has changed since change {change_id}: undo change {later} first"
+        ids = ", ".join(str(r["id"]) for r in later)
+        raise SettingError(t("undo.later_change", message, field=spec.name, change_id=change_id, later=ids))
     old = None if row["old_value"] is None else json.loads(row["old_value"])
     with store.conn:
         new_id = write_preference(store.conn, spec.name, old, "undo", None)

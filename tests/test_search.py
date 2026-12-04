@@ -13,10 +13,12 @@ from support.source_mocks import fixture, mock_sources
 
 import wwft.search as search
 from wwft import embeddings
+from wwft.jobs import save_listings
 from wwft.search import NO_COVERAGE, Judge, SearchFilters, plan, search_jobs
 from wwft.server import build_server
 from wwft.settings import SettingError, active_packs, mark_setup_complete, set_setting, write_preference
-from wwft.sources import Country
+from wwft.sources import Country, Job
+from wwft.sources.remotive import Remotive
 
 
 @pytest.fixture
@@ -164,8 +166,11 @@ async def test_paging_reads_the_stored_results(ready):
     ready.conn.execute("UPDATE search_pages SET created_at = '2000-01-01T00:00:00+00:00'")
     with pytest.raises(SettingError, match="run the search again"):
         await search_jobs(ready, SearchFilters(cursor=first["next_cursor"]))
-    with pytest.raises(ValueError, match="cursor"):
-        SearchFilters(cursor="-3")
+    await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    assert ready.conn.execute("SELECT count(*) FROM search_pages").fetchone()[0] == 1
+    for made_up in ("-3", f"{first['next_cursor'].split(':')[0]}:x"):
+        with pytest.raises(SettingError, match="run the search again"):
+            await search_jobs(ready, SearchFilters(cursor=made_up))
 
 
 def _states(groups):
@@ -243,6 +248,7 @@ async def test_adzuna_gets_one_call_per_location_up_to_the_cap(ready):
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=where))
     sent = [call.request.url.params.get("where") for call in routes["adzuna"].calls]
     assert sent == ["Milano", "Torino", None]
+    assert result["sources"][0]["count"] == 6  # the same ads from every call, kept once
     assert result["sources"][0]["approximate"] == ["locations", "role_families", "salary_min"]
 
 
@@ -334,14 +340,16 @@ async def test_an_unexpected_error_fails_only_its_own_source(ready, caplog):
 
 
 @respx.mock
-async def test_a_bad_record_is_skipped_and_counted(ready):
+async def test_bad_records_are_skipped_counted_and_logged(ready, caplog):
     routes = mock_sources(respx.mock)
     body = fixture("adzuna_it.json")
     del body["results"][0]["redirect_url"]
+    del body["results"][1]["id"]
     routes["adzuna"].respond(json=body)
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
     (adzuna,) = result["sources"]
-    assert (adzuna["status"], adzuna["count"], adzuna["skipped"]) == ("fetched", 5, {"KeyError": 1})
+    assert (adzuna["status"], adzuna["count"], adzuna["skipped"]) == ("fetched", 4, {"KeyError": 2})
+    assert "skipped a record" in caplog.text and '"title": "Product Manager"' in caplog.text
 
 
 @respx.mock
@@ -373,14 +381,17 @@ async def test_changes_nobody_made_are_listed_once_in_the_next_search(ready):
 @respx.mock
 async def test_rows_show_disagreement_and_whole_salaries(ready):
     mock_sources(respx.mock)
-    ready.conn.execute("UPDATE jobs SET disagree = NULL")
     await search_jobs(ready, SearchFilters(sources=["adzuna"]))
-    with ready.conn:
-        ready.conn.execute("""UPDATE jobs SET disagree = '["remote"]'""")
+    paid = ready.conn.execute("SELECT dedupe_key, salary_min FROM jobs WHERE salary_min > 0").fetchone()
+    other = Job(source="remotive", source_id="x", url="https://r.example/x", title="Dev",
+                salary_min=paid["salary_min"] + 1000, currency="EUR")  # fmt: skip
+    save_listings(
+        ready.conn, Remotive.info, [(paid["dedupe_key"], other)], "remote", "2026-12-04T00:00:00+00:00"
+    )
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
     row = next(job for job in result["jobs"] if job["salary"])
-    assert "sources disagree: remote" in row["flags"]
-    assert ".0" not in row["salary"]
+    assert "sources disagree: salary_min" in row["flags"]
+    assert ".0" not in row["salary"] and "e+" not in row["salary"]
 
 
 async def test_an_unknown_role_family_filter_is_refused(ready):
@@ -405,3 +416,73 @@ async def test_cached_sources_still_report_approximate_filters_and_any_is_no_fil
     (remotive,) = again["sources"]
     assert remotive["status"] == "cached" and "locations" in remotive["approximate"]
     assert "remote" not in remotive["approximate"]  # the ready profile's remote is "any"
+
+
+@respx.mock
+async def test_a_plugin_bug_before_the_fetch_fails_only_that_source(ready, monkeypatch, caplog):
+    mock_sources(respx.mock)
+    register_sources(
+        monkeypatch, ("fake", "support.fake_source:FakeSource"), ("adzuna", "wwft.sources.adzuna:Adzuna")
+    )
+    broken = replace(FakeSource.info, countries={"it": Country("EUR")}, rate_limit_per_minute=0)
+    monkeypatch.setattr(FakeSource, "info", broken)
+    set_setting(ready, "sources.enabled", ["fake"], "user")
+    result = await search_jobs(ready, SearchFilters())
+    statuses = {r["source"]: (r["status"], r.get("error")) for r in result["sources"]}
+    assert statuses == {"fake": ("failed", "ZeroDivisionError"), "adzuna": ("fetched", None)}
+    assert "Traceback" in caplog.text
+
+
+@respx.mock
+async def test_a_request_refused_mid_fetch_saves_nothing(ready):
+    """Both boards pass the budget check before either sends; the second is refused when it sends."""
+    routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.rate_limits", {"lever": 1}, "user")
+    result = await search_jobs(ready, SearchFilters(sources=["lever"]))
+    reports = {r["scope"]: r for r in result["sources"]}
+    assert (reports["prima"]["status"], reports["musixmatch"]["status"]) == ("fetched", "rate_limited")
+    assert reports["musixmatch"]["note"].endswith("nothing saved")
+    assert routes["lever_musixmatch"].call_count == 0
+
+
+@respx.mock
+async def test_adzuna_keeps_what_it_fetched_when_the_budget_runs_out(ready):
+    routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.rate_limits", {"adzuna": 1}, "user")
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=["Milano", "Roma"]))
+    (adzuna,) = result["sources"]
+    assert (adzuna["status"], adzuna["count"], routes["adzuna"].call_count) == ("partial", 6, 1)
+
+
+@respx.mock
+async def test_a_network_error_is_logged_with_its_type(ready):
+    respx.get("https://remotive.com/api/remote-jobs").mock(side_effect=httpx.ConnectError("down"))
+    result = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    assert result["sources"][0] | {"scope": None} == {
+        "source": "remotive", "scope": None, "status": "failed", "error": "ConnectError",
+    }  # fmt: skip
+    sent = ready.conn.execute("SELECT status FROM source_fetches WHERE kind = 'request'").fetchone()
+    assert sent["status"] == "ConnectError"
+
+
+@respx.mock
+async def test_a_rate_limited_feed_serves_its_last_complete_fetch(ready):
+    mock_sources(respx.mock)
+    first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    with ready.conn:
+        ready.conn.execute("UPDATE source_fetches SET at = '2026-01-01T00:00:00+00:00' WHERE kind = 'fetch'")
+        ready.conn.execute("UPDATE job_sources SET last_seen_at = '2026-01-01T00:00:00+00:00'")
+    set_setting(ready, "sources.rate_limits", {"remotive": 1}, "user")
+    again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    (remotive,) = again["sources"]
+    assert (remotive["status"], "until" in remotive, again["total"]) == ("cached", True, first["total"])
+    assert "locations" in remotive["approximate"]
+
+
+@respx.mock
+async def test_a_stale_saved_role_family_is_skipped(ready):
+    mock_sources(respx.mock)
+    with ready.conn:
+        write_preference(ready.conn, "role_families", ["backend", "gone"], "user", None)
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    assert result["sources"][0]["status"] == "fetched"

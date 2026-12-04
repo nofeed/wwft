@@ -17,7 +17,6 @@ from wwft.search import search_jobs as run_search
 from wwft.settings import (
     SettingError,
     active_packs,
-    apply_setting,
     mark_setup_complete,
     open_store,
     set_setting,
@@ -90,7 +89,7 @@ def update_preferences(field: str, value: Any) -> dict[str, Any]:
     undo_change; the result says what the change did to stored jobs, if anything."""
     try:
         with open_store() as store:
-            return asdict(apply_setting(store, field, value, "user"))
+            return asdict(set_setting(store, field, value, "user"))
     except USER_ERRORS as exc:
         raise ToolError(str(exc)) from exc
 
