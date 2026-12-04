@@ -47,7 +47,7 @@ select = ["E", "F", "I", "W", "UP", "B", "SIM", "BLE", "C901", "PLR0912", "PLR09
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
-check_untyped_defs = true
+strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
