@@ -1,11 +1,8 @@
 """Can the user be hired for a remote job? Only from the region the listing states; never guessed."""
 
 import re
-from typing import Literal
 
 from wwft.claims import normalize
-
-Eligibility = Literal["eligible", "not_eligible", "unclear"]
 
 EU = {
     "at",
@@ -91,21 +88,37 @@ REGIONS: dict[str, set[str]] = {
 }
 
 
+BLOCS = {"EU": EU, "EEA": EEA}
+COUNTRIES = set(COUNTRY_NAMES) | EEA
+
+
+def work_right(code: str) -> str:
+    """A `work_rights` entry: a bloc as EU or EEA, a country as its lowercase ISO code."""
+    code = code.strip()
+    if code.upper() in BLOCS:
+        return code.upper()
+    if code.lower() in COUNTRIES:
+        return code.lower()
+    raise ValueError(f"unknown country or bloc {code!r}: use EU, EEA or a two-letter code such as it")
+
+
+def rights_for(markets: list[str]) -> list[str]:
+    """What setup proposes from the countries your locations are in: EU for an EU country."""
+    return list(dict.fromkeys("EU" if code in EU else code for code in markets))
+
+
 def _named(text: str, word: str) -> bool:
     return re.search(rf"(?<![a-z]){re.escape(word)}(?![a-z])", text) is not None
 
 
-def eligibility(hiring_region: str | None, countries: set[str]) -> Eligibility:
-    """`countries` are the user's market countries (lowercase ISO codes)."""
+def restriction(hiring_region: str | None, work_rights: list[str]) -> str | None:
+    """The stated region, when it names places and none of them covers your work rights; else None."""
     text = normalize(hiring_region or "")
-    if not text:
-        return "unclear"
-    if any(_named(text, word) for word in WORLDWIDE):
-        return "eligible"
-    named_regions = [covered for region, covered in REGIONS.items() if _named(text, region)]
-    named_countries = [code for code, names in COUNTRY_NAMES.items() if any(_named(text, n) for n in names)]
-    if any(countries & covered for covered in named_regions) or countries & set(named_countries):
-        return "eligible"
-    if named_regions or named_countries:
-        return "not_eligible"
-    return "unclear"
+    if not text or any(_named(text, word) for word in WORLDWIDE):
+        return None
+    rights = {country for right in work_rights for country in BLOCS.get(right, {right})}
+    named = [covered for region, covered in REGIONS.items() if _named(text, region)]
+    named += [{code} for code, names in COUNTRY_NAMES.items() if any(_named(text, n) for n in names)]
+    if not named or any(rights & covered for covered in named):
+        return None
+    return (hiring_region or "").strip()

@@ -37,6 +37,7 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
         "",  # spoken languages: accept
         "",  # deal breakers: leave unknown
         "",  # markets: confirm what the locations suggest
+        "",  # work rights: confirm what the locations suggest
         "test-id",  # adzuna app id
         "",  # adzuna app key: skip
     )
@@ -55,6 +56,8 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     assert rows["salary_floor"]["value"] == {"amount": 55000, "currency": "EUR"}
     assert rows["markets"] == {"value": ["it"], "source": "user"}
     assert "Your locations suggest these markets" in out
+    assert "work_rights: your locations (Turin, Milan) suggest it" in out
+    assert rows["work_rights"] == {"value": ["EU"], "source": "user"}
     assert "Example Payments" not in caplog.text
 
 
@@ -73,26 +76,27 @@ def test_init_retries_a_bad_resume_and_reads_italian_docx(answers, resume_file, 
 
 
 def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_file, capsys):
-    answers(str(resume_file("minimal", "md")), *[""] * 10)
+    answers(str(resume_file("minimal", "md")), *[""] * 11)
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
     assert "the resume says" not in out
     assert "Loading the ranking model" in out
     unknown = (
-        "markets, role_families, skills, locations, remote, salary_floor, spoken_languages, deal_breakers"
+        "markets, role_families, skills, locations, remote, salary_floor, spoken_languages, deal_breakers, "
+        "work_rights"
     )
     assert f"Still unknown: {unknown}." in out
 
 
 def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
-    answers(str(resume_file("minimal", "md")), *[""] * 7, "remote", "", "", "")
+    answers(str(resume_file("minimal", "md")), *[""] * 7, "remote", "", "", "", "")
     assert cli.main(["init"]) == 0
     assert "Remote jobs aren't a market" in capsys.readouterr().out
 
 
 def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     cli.main(["set", "deal_breakers", "gambling"])
-    answers(str(resume_file("minimal", "md")), *[""] * 10)
+    answers(str(resume_file("minimal", "md")), *[""] * 11)
     cli.main(["init"])
     assert "[gambling]" in capsys.readouterr().out
     with open_store() as store:
@@ -124,14 +128,14 @@ def test_serve_is_the_default(monkeypatch, argv):
 
 
 def test_init_goes_on_when_the_model_cannot_load(answers, resume_file, capsys, offline_model):
-    answers(str(resume_file("minimal", "md")), *[""] * 10)
+    answers(str(resume_file("minimal", "md")), *[""] * 11)
     assert cli.main(["init"]) == 0
     assert "could not load it (OSError); searches will rank by skills and date" in capsys.readouterr().out
 
 
 def test_init_skips_the_model_when_ranking_is_off(answers, resume_file, capsys, fake_model):
     cli.main(["set", "embedding_model", "off"])
-    answers(str(resume_file("minimal", "md")), *[""] * 10)
+    answers(str(resume_file("minimal", "md")), *[""] * 11)
     assert cli.main(["init"]) == 0
     assert "Loading the ranking model" not in capsys.readouterr().out
     assert fake_model == []

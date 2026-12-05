@@ -42,7 +42,9 @@ Change any setting later; every change is logged with its date and an id, and `w
 wwft set locations "Milano, Torino"
 wwft set salary_floor "60000 EUR"
 wwft set spoken_languages "it native, en C1"
-wwft set remote any                  # remote or any also searches remote-only boards
+wwft set remote any                  # anything but onsite also searches remote-only boards
+wwft set work_rights EU              # where you can be hired: EU, EEA or country codes
+wwft set remote.respect_region_restrictions off   # show remote jobs whatever region they state
 wwft set markets it
 wwft set sources.disabled "arbeitnow, adzuna:it"  # a source off, or off for one country
 wwft set sources.enabled mysource    # third-party sources are off until enabled
@@ -72,10 +74,13 @@ Adzuna is asked once per location (Milan is sent as Milano), up to
 `sources.adzuna.max_locations_per_search`; past that, wwft filters by place itself. Every HTTP request is
 logged, so a source's rate limit holds across searches and processes: a source over its limit is
 skipped with "rate limited until" a time (feeds serve their cache), and one source failing never stops
-the others. Remote-only boards run when `remote` is `remote` or `any`. Their jobs are labelled by the hiring
-region they state: eligible (worldwide, EU, Europe, Italy), set aside (another country or region
-only), or shown with a "hiring region not stated" flag. Nothing is guessed and nothing is dropped
-silently: every search reports how many jobs it set aside and why, which saved preferences it
+the others. Remote-only boards run when `remote` is anything but `onsite`. A remote job is
+not tied to your markets: it is set aside only when the region its source states names countries or
+regions none of which cover your `work_rights` ("USA Only" for someone with EU rights), and the
+reason quotes that wording. Worldwide, Europe, EU or no stated region pass; with `work_rights` unset
+or `remote.respect_region_restrictions` off, nothing is set aside for region. Setup proposes
+`work_rights` from your locations (Milano suggests EU) and stores it only when you confirm it.
+Nothing is guessed and nothing is dropped silently: every search reports how many jobs it set aside and why, which saved preferences it
 applied, and the status of every source, with the filters a source couldn't apply itself (wwft
 applies those locally; the response lists them as approximate).
 

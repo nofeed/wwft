@@ -85,7 +85,7 @@ def test_invalid_values_are_refused(store, name, text, message):
 def test_unknown_market_is_refused_with_what_is_installed(store):
     with pytest.raises(SettingError, match="no market pack 'zz' is installed; installed: it.$"):
         set_setting(store, "markets", ["zz"], "user")
-    with pytest.raises(SettingError, match="set remote to remote or any"):
+    with pytest.raises(SettingError, match="set remote to anything but onsite"):
         set_setting(store, "markets", ["it", "remote"], "user")
 
 

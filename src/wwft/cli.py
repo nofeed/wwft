@@ -3,13 +3,21 @@
 import argparse
 import asyncio
 import sys
+from dataclasses import dataclass
 from typing import Any
 
 from wwft import embeddings, esco
 from wwft.claims import Claim
 from wwft.extract import extract_claims
 from wwft.messages import t
-from wwft.onboarding import RESUME_FIELDS, USER_ERRORS, check_claims, derive_markets, import_resume
+from wwft.onboarding import (
+    RESUME_FIELDS,
+    USER_ERRORS,
+    check_claims,
+    derive_markets,
+    import_resume,
+    work_rights_from_locations,
+)
 from wwft.packs import all_families
 from wwft.resume import ResumeError
 from wwft.server import build_server
@@ -18,6 +26,7 @@ from wwft.settings import (
     SETTINGS,
     Change,
     SettingError,
+    Source,
     Store,
     active_packs,
     current,
@@ -31,7 +40,8 @@ from wwft.settings import (
     unknown_fields,
 )
 
-# markets is asked after these, since locations suggest it; the rest are edited later with `wwft set`.
+# markets and work_rights are asked after these, since locations suggest them; the rest are
+# edited later with `wwft set`.
 ASKED_AT_SETUP = (*RESUME_FIELDS, "deal_breakers")
 
 
@@ -47,19 +57,36 @@ def _ask(prompt: str) -> str:
     return input(prompt).strip()
 
 
-def _ask_setting(store: Store, name: str, claim: Claim | None) -> None:
+@dataclass(frozen=True)
+class Proposal:
+    """A value Enter accepts, where it came from, and the line that explains it."""
+
+    value: Any
+    source: Source
+    evidence: list[str]
+    why: str
+
+
+def _from_resume(claim: Claim | None) -> Proposal | None:
+    if claim is None:
+        return None
+    why = "the resume says " + "; ".join(f'"{quote}"' for quote in claim.quotes)
+    return Proposal(claim.value, "resume", claim.quotes, why)
+
+
+def _ask_setting(store: Store, name: str, proposal: Proposal | None) -> None:
     spec = SETTINGS[name]
-    default = claim.value if claim else current(store.conn, name)
-    if claim:
-        print(f"\n{name}: the resume says " + "; ".join(f'"{quote}"' for quote in claim.quotes))
+    default = proposal.value if proposal else current(store.conn, name)
+    if proposal:
+        print(f"\n{name}: {proposal.why}")
     shown = f" [{_show(default)}]" if default is not None else " [unknown]"
     while True:
         answer = _ask(f"{name} ({spec.help}){shown}: ")
         try:
             if answer:
                 set_setting(store, name, parse_text(name, answer), "user")
-            elif claim:
-                set_setting(store, name, claim.value, "resume", claim.quotes)
+            elif proposal:
+                set_setting(store, name, proposal.value, proposal.source, proposal.evidence)
             return
         except SettingError as exc:
             print(f"  {exc}")
@@ -112,10 +139,13 @@ def init(store: Store) -> None:
     claims = {claim.field: claim for claim in accepted}
     print("\nRole families: " + ", ".join(family.id for family in families))
     for name in ASKED_AT_SETUP:
-        _ask_setting(store, name, claims.get(name))
+        _ask_setting(store, name, _from_resume(claims.get(name)))
     if derive_markets(store):
         print("\nYour locations suggest these markets; press Enter to confirm or change them.")
     _ask_setting(store, "markets", None)
+    rights, places = work_rights_from_locations(store.conn)
+    why = f"your locations ({', '.join(places)}) suggest it; press Enter only if it is right"
+    _ask_setting(store, "work_rights", Proposal(rights, "user", places, why) if rights else None)
     print()
     for name, spec in SETTINGS.items():
         if spec.secret:

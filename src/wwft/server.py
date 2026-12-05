@@ -11,7 +11,15 @@ from mcp.types import CallToolResult, TextContent
 
 from wwft import __version__, jobs
 from wwft.claims import Claim
-from wwft.onboarding import USER_ERRORS, check_claims, derive_markets, import_resume, setup_guide, status
+from wwft.onboarding import (
+    USER_ERRORS,
+    check_claims,
+    derive_markets,
+    import_resume,
+    setup_guide,
+    status,
+    work_rights_from_locations,
+)
 from wwft.search import SearchFilters, plan
 from wwft.search import search_jobs as run_search
 from wwft.settings import (
@@ -70,15 +78,23 @@ def setup(
                 except SettingError as exc:
                     rejected_answers[name] = str(exc)
             derived = derive_markets(store)
+            rights, places = work_rights_from_locations(store.conn)
             mark_setup_complete(store.conn)
             confirm = {
                 "confirm_markets": f"Set from your locations: {', '.join(derived)}. Ask the user to confirm."
+            }
+            propose = {
+                "propose_work_rights": (
+                    f"Your locations ({', '.join(places)}) suggest work_rights {', '.join(rights)}. Ask the "
+                    "user, then set it with update_preferences; it is never set without them."
+                )
             }
             return {
                 **status(store),
                 "rejected_claims": rejected,
                 "rejected_answers": rejected_answers,
                 **(confirm if derived else {}),
+                **(propose if rights else {}),
             }
     except USER_ERRORS as exc:
         raise ToolError(str(exc)) from exc

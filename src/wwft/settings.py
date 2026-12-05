@@ -8,10 +8,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
 
 from wwft import config, embeddings, jobs, skills
 from wwft.db import get_meta, inserted_id, now, open_db, set_meta
+from wwft.eligibility import work_right
 from wwft.extract import CODE_BY_NAME, cefr_level
 from wwft.messages import t
 from wwft.packs import (
@@ -36,6 +37,7 @@ Remote = Literal["onsite", "hybrid", "remote", "any"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
 CompanyRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z]+:[A-Za-z0-9._-]+$")]
 SourceRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]*(:[a-z]+)?$")]
+WorkRight = Annotated[str, AfterValidator(work_right)]
 
 
 class SettingError(Exception):
@@ -149,6 +151,18 @@ SETTINGS: dict[str, Setting] = {
         ),
         Setting("locations", "cities or regions, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting("remote", "onsite, hybrid, remote or any", TypeAdapter(Remote), str.strip),
+        Setting(
+            "remote.respect_region_restrictions",
+            "set aside remote jobs whose stated region excludes your work rights: on or off",
+            TypeAdapter(bool),
+            str.strip,
+        ),
+        Setting(
+            "remote.timezone_overlap_check",
+            "flag remote jobs with little working-hour overlap: on or off (no flag yet)",
+            TypeAdapter(bool),
+            str.strip,
+        ),
         Setting("salary_floor", "yearly gross, e.g. 60000 EUR", TypeAdapter(SalaryFloor), _salary),
         Setting(
             "spoken_languages",
@@ -157,6 +171,12 @@ SETTINGS: dict[str, Setting] = {
             _languages,
         ),
         Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
+        Setting(
+            "work_rights",
+            "where you can be hired without a permit: EU, EEA or country codes, comma separated",
+            TypeAdapter(list[WorkRight]),
+            _items,
+        ),
         Setting("ranking.embedding_model", "ranking model, or off", TypeAdapter(NonEmpty), str.strip),
         Setting(
             "sources.enabled",
@@ -230,6 +250,8 @@ DEFAULTS: dict[str, Any] = {
     "sources.max_wait_seconds": 2.0,
     "sources.adzuna.max_locations_per_search": 5,
     "search.page_cache_minutes": 30,
+    "remote.respect_region_restrictions": True,
+    "remote.timezone_overlap_check": False,
     "work_mode.phrases": None,
     "sources.companies": [],
 }
@@ -259,7 +281,8 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
         try:
             load_packs(clean)
         except PackError as exc:
-            hint = " Remote jobs aren't a market: set remote to remote or any." if "remote" in clean else ""
+            remote = "remote" in clean
+            hint = " Remote jobs aren't a market: set remote to anything but onsite." if remote else ""
             raise SettingError(f"{exc}.{hint}") from exc
     if name == "sources.disabled":
         _check_scopes(clean)

@@ -18,7 +18,7 @@ from wwft.budget import Budget, RecordingClient, last_fetch, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
 from wwft.db import now, pop_notices
-from wwft.eligibility import eligibility
+from wwft.eligibility import restriction
 from wwft.messages import t
 from wwft.onboarding import prefill_skills
 from wwft.packs import (
@@ -63,11 +63,12 @@ from wwft.sources import (
 )
 
 SOURCE_TIMEOUT_SECONDS = 10
-REMOTE_MARKET_PREFERENCES = ("remote", "any")
+REMOTE_MARKET_PREFERENCES = ("remote", "hybrid", "any")
 ACCEPTED_WORK_MODES = {"remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
 COMPANY_BOARDS = "company boards"
 NO_COVERAGE = "no coverage declared"
 FILTER_FIELDS: tuple[Filter, ...] = get_args(Filter)
+QUOTED_REASON = re.compile(r'(?P<reason>.+?): (?P<quote>".*")')
 log = logging.getLogger(__name__)
 
 
@@ -132,7 +133,9 @@ def _scope_state(name: str, info: SourceInfo, scope: str, switches: Switches) ->
     if f"{name}:{scope}" in switches.disabled:
         return t("source.off.scope", "off for {scope}: in sources.disabled", scope=scope)
     if scope == REMOTE_SCOPE:
-        return "active" if switches.remote_market else "remote market is off: set remote to remote or any"
+        return (
+            "active" if switches.remote_market else "remote market is off: set remote to anything but onsite"
+        )
     return "active" if scope in switches.markets else "not in your markets"
 
 
@@ -301,9 +304,8 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
 class Judge:
     filters: SearchFilters
     families: list[Any]
-    countries: set[str]
+    work_rights: list[str]  # empty: no remote job is set aside for its region
     query_ids: set[int] | None
-    remote_ids: set[int]
     skills: set[str]
     today: date
 
@@ -315,7 +317,7 @@ class Judge:
                 t("job.sources_disagree", "sources disagree: {fields}", fields=", ".join(job["disagree"]))
             )
         checks = (
-            self._eligible,
+            self._region,
             self._query,
             self._family,
             self._stack,
@@ -330,13 +332,11 @@ class Judge:
                 return reason, flags
         return None, flags
 
-    def _eligible(self, job: dict[str, Any], flags: list[str]) -> str | None:
-        if job["id"] not in self.remote_ids or job["remote"] != "remote":
+    def _region(self, job: dict[str, Any], flags: list[str]) -> str | None:
+        if job["remote"] != "remote" or not self.work_rights:
             return None
-        label = eligibility(job["hiring_region"], self.countries)
-        if label == "unclear":
-            flags.append("hiring region not stated")
-        return "hiring region excludes your markets" if label == "not_eligible" else None
+        stated = restriction(job["hiring_region"], self.work_rights)
+        return t("job.region_restricted", 'region restricted: "{region}"', region=stated) if stated else None
 
     def _query(self, job: dict[str, Any], flags: list[str]) -> str | None:
         return (
@@ -566,14 +566,25 @@ def _notices(store: Store) -> list[str]:
     return [t("notice.jobs_merged", message, count=merged)] if merged else []
 
 
-def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], remote_ids: set[int]) -> Judge:
+def _summary(reasons: Counter[str]) -> dict[str, int]:
+    """One line per reason; a reason quoting listings lists each wording with its count."""
+    counts, quotes = Counter[str](), defaultdict[str, list[str]](list)
+    for reason, count in reasons.items():
+        found = QUOTED_REASON.fullmatch(reason)
+        general = found["reason"] if found else reason
+        counts[general] += count
+        quotes[general] += [found["quote"] + (f" x{count}" if count > 1 else "")] if found else []
+    return {f"{r} ({', '.join(quotes[r])})" if quotes[r] else r: n for r, n in counts.items()}
+
+
+def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack]) -> Judge:
     places = [name for where in filters.locations or [] for name in place_names(where, packs)]
+    respect = current(store.conn, "remote.respect_region_restrictions")
     return Judge(
         filters.model_copy(update={"locations": places}),
         all_families(packs),
-        {pack.country.lower() for pack in packs},
+        (current(store.conn, "work_rights") or []) if respect else [],
         jobs.matching_ids(store.conn, filters.query) if filters.query.strip() else None,
-        remote_ids,
         set(current(store.conn, "skills") or []),
         date.today(),
     )
@@ -591,11 +602,8 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
     reports = await _fetch(store, filters, packs, families)
     served = [(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "cached", "partial")]
     ids = {job_id for source, scope in served for job_id in jobs.current_job_ids(store.conn, source, scope)}
-    remote_ids = {
-        i for s, scope in served if scope == REMOTE_SCOPE for i in jobs.current_job_ids(store.conn, s, scope)
-    }
     candidates = sorted(jobs.load_jobs(store.conn, ids), key=lambda j: j["posted_at"] or "", reverse=True)
-    judge = _judge(store, filters, packs, remote_ids)
+    judge = _judge(store, filters, packs)
     names = {name: found.adapter.info.name for name, found in discover_sources().items()}
     passed, set_aside = [], Counter[str]()
     for job in candidates:
@@ -615,7 +623,7 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
     kept.sort(key=lambda row: row["score"], reverse=True)  # stable: newest first among equal scores
     body = {
         "jobs": kept,
-        "set_aside": dict(set_aside),
+        "set_aside": _summary(set_aside),
         "ranking": ranking,
         "sources": reports,
         "applied_preferences": applied,

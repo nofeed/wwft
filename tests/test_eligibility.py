@@ -1,29 +1,40 @@
 import pytest
 
-from wwft.eligibility import eligibility
+from wwft.eligibility import restriction, rights_for, work_right
 
 
 @pytest.mark.parametrize(
-    ("region", "label"),
+    ("region", "restricted"),
     [
-        ("Worldwide", "eligible"),
-        ("Anywhere in the world", "eligible"),
-        ("Europe, EMEA, Germany, European timezones", "eligible"),
-        ("EU only", "eligible"),
-        ("Remote, Italy only", "eligible"),
-        ("Americas, Europe", "eligible"),
-        ("USA Only", "not_eligible"),
-        ("UK", "not_eligible"),
-        ("Canada, US", "not_eligible"),
-        ("LATAM", "not_eligible"),
-        ("Berlin", "unclear"),
-        ("", "unclear"),
-        (None, "unclear"),
+        ("Worldwide", None),
+        ("Anywhere in the world", None),
+        ("Europe, EMEA, Germany, European timezones", None),
+        ("EU only", None),
+        ("Remote, Italy only", None),
+        ("USA, Europe", None),
+        ("Berlin", None),  # names no country or region it knows: no guess
+        ("", None),
+        (None, None),
+        ("USA Only", "USA Only"),
+        ("USA", "USA"),
+        (" UK ", "UK"),
+        ("Canada, US", "Canada, US"),
+        ("LATAM", "LATAM"),
     ],
 )
-def test_labels_for_an_italian_user(region, label):
-    assert eligibility(region, {"it"}) == label
+def test_restrictions_for_an_eu_citizen(region, restricted):
+    assert restriction(region, ["EU"]) == restricted
 
 
-def test_uk_is_eligible_for_a_uk_market():
-    assert eligibility("UK", {"gb"}) == "eligible"
+def test_rights_are_blocs_or_countries():
+    assert restriction("UK", ["it", "gb"]) is None
+    assert restriction("Germany", ["it"]) == "Germany"
+    assert restriction("Norway", ["EEA"]) is None
+    assert restriction("USA", []) == "USA"  # the caller skips the check when work_rights is unset
+
+
+def test_setup_proposes_eu_for_an_eu_country():
+    assert rights_for(["it", "ch", "it"]) == ["EU", "ch"]
+    assert [work_right(code) for code in (" eu", "IT", "eea")] == ["EU", "it", "EEA"]
+    with pytest.raises(ValueError, match="unknown country or bloc 'mars'"):
+        work_right("mars")
