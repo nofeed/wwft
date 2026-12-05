@@ -34,6 +34,7 @@ EU = {
     "se",
 }
 EEA = EU | {"no", "is", "li"}
+EUROPE = EEA | {"ch", "gb"}
 COUNTRY_NAMES = {
     "it": ["italy", "italia"],
     "de": ["germany", "deutschland"],
@@ -71,14 +72,14 @@ COUNTRY_NAMES = {
 }
 WORLDWIDE = ["worldwide", "anywhere", "global", "globally", "international"]
 REGIONS: dict[str, set[str]] = {
-    "europe": EEA | {"ch", "gb"},
-    "european": EEA | {"ch", "gb"},
+    "europe": EUROPE,
+    "european": EUROPE,
     "eu": EU,
     "eea": EEA,
-    "emea": EEA | {"ch", "gb"},
-    "cet": EU,
-    "cest": EU,
-    "european timezones": EEA | {"ch", "gb"},
+    "emea": EUROPE,
+    "cet": EUROPE,
+    "cest": EUROPE,
+    "european timezones": EUROPE,
     "americas": {"us", "ca", "mx", "br", "ar"},
     "north america": {"us", "ca", "mx"},
     "latam": {"mx", "br", "ar"},
@@ -89,16 +90,17 @@ REGIONS: dict[str, set[str]] = {
 
 
 BLOCS = {"EU": EU, "EEA": EEA}
-COUNTRIES = set(COUNTRY_NAMES) | EEA
+CODE_BY_COUNTRY = {normalize(name): code for code, names in COUNTRY_NAMES.items() for name in names}
 
 
 def work_right(code: str) -> str:
-    """A `work_rights` entry: a bloc as EU or EEA, a country as its lowercase ISO code."""
+    """A `work_rights` entry: a bloc as EU or EEA, a country as its lowercase ISO code (uk, Italy too)."""
     code = code.strip()
     if code.upper() in BLOCS:
         return code.upper()
-    if code.lower() in COUNTRIES:
-        return code.lower()
+    named = CODE_BY_COUNTRY.get(normalize(code))
+    if named or re.fullmatch(r"[A-Za-z]{2}", code):
+        return named or code.lower()
     raise ValueError(f"unknown country or bloc {code!r}: use EU, EEA or a two-letter code such as it")
 
 
@@ -118,7 +120,7 @@ def restriction(hiring_region: str | None, work_rights: list[str]) -> str | None
         return None
     rights = {country for right in work_rights for country in BLOCS.get(right, {right})}
     named = [covered for region, covered in REGIONS.items() if _named(text, region)]
-    named += [{code} for code, names in COUNTRY_NAMES.items() if any(_named(text, n) for n in names)]
+    named += [{code} for name, code in CODE_BY_COUNTRY.items() if _named(text, name)]
     if not named or any(rights & covered for covered in named):
         return None
     return (hiring_region or "").strip()

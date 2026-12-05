@@ -63,7 +63,6 @@ from wwft.sources import (
 )
 
 SOURCE_TIMEOUT_SECONDS = 10
-REMOTE_MARKET_PREFERENCES = ("remote", "hybrid", "any")
 ACCEPTED_WORK_MODES = {"remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
 COMPANY_BOARDS = "company boards"
 NO_COVERAGE = "no coverage declared"
@@ -111,7 +110,7 @@ def _companies(store: Store, packs: list[MarketPack]) -> list[Company]:
 def _switches(store: Store, packs: list[MarketPack]) -> Switches:
     return Switches(
         markets={pack.country.lower() for pack in packs},
-        remote_market=current(store.conn, "remote") in REMOTE_MARKET_PREFERENCES,
+        remote_market=current(store.conn, "remote") != "onsite",
         enabled=set(current(store.conn, "sources.enabled")),
         disabled=set(current(store.conn, "sources.disabled")),
         companies=_companies(store, packs),

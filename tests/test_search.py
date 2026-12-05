@@ -20,6 +20,7 @@ from wwft.server import build_server
 from wwft.settings import (
     SettingError,
     active_packs,
+    current,
     mark_setup_complete,
     parse_text,
     set_setting,
@@ -546,29 +547,39 @@ async def test_without_work_rights_nothing_is_set_aside_for_region(ready):
     set_setting(ready, "work_rights", None, "user")
     result = await search_jobs(ready, SearchFilters())
     assert not any(reason.startswith("region") for reason in result["set_aside"])
+    assert _by_title(result)[("Backend Engineer", "USCo")]["flags"] == []
 
 
 @respx.mock
-async def test_an_adzuna_remote_job_outside_your_markets_and_locations_is_included(ready):
+async def test_a_remote_job_whose_region_is_outside_your_markets_is_included(ready):
     routes = mock_sources(respx.mock)
-    berlin = {"id": 199, "title": "Backend Engineer", "company": {"display_name": "Berlin Remote"},
-              "location": {"display_name": "Berlin, Deutschland"}, "description": "Lavoro full remote.",
-              "redirect_url": "https://www.adzuna.it/details/199",
-              "created": "2026-12-01T00:00:00Z"}  # fmt: skip
-    body = fixture("adzuna_it.json")
-    routes["adzuna"].respond(json=body | {"results": [*body["results"], berlin]})
-    job = _by_title(await search_jobs(ready, SearchFilters()))[("Backend Engineer", "Berlin Remote")]
-    assert (job["remote"], job["flags"]) == ("remote", [])
+    body = fixture("remotive.json")
+    germany = body["jobs"][1] | {
+        "id": 299,
+        "company_name": "GermanyCo",
+        "candidate_required_location": "Germany",
+    }
+    routes["remotive"].respond(json=body | {"jobs": [*body["jobs"], germany]})
+    result = await search_jobs(ready, SearchFilters())
+    assert _by_title(result)[("Backend Engineer", "GermanyCo")]["flags"] == []  # markets are it only
+    assert result["set_aside"]['region restricted ("USA Only")'] == 1
 
 
-def test_a_hybrid_seeker_gets_remote_only_sources_too(in_italy):
-    set_setting(in_italy, "remote", "hybrid", "user")
+@pytest.mark.parametrize("remote", ["hybrid", "any", None])
+def test_only_an_onsite_seeker_skips_remote_only_sources(in_italy, remote):
+    set_setting(in_italy, "remote", remote, "user")
     _, groups = _plan(in_italy)
     assert _states(groups)[("remote", "remotive")] == "active"
 
 
 def test_work_rights_and_switches_are_validated(store):
-    assert set_setting(store, "work_rights", ["eu", "CH"], "user").value == ["EU", "ch"]
+    assert set_setting(store, "work_rights", ["eu", "CH", "UK", "lu", "tr"], "user").value == [
+        "EU", "ch", "gb", "lu", "tr",
+    ]  # fmt: skip
+    assert (
+        current(store.conn, "remote.respect_region_restrictions"),
+        current(store.conn, "remote.timezone_overlap_check"),
+    ) == (True, False)
     with pytest.raises(SettingError, match="unknown country or bloc 'mars'"):
         set_setting(store, "work_rights", ["mars"], "user")
     assert set_setting(store, "remote.timezone_overlap_check", "on", "user").value is True

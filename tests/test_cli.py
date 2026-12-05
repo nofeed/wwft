@@ -96,11 +96,15 @@ def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
 
 def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     cli.main(["set", "deal_breakers", "gambling"])
+    cli.main(["set", "locations", "Milano"])
+    cli.main(["set", "work_rights", "EU, ch"])
     answers(str(resume_file("minimal", "md")), *[""] * 11)
     cli.main(["init"])
-    assert "[gambling]" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "[gambling]" in out and "[EU, ch]" in out and "suggest it" not in out
     with open_store() as store:
-        assert preference_rows(store.conn)["deal_breakers"]["value"] == ["gambling"]
+        rows = preference_rows(store.conn)
+        assert (rows["deal_breakers"]["value"], rows["work_rights"]["value"]) == (["gambling"], ["EU", "ch"])
 
 
 def test_set(capsys):

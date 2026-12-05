@@ -6,7 +6,7 @@ from typing import Any
 from wwft import extract
 from wwft.claims import Claim, quotes_found
 from wwft.eligibility import rights_for
-from wwft.packs import PackError, all_families, esco_build, installed_packs, markets_for
+from wwft.packs import MarketPack, PackError, all_families, esco_build, installed_packs, markets_for
 from wwft.resume import Resume, ResumeError, latest_resume_text, load_resume, store_resume
 from wwft.settings import (
     SETTINGS,
@@ -76,12 +76,12 @@ def prefill_skills(store: Store) -> None:
         set_setting(store, claim.field, claim.value, "resume", claim.quotes)
 
 
-def _from_locations(conn: sqlite3.Connection, field: str) -> dict[str, list[str]]:
-    """While `field` is unknown: each installed pack your locations name, and the locations it matched."""
+def _from_locations(conn: sqlite3.Connection, field: str, packs: list[MarketPack]) -> dict[str, list[str]]:
+    """While `field` is unknown: each pack your locations name, and the locations it matched."""
     locations = current(conn, "locations")
     if current(conn, field) is not None or not locations:
         return {}
-    return markets_for(locations, installed_packs())
+    return markets_for(locations, packs)
 
 
 def _evidence(found: dict[str, list[str]]) -> list[str]:
@@ -90,7 +90,7 @@ def _evidence(found: dict[str, list[str]]) -> list[str]:
 
 def markets_from_locations(conn: sqlite3.Connection) -> tuple[list[str], list[str]]:
     """While markets is unknown: every pack whose places your locations name, and those locations."""
-    found = _from_locations(conn, "markets")
+    found = _from_locations(conn, "markets", installed_packs())
     return list(found), _evidence(found)
 
 
@@ -99,8 +99,9 @@ def work_rights_from_locations(conn: sqlite3.Connection) -> tuple[list[str], lis
 
     Only proposed: nationality and permits aren't on a resume, so the user confirms it.
     """
-    found = _from_locations(conn, "work_rights")
-    countries = [pack.country.lower() for pack in installed_packs() if pack.id in found]
+    packs = installed_packs()
+    found = _from_locations(conn, "work_rights", packs)
+    countries = [pack.country.lower() for pack in packs if pack.id in found]
     return rights_for(countries), _evidence(found)
 
 
