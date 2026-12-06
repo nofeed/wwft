@@ -1,6 +1,9 @@
 import pytest
 
-from wwft.companies import normalize_company
+from wwft.companies import legal_forms, normalize_company
+from wwft.packs import italy
+
+FORMS = legal_forms([italy()])
 
 
 @pytest.mark.parametrize(
@@ -14,12 +17,17 @@ from wwft.companies import normalize_company
     ],
 )
 def test_legal_forms_are_ignored(names, expected):
-    assert {normalize_company(name) for name in names} == {expected}
+    assert {normalize_company(name, FORMS) for name in names} == {expected}
 
 
 def test_a_name_made_only_of_a_legal_form_is_kept():
-    assert normalize_company("AG") == "ag"
+    assert normalize_company("AG", FORMS) == "ag"
 
 
 def test_different_companies_stay_different():
-    assert normalize_company("Prima Assicurazioni S.p.A.") != normalize_company("Prima Srl")
+    assert normalize_company("Prima Assicurazioni S.p.A.", FORMS) != normalize_company("Prima Srl", FORMS)
+
+
+def test_italian_legal_forms_come_from_the_pack():
+    assert normalize_company("Esempio S.c.a.r.l.", FORMS) == "esempio"
+    assert normalize_company("Esempio S.c.a.r.l.", legal_forms([])) == "esempio scarl"

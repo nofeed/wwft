@@ -1,13 +1,13 @@
 """Setup steps shared by `wwft init` and the `setup` MCP tool."""
 
+import sqlite3
 from typing import Any
 
 from wwft import extract
 from wwft.claims import Claim, quotes_found
-from wwft.packs import PackError, all_families, esco_build
+from wwft.packs import PackError, all_families, esco_build, installed_packs, markets_for
 from wwft.resume import Resume, ResumeError, latest_resume_text, load_resume, store_resume
 from wwft.settings import (
-    PREFERENCES,
     SETTINGS,
     SettingError,
     Store,
@@ -17,10 +17,12 @@ from wwft.settings import (
     preference_rows,
     set_setting,
     setup_complete,
+    taxonomy_packs,
     unknown_fields,
 )
 
-CLAIMABLE = {spec.name for spec in PREFERENCES}
+# What a resume can state; the rest (sources, rate limits, ranking) only the user sets.
+RESUME_FIELDS = ("role_families", "skills", "locations", "remote", "salary_floor", "spoken_languages")
 USER_ERRORS = (ResumeError, SettingError, PackError)
 
 
@@ -34,7 +36,7 @@ def check_claims(claims: list[Claim], resume_text: str) -> tuple[list[Claim], li
     """Split claims into those whose every quote is in the resume and the fields of the rest."""
     accepted, rejected = [], []
     for claim in claims:
-        if claim.field in CLAIMABLE and quotes_found(claim, resume_text):
+        if claim.field in RESUME_FIELDS and quotes_found(claim, resume_text):
             accepted.append(claim)
         else:
             rejected.append(claim.field)
@@ -42,7 +44,7 @@ def check_claims(claims: list[Claim], resume_text: str) -> tuple[list[Claim], li
 
 
 def setup_guide(store: Store) -> dict[str, Any]:
-    families = all_families(active_packs(store.conn))
+    families = all_families(taxonomy_packs(store.conn))
     return {
         "settings": {name: spec.help for name, spec in SETTINGS.items()},
         "role_families": [f.model_dump(include={"id", "name", "description"}) for f in families],
@@ -71,3 +73,23 @@ def prefill_skills(store: Store) -> None:
     accepted, _ = check_claims([c for c in [extract.skills(text)] if c], text)
     for claim in accepted:
         set_setting(store, claim.field, claim.value, "resume", claim.quotes)
+
+
+def markets_from_locations(conn: sqlite3.Connection) -> tuple[list[str], list[str]]:
+    """While markets is unknown: every pack whose places your locations name, and those locations."""
+    locations = current(conn, "locations")
+    if current(conn, "markets") is not None or not locations:
+        return [], []
+    found = markets_for(locations, installed_packs())
+    return list(found), list(dict.fromkeys(where for matched in found.values() for where in matched))
+
+
+def derive_markets(store: Store) -> list[str]:
+    """Set markets from your locations, logged with the locations' own source; the caller confirms it.
+
+    Returns the markets set, or [] when markets was known or nothing matched.
+    """
+    markets, evidence = markets_from_locations(store.conn)
+    if markets:
+        set_setting(store, "markets", markets, preference_rows(store.conn)["locations"]["source"], evidence)
+    return markets

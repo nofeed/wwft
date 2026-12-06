@@ -1,11 +1,768 @@
 {
   "id": "it",
-  "version": 3,
+  "version": 5,
   "name": "Italy",
   "country": "IT",
+  "country_names": [
+    "Italia",
+    "Italy"
+  ],
   "locales": [
     "en",
     "it"
+  ],
+  "salary": {
+    "currency": "EUR",
+    "period": "year",
+    "basis": "gross",
+    "term": "RAL"
+  },
+  "legal_suffixes": [
+    "S.p.A.",
+    "S.r.l.",
+    "Srl",
+    "S.r.l.s.",
+    "S.a.p.a.",
+    "S.a.s.",
+    "S.n.c.",
+    "S.c.a.r.l.",
+    "S.c.r.l.",
+    "Soc.",
+    "Coop.",
+    "Cooperativa",
+    "Unipersonale"
+  ],
+  "agency_phrases": [
+    "per conto di",
+    "azienda cliente",
+    "importante azienda cliente",
+    "per nostro cliente"
+  ],
+  "agency_names": [],
+  "work_mode_phrases": {
+    "remote": [
+      "full remote",
+      "fully remote",
+      "100% remote",
+      "remote first",
+      "da remoto",
+      "lavoro da remoto",
+      "telelavoro",
+      "full smart working",
+      "100% smart working"
+    ],
+    "hybrid": [
+      "hybrid",
+      "ibrido",
+      "ibrida",
+      "smart working",
+      "lavoro agile"
+    ]
+  },
+  "companies": [
+    {
+      "name": "ShopFully",
+      "ats": "greenhouse",
+      "slug": "shopfully"
+    },
+    {
+      "name": "Prima Assicurazioni",
+      "ats": "lever",
+      "slug": "prima",
+      "region": "eu"
+    },
+    {
+      "name": "Musixmatch",
+      "ats": "lever",
+      "slug": "musixmatch",
+      "region": "global"
+    },
+    {
+      "name": "Moneyfarm",
+      "ats": "workable",
+      "slug": "moneyfarm"
+    },
+    {
+      "name": "Cleafy",
+      "ats": "workable",
+      "slug": "cleafy"
+    }
+  ],
+  "places_source": "ISTAT, Elenco dei comuni italiani (CC BY 4.0), regions and provincial capitals, fetched 2026-12-04; English names added by wwft",
+  "places": [
+    {
+      "name": "Piemonte",
+      "aliases": [
+        "Piedmont"
+      ]
+    },
+    {
+      "name": "Valle d'Aosta",
+      "aliases": [
+        "Vallée d'Aoste",
+        "Aosta Valley"
+      ]
+    },
+    {
+      "name": "Lombardia",
+      "aliases": [
+        "Lombardy"
+      ]
+    },
+    {
+      "name": "Trentino-Alto Adige",
+      "aliases": [
+        "Südtirol",
+        "Trentino-South Tyrol",
+        "Alto Adige",
+        "South Tyrol"
+      ]
+    },
+    {
+      "name": "Veneto",
+      "aliases": []
+    },
+    {
+      "name": "Friuli-Venezia Giulia",
+      "aliases": []
+    },
+    {
+      "name": "Liguria",
+      "aliases": []
+    },
+    {
+      "name": "Emilia-Romagna",
+      "aliases": []
+    },
+    {
+      "name": "Toscana",
+      "aliases": [
+        "Tuscany"
+      ]
+    },
+    {
+      "name": "Umbria",
+      "aliases": []
+    },
+    {
+      "name": "Marche",
+      "aliases": []
+    },
+    {
+      "name": "Lazio",
+      "aliases": []
+    },
+    {
+      "name": "Abruzzo",
+      "aliases": []
+    },
+    {
+      "name": "Molise",
+      "aliases": []
+    },
+    {
+      "name": "Campania",
+      "aliases": []
+    },
+    {
+      "name": "Puglia",
+      "aliases": [
+        "Apulia"
+      ]
+    },
+    {
+      "name": "Basilicata",
+      "aliases": []
+    },
+    {
+      "name": "Calabria",
+      "aliases": []
+    },
+    {
+      "name": "Sicilia",
+      "aliases": [
+        "Sicily"
+      ]
+    },
+    {
+      "name": "Sardegna",
+      "aliases": [
+        "Sardinia"
+      ]
+    },
+    {
+      "name": "Torino",
+      "aliases": [
+        "Turin"
+      ],
+      "region": "Piemonte"
+    },
+    {
+      "name": "Vercelli",
+      "aliases": [],
+      "region": "Piemonte"
+    },
+    {
+      "name": "Novara",
+      "aliases": [],
+      "region": "Piemonte"
+    },
+    {
+      "name": "Cuneo",
+      "aliases": [],
+      "region": "Piemonte"
+    },
+    {
+      "name": "Asti",
+      "aliases": [],
+      "region": "Piemonte"
+    },
+    {
+      "name": "Alessandria",
+      "aliases": [],
+      "region": "Piemonte"
+    },
+    {
+      "name": "Biella",
+      "aliases": [],
+      "region": "Piemonte"
+    },
+    {
+      "name": "Verbania",
+      "aliases": [],
+      "region": "Piemonte"
+    },
+    {
+      "name": "Aosta",
+      "aliases": [],
+      "region": "Valle d'Aosta"
+    },
+    {
+      "name": "Varese",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Como",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Sondrio",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Milano",
+      "aliases": [
+        "Milan"
+      ],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Bergamo",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Brescia",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Pavia",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Cremona",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Mantova",
+      "aliases": [
+        "Mantua"
+      ],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Lecco",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Lodi",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Monza",
+      "aliases": [],
+      "region": "Lombardia"
+    },
+    {
+      "name": "Bolzano",
+      "aliases": [
+        "Bozen"
+      ],
+      "region": "Trentino-Alto Adige"
+    },
+    {
+      "name": "Trento",
+      "aliases": [],
+      "region": "Trentino-Alto Adige"
+    },
+    {
+      "name": "Verona",
+      "aliases": [],
+      "region": "Veneto"
+    },
+    {
+      "name": "Vicenza",
+      "aliases": [],
+      "region": "Veneto"
+    },
+    {
+      "name": "Belluno",
+      "aliases": [],
+      "region": "Veneto"
+    },
+    {
+      "name": "Treviso",
+      "aliases": [],
+      "region": "Veneto"
+    },
+    {
+      "name": "Venezia",
+      "aliases": [
+        "Venice"
+      ],
+      "region": "Veneto"
+    },
+    {
+      "name": "Padova",
+      "aliases": [
+        "Padua"
+      ],
+      "region": "Veneto"
+    },
+    {
+      "name": "Rovigo",
+      "aliases": [],
+      "region": "Veneto"
+    },
+    {
+      "name": "Udine",
+      "aliases": [],
+      "region": "Friuli-Venezia Giulia"
+    },
+    {
+      "name": "Gorizia",
+      "aliases": [],
+      "region": "Friuli-Venezia Giulia"
+    },
+    {
+      "name": "Trieste",
+      "aliases": [],
+      "region": "Friuli-Venezia Giulia"
+    },
+    {
+      "name": "Pordenone",
+      "aliases": [],
+      "region": "Friuli-Venezia Giulia"
+    },
+    {
+      "name": "Imperia",
+      "aliases": [],
+      "region": "Liguria"
+    },
+    {
+      "name": "Savona",
+      "aliases": [],
+      "region": "Liguria"
+    },
+    {
+      "name": "Genova",
+      "aliases": [
+        "Genoa"
+      ],
+      "region": "Liguria"
+    },
+    {
+      "name": "La Spezia",
+      "aliases": [],
+      "region": "Liguria"
+    },
+    {
+      "name": "Piacenza",
+      "aliases": [],
+      "region": "Emilia-Romagna"
+    },
+    {
+      "name": "Parma",
+      "aliases": [],
+      "region": "Emilia-Romagna"
+    },
+    {
+      "name": "Reggio nell'Emilia",
+      "aliases": [
+        "Reggio Emilia"
+      ],
+      "region": "Emilia-Romagna"
+    },
+    {
+      "name": "Modena",
+      "aliases": [],
+      "region": "Emilia-Romagna"
+    },
+    {
+      "name": "Bologna",
+      "aliases": [],
+      "region": "Emilia-Romagna"
+    },
+    {
+      "name": "Ferrara",
+      "aliases": [],
+      "region": "Emilia-Romagna"
+    },
+    {
+      "name": "Ravenna",
+      "aliases": [],
+      "region": "Emilia-Romagna"
+    },
+    {
+      "name": "Forlì",
+      "aliases": [],
+      "region": "Emilia-Romagna"
+    },
+    {
+      "name": "Rimini",
+      "aliases": [],
+      "region": "Emilia-Romagna"
+    },
+    {
+      "name": "Massa",
+      "aliases": [],
+      "region": "Toscana"
+    },
+    {
+      "name": "Lucca",
+      "aliases": [],
+      "region": "Toscana"
+    },
+    {
+      "name": "Pistoia",
+      "aliases": [],
+      "region": "Toscana"
+    },
+    {
+      "name": "Firenze",
+      "aliases": [
+        "Florence"
+      ],
+      "region": "Toscana"
+    },
+    {
+      "name": "Livorno",
+      "aliases": [
+        "Leghorn"
+      ],
+      "region": "Toscana"
+    },
+    {
+      "name": "Pisa",
+      "aliases": [],
+      "region": "Toscana"
+    },
+    {
+      "name": "Arezzo",
+      "aliases": [],
+      "region": "Toscana"
+    },
+    {
+      "name": "Siena",
+      "aliases": [],
+      "region": "Toscana"
+    },
+    {
+      "name": "Grosseto",
+      "aliases": [],
+      "region": "Toscana"
+    },
+    {
+      "name": "Prato",
+      "aliases": [],
+      "region": "Toscana"
+    },
+    {
+      "name": "Perugia",
+      "aliases": [],
+      "region": "Umbria"
+    },
+    {
+      "name": "Terni",
+      "aliases": [],
+      "region": "Umbria"
+    },
+    {
+      "name": "Pesaro",
+      "aliases": [],
+      "region": "Marche"
+    },
+    {
+      "name": "Ancona",
+      "aliases": [],
+      "region": "Marche"
+    },
+    {
+      "name": "Macerata",
+      "aliases": [],
+      "region": "Marche"
+    },
+    {
+      "name": "Ascoli Piceno",
+      "aliases": [],
+      "region": "Marche"
+    },
+    {
+      "name": "Fermo",
+      "aliases": [],
+      "region": "Marche"
+    },
+    {
+      "name": "Viterbo",
+      "aliases": [],
+      "region": "Lazio"
+    },
+    {
+      "name": "Rieti",
+      "aliases": [],
+      "region": "Lazio"
+    },
+    {
+      "name": "Roma",
+      "aliases": [
+        "Rome"
+      ],
+      "region": "Lazio"
+    },
+    {
+      "name": "Latina",
+      "aliases": [],
+      "region": "Lazio"
+    },
+    {
+      "name": "Frosinone",
+      "aliases": [],
+      "region": "Lazio"
+    },
+    {
+      "name": "L'Aquila",
+      "aliases": [],
+      "region": "Abruzzo"
+    },
+    {
+      "name": "Teramo",
+      "aliases": [],
+      "region": "Abruzzo"
+    },
+    {
+      "name": "Pescara",
+      "aliases": [],
+      "region": "Abruzzo"
+    },
+    {
+      "name": "Chieti",
+      "aliases": [],
+      "region": "Abruzzo"
+    },
+    {
+      "name": "Campobasso",
+      "aliases": [],
+      "region": "Molise"
+    },
+    {
+      "name": "Isernia",
+      "aliases": [],
+      "region": "Molise"
+    },
+    {
+      "name": "Caserta",
+      "aliases": [],
+      "region": "Campania"
+    },
+    {
+      "name": "Benevento",
+      "aliases": [],
+      "region": "Campania"
+    },
+    {
+      "name": "Napoli",
+      "aliases": [
+        "Naples"
+      ],
+      "region": "Campania"
+    },
+    {
+      "name": "Avellino",
+      "aliases": [],
+      "region": "Campania"
+    },
+    {
+      "name": "Salerno",
+      "aliases": [],
+      "region": "Campania"
+    },
+    {
+      "name": "Foggia",
+      "aliases": [],
+      "region": "Puglia"
+    },
+    {
+      "name": "Bari",
+      "aliases": [],
+      "region": "Puglia"
+    },
+    {
+      "name": "Taranto",
+      "aliases": [],
+      "region": "Puglia"
+    },
+    {
+      "name": "Brindisi",
+      "aliases": [],
+      "region": "Puglia"
+    },
+    {
+      "name": "Lecce",
+      "aliases": [],
+      "region": "Puglia"
+    },
+    {
+      "name": "Andria",
+      "aliases": [],
+      "region": "Puglia"
+    },
+    {
+      "name": "Barletta",
+      "aliases": [],
+      "region": "Puglia"
+    },
+    {
+      "name": "Trani",
+      "aliases": [],
+      "region": "Puglia"
+    },
+    {
+      "name": "Potenza",
+      "aliases": [],
+      "region": "Basilicata"
+    },
+    {
+      "name": "Matera",
+      "aliases": [],
+      "region": "Basilicata"
+    },
+    {
+      "name": "Cosenza",
+      "aliases": [],
+      "region": "Calabria"
+    },
+    {
+      "name": "Catanzaro",
+      "aliases": [],
+      "region": "Calabria"
+    },
+    {
+      "name": "Reggio di Calabria",
+      "aliases": [
+        "Reggio Calabria"
+      ],
+      "region": "Calabria"
+    },
+    {
+      "name": "Crotone",
+      "aliases": [],
+      "region": "Calabria"
+    },
+    {
+      "name": "Vibo Valentia",
+      "aliases": [],
+      "region": "Calabria"
+    },
+    {
+      "name": "Trapani",
+      "aliases": [],
+      "region": "Sicilia"
+    },
+    {
+      "name": "Palermo",
+      "aliases": [],
+      "region": "Sicilia"
+    },
+    {
+      "name": "Messina",
+      "aliases": [],
+      "region": "Sicilia"
+    },
+    {
+      "name": "Agrigento",
+      "aliases": [],
+      "region": "Sicilia"
+    },
+    {
+      "name": "Caltanissetta",
+      "aliases": [],
+      "region": "Sicilia"
+    },
+    {
+      "name": "Enna",
+      "aliases": [],
+      "region": "Sicilia"
+    },
+    {
+      "name": "Catania",
+      "aliases": [],
+      "region": "Sicilia"
+    },
+    {
+      "name": "Ragusa",
+      "aliases": [],
+      "region": "Sicilia"
+    },
+    {
+      "name": "Siracusa",
+      "aliases": [
+        "Syracuse"
+      ],
+      "region": "Sicilia"
+    },
+    {
+      "name": "Sassari",
+      "aliases": [],
+      "region": "Sardegna"
+    },
+    {
+      "name": "Nuoro",
+      "aliases": [],
+      "region": "Sardegna"
+    },
+    {
+      "name": "Cagliari",
+      "aliases": [],
+      "region": "Sardegna"
+    },
+    {
+      "name": "Oristano",
+      "aliases": [],
+      "region": "Sardegna"
+    },
+    {
+      "name": "Carbonia",
+      "aliases": [],
+      "region": "Sardegna"
+    }
   ],
   "role_families": [
     {
@@ -904,18 +1661,6 @@
         "9331",
         "9332"
       ]
-    }
-  ],
-  "companies": [
-    {
-      "name": "Prima Assicurazioni",
-      "ats": "lever",
-      "slug": "prima"
-    },
-    {
-      "name": "Musixmatch",
-      "ats": "lever",
-      "slug": "musixmatch"
     }
   ]
 }

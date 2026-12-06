@@ -34,7 +34,7 @@ arbeitnow = "wwft.sources.arbeitnow:Arbeitnow"
 lever = "wwft.sources.lever:Lever"
 remotive = "wwft.sources.remotive:Remotive"
 
-[project.entry-points."wwft.packs"]
+[project.entry-points."wwft.markets"]
 it = "wwft.packs:italy"
 
 [tool.ruff]
@@ -47,7 +47,7 @@ select = ["E", "F", "I", "W", "UP", "B", "SIM", "BLE", "C901", "PLR0912", "PLR09
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
-check_untyped_defs = true
+strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

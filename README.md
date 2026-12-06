@@ -21,6 +21,12 @@ plus an optional [Adzuna](https://developer.adzuna.com/) key.
 It prefills a value only when the resume states it outright, and shows the words it found. Everything
 else stays `unknown` until you fill it in; the end of setup lists what is still unknown.
 
+Your markets (the countries to search) come from your locations: a city or region from a market pack
+sets that market, and setup shows it for you to confirm. If none matches, setup asks; wwft never
+assumes a country. Italy (`it`) is the first pack: its place names are the 20 regions and the
+provincial capitals from ISTAT's list of Italian municipalities (CC BY 4.0), plus English names such
+as Milan and Turin.
+
 Setup also builds the role pack for your market (`wwft pack build` reruns it). wwft's role families
 (sales, admin and back office, logistics, healthcare, hospitality, drivers and transport, IT and
 software with its subfamilies, and more) are mapped to ISCO-08 occupation groups; the build fetches
@@ -29,32 +35,65 @@ public API and keeps them on your machine, so job titles are recognised in many 
 few minutes once. If ESCO can't be reached, setup still finishes and wwft uses its own family names.
 ESCO occupation data © European Union.
 
-Change any setting later; every change is logged with its date:
+Change any setting later; every change is logged with its date and an id, and `wwft undo <id>` (or the
+`undo_change` tool) puts the old value back:
 
 ```sh
 wwft set locations "Milano, Torino"
 wwft set salary_floor "60000 EUR"
 wwft set spoken_languages "it native, en C1"
 wwft set remote any                  # remote or any also searches remote-only boards
-wwft set disabled_sources arbeitnow  # switch a source off
-wwft set companies "lever:acme"      # add company career boards
+wwft set markets it
+wwft set sources.disabled "arbeitnow, adzuna:it"  # a source off, or off for one country
+wwft set sources.enabled mysource    # third-party sources are off until enabled
+wwft set sources.rate_limits "adzuna=30"          # HTTP requests per minute per source
+wwft set sources.max_wait_seconds 2  # longest a search waits for a rate limit before skipping
+wwft set sources.adzuna.max_locations_per_search 5
+wwft set work_mode.phrases "remote: full remote, da remoto; hybrid: ibrido"  # replaces the packs' lists
+wwft set sources.companies "lever:acme"           # add company career boards
 wwft set remote unknown
+wwft undo 12
 ```
+
+The older flat names (`disabled_sources`, `rate_limits`, `work_mode_phrases`...) still work. A change
+wwft makes itself, such as setting your markets from your locations when upgrading, is listed once in
+the next search result with its undo.
 
 ## Sources
 
 | Source | Covers | Key |
 | --- | --- | --- |
-| [Adzuna](https://developer.adzuna.com/) | Your market countries (Italy by default), live search | Free `app_id` and `app_key` |
+| [Adzuna](https://developer.adzuna.com/) | Your market countries, live search | Free `app_id` and `app_key` |
 | [Remotive](https://remotive.com) | Remote jobs; fetched at most every 6 hours and searched locally | None |
 | [Arbeitnow](https://www.arbeitnow.com) | Remote jobs from its mostly German board; cached 6 hours | None |
 | Lever career pages | The Italian companies seeded in the `it` pack, plus your `companies` | None |
 
-Remote-only boards run when `remote` is `remote` or `any`. Their jobs are labelled by the hiring
+Adzuna is asked once per location (Milan is sent as Milano), up to
+`sources.adzuna.max_locations_per_search`; past that, wwft filters by place itself. Every HTTP request is
+logged, so a source's rate limit holds across searches and processes: a source over its limit is
+skipped with "rate limited until" a time (feeds serve their cache), and one source failing never stops
+the others. Remote-only boards run when `remote` is `remote` or `any`. Their jobs are labelled by the hiring
 region they state: eligible (worldwide, EU, Europe, Italy), set aside (another country or region
 only), or shown with a "hiring region not stated" flag. Nothing is guessed and nothing is dropped
 silently: every search reports how many jobs it set aside and why, which saved preferences it
-applied, and the status of every source.
+applied, and the status of every source, with the filters a source couldn't apply itself (wwft
+applies those locally; the response lists them as approximate).
+
+Jobs are tagged on-site, hybrid or remote from the source's own field, or else from explicit wording
+in the ad ("full remote", "da remoto", "smart working", "ibrido"...), kept with every matched phrase as
+evidence; otherwise `unknown`. When an ad says both, hybrid wins ("ibrida, 2 giorni da remoto"), unless
+the hybrid words are part of a remote phrase ("full smart working"). Changing `work_mode.phrases`
+re-tags the jobs already stored and says how many changed. Salaries are only ever the ones the ad
+states, yearly: Adzuna's own salary estimates and hourly or monthly ranges are dropped.
+
+When several sources list the same job, each listing keeps its own values and the job takes, field by
+field, the first one stated: the employer's own board (Lever today) first, then the oldest listing.
+If two listings state different work modes, salaries or contract types, the job is flagged "sources
+disagree" until they agree again, and `get_job` shows each source's values. "Milano" and "Milano,
+Lombardia" are one place.
+
+The MCP server and the CLI can run at the same time: rate limits and upgrades are shared through the
+database. Before an upgrade changes the database, wwft copies it to `wwft.db.bak-<version>` next to it.
 
 ## Use it from Claude
 
@@ -74,13 +113,15 @@ Claude Code):
 | Tool | What it does |
 | --- | --- |
 | `setup` | Setup from the chat: imports the resume, then saves what Claude read from it (each value with its quote, checked against the resume) and what you told it |
-| `update_preferences` | Changes one setting; logged |
+| `update_preferences` | Changes one setting; logged, with an id to undo it and its effect on stored jobs |
+| `undo_change` | Puts back the value a logged change replaced |
 | `status` | Whether setup is complete, which settings are unknown, which keys are configured |
-| `search_jobs` | Searches every active source at once; omitted filters default to your preferences |
+| `search_jobs` | Searches every active source at once; omitted filters default to your preferences. Later pages come from the stored results (for 30 minutes, `search.page_cache_minutes`) |
 | `get_job` | Full description and every source link for one job |
-| `list_sources` | Each source: active for which markets, needs a key, or off and why |
+| `list_sources` | Sources by country (plus remote and company boards): active, needs a key, or off and why; origin, version, legality, terms and attribution |
 
-Every tool except `setup`, `update_preferences` and `status` refuses to run until setup is done.
+Every tool except `setup`, `update_preferences`, `undo_change` and `status` refuses to run until setup
+is done.
 
 ## Where files live
 

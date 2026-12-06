@@ -36,7 +36,7 @@ def test_role_families_from_tech_and_non_tech_resumes(resume, expected):
 def test_the_pack_covers_any_job_seeker_with_tech_as_one_group():
     pack = italy()
     families = {f.id: f for f in pack.role_families}
-    assert pack.version == 3
+    assert pack.version == 5
     assert {
         "sales",
         "admin",
@@ -122,7 +122,7 @@ def test_one_broken_esco_record_is_skipped(offline_esco):
     assert (built["occupations"], built["skipped"]) == (1, 1)
 
 
-def test_setup_goes_on_when_esco_is_down(store, capsys):
-    cli.build_packs(store)
+def test_setup_goes_on_when_esco_is_down(in_italy, capsys):
+    cli.build_packs(in_italy)
     assert "ESCO is not reachable (ConnectError)" in capsys.readouterr().out
-    assert status(store)["esco_packs"] == {"it": "missing: run `wwft pack build`"}
+    assert status(in_italy)["esco_packs"] == {"it": "missing: run `wwft pack build`"}

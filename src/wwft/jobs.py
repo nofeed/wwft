@@ -7,62 +7,155 @@ from typing import Any
 
 from wwft.claims import normalize
 from wwft.companies import normalize_company
-from wwft.sources import JobListing
+from wwft.db import inserted_id
+from wwft.packs import WorkModePhrases
+from wwft.sources import Job, SourceInfo, WorkMode
 
 _SPLIT = re.compile(r"[,(/]")
+# Each listing's own values; the job's are recomputed from them on every save.
+MERGED = (
+    "location", "country", "remote", "hiring_region", "salary_min", "salary_max", "currency",
+    "employment_type",
+)  # fmt: skip
+CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
+EMPTY = (None, "", "unknown")
 
 
-def dedupe_key(job: JobListing) -> str:
+def phrase_work_mode(text: str, phrases: WorkModePhrases) -> tuple[WorkMode, list[str]]:
+    """The work mode explicit wording states, and every phrase matched.
+
+    Hybrid wins over remote ("ibrida: 2 giorni da remoto"), unless the hybrid words sit inside a remote
+    phrase ("full smart working" is remote).
+    """
+    haystack = normalize(text)
+    found = {
+        mode: [
+            (match.start(), match.end(), phrase)
+            for phrase in getattr(phrases, mode)
+            for match in re.finditer(rf"(?<!\w){re.escape(normalize(phrase))}(?!\w)", haystack)
+        ]
+        for mode in ("remote", "hybrid")
+    }
+    hybrid = [h for h in found["hybrid"] if not any(r[0] <= h[0] and h[1] <= r[1] for r in found["remote"])]
+    evidence = list(dict.fromkeys(phrase for _, _, phrase in sorted(found["remote"] + found["hybrid"])))
+    mode: WorkMode = "hybrid" if hybrid else "remote" if found["remote"] else "unknown"
+    return mode, evidence if mode != "unknown" else []
+
+
+def tag_work_mode(job: Job, phrases: WorkModePhrases) -> Job:
+    """Hybrid or remote from explicit wording when the source gave no work mode."""
+    if job.remote != "unknown":
+        return job
+    mode, evidence = phrase_work_mode(f"{job.title} {job.description}", phrases)
+    return job.model_copy(update={"remote": mode, "remote_evidence": evidence or None})
+
+
+def retag(conn: sqlite3.Connection, phrases: WorkModePhrases) -> dict[str, int]:
+    """Re-tag every stored job no listing states a work mode for; how many now are what.
+
+    Runs inside the caller's transaction.
+    """
+    changed: dict[str, int] = {}
+    rows = conn.execute(
+        "SELECT id, title, description, remote FROM jobs "
+        "WHERE remote_evidence IS NOT NULL OR remote = 'unknown'"
+    ).fetchall()
+    for row in rows:
+        mode, evidence = phrase_work_mode(f"{row['title']} {row['description']}", phrases)
+        for listing in conn.execute("SELECT id, fields FROM job_sources WHERE job_id = ?", (row["id"],)):
+            fields = json.loads(listing["fields"])
+            if not _stated(fields, "remote"):
+                fields |= {"remote": mode, "remote_evidence": evidence}
+                conn.execute(
+                    "UPDATE job_sources SET fields = ? WHERE id = ?", (json.dumps(fields), listing["id"])
+                )
+        if refresh_job(conn, row["id"])["remote"] != row["remote"]:
+            changed[mode] = changed.get(mode, 0) + 1
+    return changed
+
+
+def dedupe_key(job: Job, legal_forms: frozenset[str]) -> str:
     """Exact match on company (legal form ignored), title and city; no company only matches itself."""
     if not job.company:
         return f"{job.source}:{job.source_id}"
-    city = _SPLIT.split(job.location or "", maxsplit=1)[0]
-    return "|".join((normalize_company(job.company), normalize(job.title), normalize(city)))
+    return "|".join((normalize_company(job.company, legal_forms), normalize(job.title), _city(job.location)))
 
 
-def _job_id(conn: sqlite3.Connection, job: JobListing, seen_at: str) -> int:
+def _city(location: str | None) -> str:
+    return normalize(_SPLIT.split(location or "", maxsplit=1)[0])
+
+
+def _fields(job: Job) -> dict[str, Any]:
+    return {name: getattr(job, name) for name in MERGED} | {"remote_evidence": job.remote_evidence}
+
+
+def _stated(fields: dict[str, Any], name: str) -> bool:
+    """A value the listing states; a work mode only its wording suggests doesn't count."""
+    return fields.get(name) not in EMPTY and not (name == "remote" and fields.get("remote_evidence"))
+
+
+def merged_fields(listings: list[dict[str, Any]]) -> dict[str, Any]:
+    """A job's fields from its listings' own, given in precedence order (the employer's ATS, then oldest).
+
+    Each field is the first listing's that states it; a worded work mode only applies when none states
+    one. Listings naming the same city are one place; different places are all shown.
+    """
+    merged = {name: next((f[name] for f in listings if _stated(f, name)), None) for name in MERGED}
+    worded = next((f for f in listings if f.get("remote") not in EMPTY), {})
+    evidence = None if merged["remote"] else worded.get("remote_evidence")
+    merged["remote"] = merged["remote"] or worded.get("remote") or "unknown"
+    merged["remote_evidence"] = json.dumps(evidence) if evidence else None
+    places: dict[str, str] = {}
+    for f in listings:
+        if f.get("location"):
+            places.setdefault(_city(f["location"]), f["location"])
+    merged["location"] = " · ".join(places.values()) or None
+    disagree = [name for name in CONFLICTS if len({f[name] for f in listings if _stated(f, name)}) > 1]
+    merged["disagree"] = json.dumps(disagree) if disagree else None
+    return merged
+
+
+def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
+    """Recompute a job's fields from its listings; runs inside the caller's transaction."""
+    rows = conn.execute(
+        "SELECT fields FROM job_sources WHERE job_id = ? ORDER BY ats DESC, first_seen_at, id", (job_id,)
+    )
+    merged = merged_fields([json.loads(row["fields"]) for row in rows])
+    assignments = ", ".join(f"{name} = ?" for name in merged)
+    conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*merged.values(), job_id))
+    return merged
+
+
+def _job_id(conn: sqlite3.Connection, job: Job, key: str, seen_at: str) -> int:
     posted = job.posted_at.isoformat() if job.posted_at else None
-    row = conn.execute("SELECT id, posted_at FROM jobs WHERE dedupe_key = ?", (dedupe_key(job),)).fetchone()
+    row = conn.execute("SELECT * FROM jobs WHERE dedupe_key = ?", (key,)).fetchone()
     if row:
         earliest = min(filter(None, (row["posted_at"], posted)), default=None)
         conn.execute(
-            "UPDATE jobs SET last_seen_at = ?, posted_at = ? WHERE id = ?", (seen_at, earliest, row["id"])
+            "UPDATE jobs SET last_seen_at = ?, posted_at = ?, description = ? WHERE id = ?",
+            (seen_at, earliest, row["description"] or job.description, row["id"]),
         )
         return int(row["id"])
     cursor = conn.execute(
-        "INSERT INTO jobs (dedupe_key, title, company, location, country, remote, hiring_region, salary_min, "
-        "salary_max, currency, employment_type, posted_at, description, first_seen_at, last_seen_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            dedupe_key(job),
-            job.title,
-            job.company,
-            job.location,
-            job.country,
-            job.remote,
-            job.hiring_region,
-            job.salary_min,
-            job.salary_max,
-            job.currency,
-            job.employment_type,
-            posted,
-            job.description,
-            seen_at,
-            seen_at,
-        ),
+        "INSERT INTO jobs (dedupe_key, title, company, remote, posted_at, description, first_seen_at, "
+        "last_seen_at) VALUES (?, ?, ?, 'unknown', ?, ?, ?, ?)",
+        (key, job.title, job.company, posted, job.description, seen_at, seen_at),
     )
-    return int(cursor.lastrowid or 0)
+    return inserted_id(cursor)
 
 
-def save_listings(conn: sqlite3.Connection, listings: list[JobListing], scope: str, seen_at: str) -> None:
+def save_listings(
+    conn: sqlite3.Connection, info: SourceInfo, keyed: list[tuple[str, Job]], scope: str, seen_at: str
+) -> None:
+    """Store one fetch: each listing under its dedupe key (see dedupe_key)."""
     with conn:
-        for job in listings:
-            job_id = _job_id(conn, job, seen_at)
+        for key, job in keyed:
+            job_id = _job_id(conn, job, key, seen_at)
             conn.execute(
-                "INSERT INTO job_sources (job_id, source, source_id, scope, url, posted_at, raw, "
-                "first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "INSERT INTO job_sources (job_id, source, source_id, scope, url, posted_at, raw, fields, "
+                "ats, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(source, source_id) DO UPDATE SET job_id = excluded.job_id, "
-                "scope = excluded.scope, raw = excluded.raw, "
+                "scope = excluded.scope, raw = excluded.raw, fields = excluded.fields, "
                 "last_seen_at = excluded.last_seen_at",
                 (
                     job_id,
@@ -71,35 +164,23 @@ def save_listings(conn: sqlite3.Connection, listings: list[JobListing], scope: s
                     scope,
                     str(job.url),
                     job.posted_at.isoformat() if job.posted_at else None,
-                    json.dumps(job.raw, ensure_ascii=False),
+                    json.dumps(job.raw, ensure_ascii=False, default=str),
+                    json.dumps(_fields(job), ensure_ascii=False),
+                    info.ats is not None,
                     seen_at,
                     seen_at,
                 ),
             )
-
-
-def record_fetch(conn: sqlite3.Connection, source: str, scope: str, fetched_at: str) -> None:
-    with conn:
-        conn.execute(
-            "INSERT INTO source_fetches (source, scope, fetched_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(source, scope) DO UPDATE SET fetched_at = excluded.fetched_at",
-            (source, scope, fetched_at),
-        )
-
-
-def last_fetch(conn: sqlite3.Connection, source: str, scope: str) -> str | None:
-    row = conn.execute(
-        "SELECT fetched_at FROM source_fetches WHERE source = ? AND scope = ?", (source, scope)
-    ).fetchone()
-    return row["fetched_at"] if row else None
+            refresh_job(conn, job_id)
 
 
 def current_job_ids(conn: sqlite3.Connection, source: str, scope: str) -> set[int]:
     """Jobs the source returned in its latest fetch for this scope."""
     rows = conn.execute(
-        "SELECT DISTINCT s.job_id FROM job_sources s JOIN source_fetches f ON f.source = s.source "
-        "AND f.scope = s.scope WHERE s.source = ? AND s.scope = ? AND s.last_seen_at >= f.fetched_at",
-        (source, scope),
+        "SELECT DISTINCT job_id FROM job_sources WHERE source = ? AND scope = ? AND last_seen_at >= "
+        "(SELECT max(at) FROM source_fetches WHERE source = ? AND scope = ? AND kind = 'fetch' "
+        "AND status IN ('ok', 'partial'))",
+        (source, scope, source, scope),
     )
     return {row["job_id"] for row in rows}
 
@@ -123,11 +204,14 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
     }
     for job in jobs.values():
         job["listings"] = []
+        job["remote_evidence"] = json.loads(job["remote_evidence"] or "[]")
+        job["disagree"] = json.loads(job["disagree"] or "[]")
     for row in conn.execute(
-        "SELECT job_id, source, url, posted_at, first_seen_at, last_seen_at FROM job_sources "
+        "SELECT job_id, source, url, posted_at, fields, first_seen_at, last_seen_at FROM job_sources "
         f"WHERE job_id IN ({marks}) ORDER BY first_seen_at",
         list(ids),
     ):
         listing = dict(row)
+        listing["fields"] = json.loads(listing["fields"] or "{}")
         jobs[listing.pop("job_id")]["listings"].append(listing)
     return list(jobs.values())

@@ -31,7 +31,8 @@ JOBS = [
 
 
 @pytest.fixture
-def python_resume(store):
+def python_resume(in_italy):
+    store = in_italy
     import_resume(store, str(RESUMES / "python.md"))
     for name, value in {"role_families": ["backend"], "remote": "any"}.items():
         set_setting(store, name, value, "user")
@@ -90,11 +91,7 @@ async def test_ranking_without_the_model(python_resume, fake_model):
     assert fake_model == []
 
 
-async def test_an_unloadable_model_falls_back_to_skills_and_date(python_resume, monkeypatch):
-    def offline(*args):
-        raise OSError("no network")
-
-    monkeypatch.setattr(embeddings, "encode", offline)
+async def test_an_unloadable_model_falls_back_to_skills_and_date(python_resume, offline_model):
     result = await _search(python_resume)
     assert result["ranking"]["semantic"] == "unavailable (OSError): skills and date only"
     assert result["total"] == 3
@@ -142,13 +139,15 @@ def test_required_stack_reads_title_and_requirements_only():
 
 
 def test_skills_setting_uses_canonical_names(store):
-    value = set_setting(store, "skills", parse_text("skills", "Golang, k8s, Python, Erlang, python"), "user")
+    value = set_setting(
+        store, "skills", parse_text("skills", "Golang, k8s, Python, Erlang, python"), "user"
+    ).value
     assert value == ["go", "kubernetes", "python", "erlang"]
 
 
 def test_embedding_model_setting(store):
-    assert set_setting(store, "embedding_model", "off", "user") == "off"
-    assert set_setting(store, "embedding_model", embeddings.E5_SMALL, "user") == embeddings.E5_SMALL
+    assert set_setting(store, "embedding_model", "off", "user").value == "off"
+    assert set_setting(store, "embedding_model", embeddings.E5_SMALL, "user").value == embeddings.E5_SMALL
     with pytest.raises(SettingError, match="unknown model 'gpt'"):
         set_setting(store, "embedding_model", "gpt", "user")
 

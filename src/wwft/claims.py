@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-_DASHES = dict.fromkeys(map(ord, "‐‑‒–—−"), "-")
+_DASHES = dict.fromkeys(map(ord, "‐‑‒–—−"), "-") | dict.fromkeys(map(ord, "‘’ʼ´`"), "'")
 _LINE_BREAK_HYPHEN = re.compile(r"(\w)-[ \t]*\n\s*(\w)")
 
 
@@ -17,8 +17,9 @@ class Claim(BaseModel):
 
 
 def normalize(text: str) -> str:
-    """Fold ligatures, hyphenation, dashes, case and whitespace so quotes match extracted text."""
-    text = unicodedata.normalize("NFKC", text).replace("­", "").translate(_DASHES)
+    """Fold ligatures, accents, hyphenation, dashes, apostrophes, case and whitespace."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    text = unicodedata.normalize("NFKC", text).replace("\u00ad", "").translate(_DASHES)
     text = _LINE_BREAK_HYPHEN.sub(r"\1\2", text).replace("-", " ")
     return " ".join(text.casefold().split())
 

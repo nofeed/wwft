@@ -3,6 +3,7 @@ import json
 import pytest
 
 from wwft import config
+from wwft.jobs import save_listings
 from wwft.settings import (
     REDACTED,
     SettingError,
@@ -13,8 +14,13 @@ from wwft.settings import (
     preference_rows,
     set_setting,
     setup_complete,
+    undo_change,
     unknown_fields,
+    unreported_changes,
+    write_preference,
 )
+from wwft.sources import Job
+from wwft.sources.adzuna import Adzuna
 
 
 @pytest.mark.parametrize(
@@ -31,12 +37,20 @@ from wwft.settings import (
         ),
         ("deal_breakers", "gambling, defence", ["gambling", "defence"]),
         ("markets", "it", ["it"]),
-        ("disabled_sources", "remotive", ["remotive"]),
-        ("companies", "lever:acme", ["lever:acme"]),
+        ("sources.disabled", "remotive", ["remotive"]),
+        ("sources.disabled", "adzuna:it, remotive:remote", ["adzuna:it", "remotive:remote"]),
+        ("sources.enabled", "lever", ["lever"]),
+        ("sources.rate_limits", "adzuna=30, lever=0.5", {"adzuna": 30.0, "lever": 0.5}),
+        (
+            "work_mode.phrases",
+            "remote: full remote, da remoto; hybrid: ibrido",
+            {"remote": ["full remote", "da remoto"], "hybrid": ["ibrido"]},
+        ),
+        ("sources.companies", "lever:acme", ["lever:acme"]),
     ],
 )
 def test_parse_and_store_each_preference(store, name, text, value):
-    assert set_setting(store, name, parse_text(name, text), "user") == value
+    assert set_setting(store, name, parse_text(name, text), "user").value == value
     assert current(store.conn, name) == value
     assert preference_rows(store.conn)[name] == {"value": value, "source": "user"}
 
@@ -50,9 +64,16 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("spoken_languages", "it fluent", "invalid value for spoken_languages"),
         ("remote", "sometimes", "invalid value for remote"),
         ("role_families", "astronaut", "unknown role_families"),
-        ("disabled_sources", "nope", "unknown disabled_sources"),
-        ("companies", "workable:acme", "unknown companies"),
-        ("companies", "acme", "invalid value for companies"),
+        ("sources.disabled", "nope", "unknown sources.disabled"),
+        ("sources.disabled", "adzuna:jp", "adzuna does not cover 'jp'; it covers: it, de"),
+        ("sources.disabled", "lever:it", "lever does not cover 'it'; it covers: none"),
+        ("sources.enabled", "nope", "unknown sources.enabled"),
+        ("sources.rate_limits", "adzuna=fast", "source=calls per minute"),
+        ("sources.rate_limits", "nope=3", "unknown sources.rate_limits"),
+        ("sources.rate_limits", "adzuna=0", "invalid value for sources.rate_limits"),
+        ("work_mode.phrases", "full remote", "phrases per work mode"),
+        ("sources.companies", "workable:acme", "unknown sources.companies"),
+        ("sources.companies", "acme", "invalid value for sources.companies"),
         ("nope", "x", "unknown setting"),
     ],
 )
@@ -112,9 +133,92 @@ def test_setup_flag(store):
 
 def test_spoken_languages_accept_names_and_native_wording(store):
     text = "it native, english native, Tedesco mother tongue, fr b2"
-    assert set_setting(store, "spoken_languages", parse_text("spoken_languages", text), "user") == [
+    assert set_setting(store, "spoken_languages", parse_text("spoken_languages", text), "user").value == [
         {"language": "it", "level": "native"},
         {"language": "en", "level": "native"},
         {"language": "de", "level": "native"},
         {"language": "fr", "level": "B2"},
     ]
+
+
+def test_markets_start_unknown(store):
+    assert current(store.conn, "markets") is None
+    assert "markets" in unknown_fields(store.conn)
+
+
+def test_flat_names_are_aliases_of_the_dotted_ones(store):
+    assert set_setting(store, "enabled_sources", ["lever"], "user").value == ["lever"]
+    assert current(store.conn, "sources.enabled") == current(store.conn, "enabled_sources") == ["lever"]
+    assert "enabled_sources" not in preference_rows(store.conn)
+
+
+def test_undo_restores_the_replaced_value_and_is_logged(store):
+    set_setting(store, "remote", "hybrid", "user")
+    change = set_setting(store, "remote", "remote", "user")
+    with pytest.raises(SettingError, match="remote has changed since change 1: undo change 2 first"):
+        undo_change(store, 1)
+    undone = undo_change(store, change.change_id)
+    assert (undone.field, undone.value, current(store.conn, "remote")) == ("remote", "hybrid", "hybrid")
+    log = store.conn.execute("SELECT id, source, undone FROM preference_changes ORDER BY id").fetchall()
+    assert [tuple(row) for row in log] == [(1, "user", 0), (2, "user", 1), (3, "undo", 0)]
+    with pytest.raises(SettingError, match="already undone"):
+        undo_change(store, change.change_id)
+    undo_change(store, undone.change_id)
+    assert current(store.conn, "remote") == "remote"
+
+
+def test_undo_to_unknown_and_what_cannot_be_undone(store):
+    first = set_setting(store, "locations", ["Milano"], "user")
+    assert undo_change(store, first.change_id).value is None
+    assert "locations" in unknown_fields(store.conn)
+    key = set_setting(store, "sources.adzuna.app_key", "test-key", "user")
+    with pytest.raises(SettingError, match="set the key again"):
+        undo_change(store, key.change_id)
+    with pytest.raises(SettingError, match="no change 99"):
+        undo_change(store, 99)
+
+
+def test_changes_nobody_saw_are_reported_once(store):
+    set_setting(store, "remote", "remote", "user")
+    with store.conn:
+        write_preference(store.conn, "markets", ["it"], "migration", ["Torino"])
+    (reported,) = unreported_changes(store.conn)
+    assert reported | {"change_id": 0} == {
+        "change_id": 0, "field": "markets", "before": None, "after": ["it"], "source": "migration",
+        "undo": f"undo_change {reported['change_id']}",
+    }  # fmt: skip
+    assert unreported_changes(store.conn) == []
+    with store.conn:
+        unseen = write_preference(store.conn, "markets", ["it", "de"], "migration", None)
+    undo_change(store, unseen)
+    assert unreported_changes(store.conn) == []  # undone before anyone saw it
+
+
+def test_a_phrase_with_no_words_would_match_everything(store):
+    with pytest.raises(SettingError, match="no letters or digits"):
+        set_setting(store, "work_mode.phrases", {"remote": ["-"], "hybrid": []}, "user")
+
+
+def test_changing_work_mode_phrases_retags_stored_jobs(in_italy):
+    store = in_italy
+    texts = [
+        "Ruolo ibrido a Milano",
+        "Lavoro full remote",
+        "Sede a Torino",
+        "Ibrido, ma l'annuncio dice onsite",
+    ]
+    keyed = [
+        (str(n), Job(source="adzuna", source_id=str(n), url="https://a.example/", title="Dev",
+                     description=text, remote="onsite" if n == 3 else "unknown"))
+        for n, text in enumerate(texts)
+    ]  # fmt: skip
+    save_listings(store.conn, Adzuna.info, keyed, "it", "2026-12-04T00:00:00+00:00")
+    first = set_setting(store, "work_mode.phrases", {"remote": ["full remote"], "hybrid": ["ibrido"]}, "user")
+    assert first.effect == {"retagged": {"hybrid": 1, "remote": 1}}
+    second = set_setting(
+        store, "work_mode.phrases", {"remote": ["ibrido", "full remote"], "hybrid": []}, "user"
+    )
+    assert second.effect == {"retagged": {"remote": 1}}
+    assert undo_change(store, second.change_id).effect == {"retagged": {"hybrid": 1}}
+    stated = store.conn.execute("SELECT remote, remote_evidence FROM jobs WHERE dedupe_key = '3'").fetchone()
+    assert tuple(stated) == ("onsite", None)

@@ -1,11 +1,15 @@
+import json
 import os
 import sqlite3
 import stat
+from contextlib import closing
 
 import pytest
 
 from wwft import config, db
+from wwft.budget import last_fetch
 from wwft.paths import resolve_paths
+from wwft.settings import current, unreported_changes
 
 
 def test_wwft_home_overrides_all_three_folders(wwft_home):
@@ -73,3 +77,96 @@ def test_chmod_is_skipped_off_posix(monkeypatch):
     monkeypatch.setattr(type(paths.config_file), "chmod", lambda self, mode: calls.append(mode))
     config.set_key(paths, "adzuna", "app_key", "test-key")
     assert calls == []
+
+
+def test_python_migrations_run_in_one_transaction(monkeypatch):
+    conn = db.open_db(resolve_paths())
+    latest = db.migrations()[-1][0]
+
+    def half_done(c):
+        c.execute("CREATE TABLE half (x)")
+        raise RuntimeError("step failed")
+
+    monkeypatch.setattr(db, "migrations", lambda: [(98, half_done)])
+    with pytest.raises(RuntimeError):
+        db.migrate(conn)
+    assert conn.execute("SELECT count(*) FROM sqlite_master WHERE name = 'half'").fetchone()[0] == 0
+    monkeypatch.setattr(db, "migrations", lambda: [(98, lambda c: c.execute("CREATE TABLE whole (x)"))])
+    db.migrate(conn)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 98 > latest
+    conn.close()
+
+
+def test_upgrading_a_brief_1_database(monkeypatch):
+    """Markets were never stored (the old default was it), settings had flat names, fetches one row each,
+    and dedupe keys kept accents."""
+    paths = resolve_paths()
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] <= 4])
+    conn = db.open_db(paths)
+    with conn:
+        conn.execute(
+            "INSERT INTO preferences VALUES ('locations', '[\"Torino\"]', 'user', NULL, 't'), "
+            "('enabled_sources', '[\"lever\"]', 'user', NULL, 't')"
+        )
+        conn.execute("INSERT INTO preference_changes (field, new_value, source, changed_at) "
+                     "VALUES ('locations', '[\"Torino\"]', 'user', 't')")  # fmt: skip
+        conn.execute("INSERT INTO source_fetches VALUES ('remotive', 'remote', '2026-12-01T00:00:00+00:00')")
+        conn.execute(
+            "INSERT INTO jobs (dedupe_key, title, company, remote, remote_evidence, salary_min, description, "
+            "first_seen_at, last_seen_at) VALUES "
+            "('a', 'Dev', NULL, 'hybrid', 'ibrido', NULL, 'Ruolo ibrido', 't', 't'), "
+            "('b', 'Dev', NULL, 'hybrid', NULL, NULL, 'Ibrido, Torino', 't', 't'), "
+            "('c', 'Dev', NULL, 'unknown', NULL, NULL, 'Lavoro ibrido', 't', 't'), "
+            "('acme|dev|forlì', 'Dev', 'Acme', 'onsite', NULL, 40000, 'Sede Forlì', '1', '1'), "
+            "('acme|dev|forli', 'Dev', 'Acme', 'onsite', NULL, 45000, 'Sede Forli', '2', '2')"
+        )
+        conn.execute(
+            "INSERT INTO job_sources (job_id, source, source_id, scope, url, raw, first_seen_at, "
+            "last_seen_at) "
+            "VALUES (4, 'adzuna', '1', 'it', 'https://a/1', '{}', '1', '1'), "
+            "(5, 'remotive', '2', 'remote', 'https://r/2', '{}', '2', '2')"
+        )
+    conn.close()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    conn = db.open_db(paths)
+    assert current(conn, "markets") == ["it"] and current(conn, "sources.enabled") == ["lever"]
+    row = conn.execute("SELECT source, evidence FROM preferences WHERE field = 'markets'").fetchone()
+    assert (row["source"], json.loads(row["evidence"])) == ("migration", ["Torino"])
+    assert [change["field"] for change in unreported_changes(conn)] == ["markets"]
+    jobs = conn.execute(
+        "SELECT dedupe_key, remote, remote_evidence, disagree FROM jobs ORDER BY id"
+    ).fetchall()
+    assert [tuple(r) for r in jobs] == [
+        ("a", "hybrid", '["ibrido"]', None),
+        ("b", "hybrid", None, None),  # a source stated it: no evidence, never re-tagged
+        ("c", "unknown", '["ibrido"]', None),  # evidence only; the mode stays
+        ("acme|dev|forli", "onsite", None, '["salary_min"]'),
+    ]
+    listings = conn.execute("SELECT job_id, fields FROM job_sources ORDER BY id").fetchall()
+    assert [(r["job_id"], json.loads(r["fields"])["salary_min"]) for r in listings] == [
+        (4, 40000),
+        (4, 45000),
+    ]
+    assert [r[0] for r in conn.execute("SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH 'Forli'")] == [4]
+    assert db.pop_notices(conn) == {"jobs.merged": 1} and db.pop_notices(conn) == {}
+    assert last_fetch(conn, "remotive", "remote") == "2026-12-01T00:00:00+00:00"
+    conn.close()
+    with closing(sqlite3.connect(paths.db_file.with_name("wwft.db.bak-4"))) as backup:
+        assert backup.execute("PRAGMA user_version").fetchone()[0] == 4
+    assert sorted(p.name for p in paths.data_dir.glob("wwft.db.bak-*")) == ["wwft.db.bak-4"]
+
+
+def test_a_second_process_waits_for_the_upgrade_and_finds_nothing_left(monkeypatch):
+    paths = resolve_paths()
+    db.open_db(paths).close()
+    first = sqlite3.connect(paths.db_file, timeout=5, isolation_level=None)
+    first.execute("BEGIN IMMEDIATE")
+    second = sqlite3.connect(paths.db_file, timeout=0)
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        db.migrate(second)
+    first.execute("COMMIT")
+    db.migrate(second)  # nothing pending: no error, no second backup
+    assert list(paths.data_dir.glob("wwft.db.bak-*")) == []
+    first.close()
+    second.close()

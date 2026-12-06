@@ -1,8 +1,18 @@
 """Conformance checks every source adapter must pass; call `check_adapter` from the adapter's tests."""
 
+from typing import get_args
 from urllib.parse import urlparse
 
-from wwft.sources import NAME_PATTERN, JobListing, SearchQuery, SourceAdapter
+from wwft.sources import (
+    NAME_PATTERN,
+    Filter,
+    Job,
+    Legality,
+    SearchQuery,
+    SourceAdapter,
+    SourceInfo,
+    normalise_context,
+)
 
 
 class ConformanceError(AssertionError):
@@ -12,36 +22,55 @@ class ConformanceError(AssertionError):
 
 
 def metadata_problems(adapter: type[SourceAdapter]) -> list[str]:
-    problems = []
-    for attr in ("name", "display_name", "terms_url", "legal_basis"):
-        value = getattr(adapter, attr, None)
-        if not isinstance(value, str) or not value.strip():
-            problems.append(f"{attr} must be a non-empty string")
-    if isinstance(getattr(adapter, "name", None), str) and not NAME_PATTERN.match(adapter.name):
-        problems.append("name must be lowercase letters, digits and underscores")
-    if urlparse(getattr(adapter, "terms_url", "") or "").scheme != "https":
-        problems.append("terms_url must be an https URL to the source's terms")
+    info = getattr(adapter, "info", None)
+    if not isinstance(info, SourceInfo):
+        return ["info must be a SourceInfo"]
+    problems = [
+        f"{attr} must be a non-empty string"
+        for attr in ("name", "legal_basis", "attribution")
+        if not getattr(info, attr).strip()
+    ]
+    if not NAME_PATTERN.match(info.id):
+        problems.append("id must be lowercase letters, digits and underscores")
+    problems += [
+        f"{attr} must be an https URL"
+        for attr in ("homepage", "terms_url")
+        if urlparse(getattr(info, attr)).scheme != "https"
+    ]
+    if info.legality not in get_args(Legality):
+        problems.append(f"legality must be one of {', '.join(get_args(Legality))}")
+    if info.rate_limit_per_minute <= 0:
+        problems.append("rate_limit_per_minute must be positive")
+    declared = [info.supported_filters] + [
+        c.supported_filters or frozenset() for c in info.countries.values()
+    ]
+    unknown = sorted(set().union(*declared) - set(get_args(Filter)))
+    if unknown:
+        problems.append(f"unknown supported filters {unknown}")
     return problems
 
 
-def result_problems(adapter: SourceAdapter, results: object) -> list[str]:
-    if not isinstance(results, list) or not all(isinstance(job, JobListing) for job in results):
-        return ["search must return a list of JobListing"]
-    problems = [
-        f"listing {job.source_id} has source {job.source!r}" for job in results if job.source != adapter.name
-    ]
-    problems += [f"listing {job.source_id} url is not https" for job in results if job.url.scheme != "https"]
-    ids = [job.source_id for job in results]
+def result_problems(adapter: SourceAdapter, jobs: list[Job]) -> list[str]:
+    source = adapter.info.id
+    problems = [f"listing {job.source_id} has source {job.source!r}" for job in jobs if job.source != source]
+    problems += [f"listing {job.source_id} url is not https" for job in jobs if job.url.scheme != "https"]
+    ids = [job.source_id for job in jobs]
     if len(ids) != len(set(ids)):
         problems.append("source_id values must be unique within one search")
     return problems
 
 
-async def check_adapter(adapter: SourceAdapter, query: SearchQuery) -> list[JobListing]:
-    """Run one search (against recorded HTTP fixtures) and raise ConformanceError on any problem."""
+async def check_adapter(adapter: SourceAdapter, query: SearchQuery) -> list[Job]:
+    """Run one search on recorded HTTP fixtures, normalise it, raise ConformanceError on any problem."""
     problems = metadata_problems(type(adapter))
-    results = await adapter.search(query)
-    problems += result_problems(adapter, results)
+    raws = await adapter.search(query)
+    if not isinstance(raws, list) or not all(isinstance(raw, dict) for raw in raws):
+        raise ConformanceError(type(adapter), [*problems, "search must return a list of raw records (dicts)"])
+    ctx = normalise_context(adapter.info, query)
+    jobs = [adapter.normalise(raw, ctx) for raw in raws]
+    if not all(isinstance(job, Job) for job in jobs):
+        raise ConformanceError(type(adapter), [*problems, "normalise must return a Job"])
+    problems += result_problems(adapter, jobs)
     if problems:
         raise ConformanceError(type(adapter), problems)
-    return results
+    return jobs

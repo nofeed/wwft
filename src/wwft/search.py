@@ -1,28 +1,74 @@
 """search_jobs: plan which sources run, fetch them in parallel, filter locally, and say what was set aside."""
 
 import asyncio
-from collections import Counter
+import json
+import logging
+import re
+import uuid
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, get_args
 
 import httpx
 from pydantic import BaseModel, Field
 
 from wwft import __version__, config, embeddings, jobs, rank
+from wwft.budget import Budget, RecordingClient, last_fetch, record_fetch
 from wwft.claims import normalize
-from wwft.db import now
+from wwft.companies import legal_forms
+from wwft.db import now, pop_notices
 from wwft.eligibility import eligibility
+from wwft.messages import t
 from wwft.onboarding import prefill_skills
-from wwft.packs import Company, RoleFamily, all_families, family_hits, groups_of, with_subfamilies
+from wwft.packs import (
+    Company,
+    MarketPack,
+    RoleFamily,
+    WorkModePhrases,
+    all_families,
+    family_hits,
+    groups_of,
+    installed_packs,
+    markets_for,
+    pack_place_name,
+    place_names,
+    with_subfamilies,
+)
 from wwft.resume import latest_resume_text
-from wwft.settings import Remote, Store, active_packs, current
+from wwft.settings import (
+    SETTINGS,
+    Remote,
+    SettingError,
+    Store,
+    active_packs,
+    current,
+    unreported_changes,
+    work_mode_phrases,
+)
 from wwft.skills import display, required_stack
-from wwft.sources import REMOTE_SCOPE, SOURCE_ERRORS, SearchQuery, SourceAdapter, discover_sources
+from wwft.sources import (
+    REMOTE_SCOPE,
+    SOURCE_ERRORS,
+    Filter,
+    Installed,
+    Job,
+    NormaliseContext,
+    RateLimited,
+    SearchQuery,
+    SourceAdapter,
+    SourceInfo,
+    discover_sources,
+    normalise_context,
+)
 
 SOURCE_TIMEOUT_SECONDS = 10
 REMOTE_MARKET_PREFERENCES = ("remote", "any")
 ACCEPTED_WORK_MODES = {"remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
+COMPANY_BOARDS = "company boards"
+NO_COVERAGE = "no coverage declared"
+FILTER_FIELDS: tuple[Filter, ...] = get_args(Filter)
+log = logging.getLogger(__name__)
 
 
 class SearchFilters(BaseModel):
@@ -45,79 +91,196 @@ class Task:
     company: Company | None = None
 
 
-def _companies(store: Store) -> list[Company]:
-    seeded = [company for pack in active_packs(store.conn) for company in pack.companies]
+@dataclass(frozen=True)
+class Switches:
+    markets: set[str]
+    remote_market: bool
+    enabled: set[str]
+    disabled: set[str]
+    companies: list[Company]
+
+
+def _companies(store: Store, packs: list[MarketPack]) -> list[Company]:
+    seeded = [company for pack in packs for company in pack.companies]
     known = {(company.ats, company.slug) for company in seeded}
-    own = [ref.split(":", 1) for ref in current(store.conn, "companies")]
+    own = [ref.split(":", 1) for ref in current(store.conn, "sources.companies")]
     return seeded + [Company(name=slug, ats=ats, slug=slug) for ats, slug in own if (ats, slug) not in known]
 
 
-def _tasks_for(adapter: type[SourceAdapter], store: Store, countries: set[str]) -> tuple[list[Task], str]:
-    tasks = [Task(adapter, country) for country in sorted(countries & set(adapter.countries))]
-    remote_market = current(store.conn, "remote") in REMOTE_MARKET_PREFERENCES
-    if adapter.remote and remote_market:
-        tasks.append(Task(adapter, REMOTE_SCOPE))
-    if adapter.ats:
-        tasks += [Task(adapter, c.slug, c) for c in _companies(store) if c.ats == adapter.ats]
-    if tasks:
-        return tasks, "active"
-    if adapter.remote and not adapter.countries and not remote_market:
-        return [], "remote market is off: set remote to remote or any"
-    return [], "covers none of your markets" if not adapter.ats else f"no {adapter.ats} companies configured"
+def _switches(store: Store, packs: list[MarketPack]) -> Switches:
+    return Switches(
+        markets={pack.country.lower() for pack in packs},
+        remote_market=current(store.conn, "remote") in REMOTE_MARKET_PREFERENCES,
+        enabled=set(current(store.conn, "sources.enabled")),
+        disabled=set(current(store.conn, "sources.disabled")),
+        companies=_companies(store, packs),
+    )
 
 
-def plan(store: Store) -> tuple[list[Task], list[dict[str, Any]]]:
-    """The fetches to run, and one status line per source, active or not and why."""
-    countries = {pack.country.lower() for pack in active_packs(store.conn)}
-    disabled = set(current(store.conn, "disabled_sources"))
+def _source_off(name: str, found: Installed, switches: Switches, missing: list[str]) -> str | None:
+    if name in switches.disabled:
+        return t("source.off.disabled", "off: in sources.disabled")
+    if found.origin == "third-party" and name not in switches.enabled:
+        return t("source.off.third_party", "off: third-party, add it to sources.enabled to switch it on")
+    if missing:
+        keys = ", ".join(f"sources.{name}.{field}" for field in missing)
+        return t("source.needs_key", "needs key: {keys}", keys=keys)
+    return None
+
+
+def _scope_state(name: str, info: SourceInfo, scope: str, switches: Switches) -> str:
+    if f"{name}:{scope}" in switches.disabled:
+        return t("source.off.scope", "off for {scope}: in sources.disabled", scope=scope)
+    if scope == REMOTE_SCOPE:
+        return "active" if switches.remote_market else "remote market is off: set remote to remote or any"
+    return "active" if scope in switches.markets else "not in your markets"
+
+
+def _source_row(name: str, found: Installed, state: str) -> dict[str, Any]:
+    info = found.adapter.info
+    return {
+        "source": name,
+        "name": info.name,
+        "status": state,
+        "origin": found.origin,
+        "version": found.version,
+        "legality": info.legality,
+        "terms_url": info.terms_url,
+        "attribution": info.attribution,
+    }
+
+
+def plan(store: Store, packs: list[MarketPack]) -> tuple[list[Task], dict[str, list[dict[str, Any]]]]:
+    """The fetches to run, and every source by country (or remote, or company boards): active or why not."""
+    switches = _switches(store, packs)
     tasks: list[Task] = []
-    statuses = []
-    for name, adapter in sorted(discover_sources().items()):
-        missing = [field for field in adapter.key_fields if not config.get_key(store.paths, name, field)]
-        found: list[Task] = []
-        if name in disabled:
-            state = "switched off (disabled_sources)"
-        elif missing:
-            state = f"needs key: {', '.join(f'sources.{name}.{field}' for field in missing)}"
-        else:
-            found, state = _tasks_for(adapter, store, countries)
-        tasks += found
-        statuses.append(
-            {
-                "source": name,
-                "name": adapter.display_name,
-                "status": state,
-                "scopes": [task.scope for task in found],
-                "terms_url": adapter.terms_url,
-            }
-        )
-    return tasks, statuses
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for name, found in sorted(discover_sources().items()):
+        info = found.adapter.info
+        missing = [field for field in info.key_fields if not config.get_key(store.paths, name, field)]
+        off = _source_off(name, found, switches, missing)
+        for scope in info.scopes:
+            state = off or _scope_state(name, info, scope, switches)
+            groups[scope].append(_source_row(name, found, state))
+            tasks += [Task(found.adapter, scope)] if state == "active" else []
+        if not info.scopes and not info.ats:
+            groups[NO_COVERAGE].append(_source_row(name, found, off or NO_COVERAGE))
+        if info.ats:
+            boards = [company for company in switches.companies if company.ats == info.ats]
+            state = off or ("active" if boards else f"no {info.ats} companies configured")
+            groups[COMPANY_BOARDS].append(
+                _source_row(name, found, state) | {"companies": [c.slug for c in boards]}
+            )
+            tasks += [Task(found.adapter, c.slug, c) for c in boards] if state == "active" else []
+    return tasks, dict(groups)
 
 
-def _is_fresh(adapter: type[SourceAdapter], fetched_at: str | None) -> bool:
-    if adapter.feed_interval is None or fetched_at is None:
+def _is_fresh(info: SourceInfo, fetched_at: str | None) -> bool:
+    if info.feed_interval is None or fetched_at is None:
         return False
-    return datetime.now(UTC) - datetime.fromisoformat(fetched_at) < adapter.feed_interval
+    return datetime.now(UTC) - datetime.fromisoformat(fetched_at) < info.feed_interval
 
 
-async def _run(task: Task, store: Store, client: httpx.AsyncClient, query: SearchQuery) -> dict[str, Any]:
-    name = task.adapter.name
-    report: dict[str, Any] = {"source": name, "scope": task.scope}
-    if _is_fresh(task.adapter, jobs.last_fetch(store.conn, name, task.scope)):
-        return report | {"status": "cached"}
-    keys = {field: config.get_key(store.paths, name, field) or "" for field in task.adapter.key_fields}
-    started = now()
+@dataclass(frozen=True)
+class Context:
+    store: Store
+    http: httpx.AsyncClient
+    query: SearchQuery
+    phrases: WorkModePhrases
+    legal_forms: frozenset[str]
+    rate_limits: dict[str, float]
+    max_wait: float
+    active_filters: frozenset[str]
+
+
+def _max_locations(store: Store, source: str) -> int | None:
+    name = f"sources.{source}.max_locations_per_search"
+    return current(store.conn, name) if name in SETTINGS else None
+
+
+def _approximate(info: SourceInfo, scope: str, query: SearchQuery, ctx: Context) -> list[str]:
+    """Filters this source can't apply itself (wwft applies them locally)."""
+    missing = set(ctx.active_filters - info.filters_for(scope))
+    if query.max_locations is not None and len(query.locations) > query.max_locations:
+        missing.add("locations")
+    return sorted(missing)
+
+
+def _scoped(task: Task, ctx: Context) -> tuple[SearchQuery, NormaliseContext]:
+    info = task.adapter.info
+    update = {
+        "country": task.scope,
+        "company": task.company,
+        "max_locations": _max_locations(ctx.store, info.id),
+    }
+    query = ctx.query.model_copy(update=update)
+    return query, normalise_context(info, query)
+
+
+async def _listings(
+    adapter: SourceAdapter, query: SearchQuery, normalise: NormaliseContext, phrases: WorkModePhrases
+) -> tuple[list[Job], Counter[str]]:
+    """The source's jobs, skipping (and logging, for a fixture) any record that doesn't normalise."""
+    listings, skipped = [], Counter[str]()
+    for raw in await adapter.search(query):
+        try:
+            listings.append(jobs.tag_work_mode(adapter.normalise(raw, normalise), phrases))
+        except Exception as exc:  # a plugin's or a source's bad record: skip it, keep the rest
+            skipped[type(exc).__name__] += 1
+            log.warning(
+                "%s: skipped a record: %s", adapter.info.id, json.dumps(raw, default=str), exc_info=True
+            )
+    return listings, skipped
+
+
+async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any]:
+    info = task.adapter.info
+    query, normalise = _scoped(task, ctx)
+    approximate = {"approximate": _approximate(info, task.scope, query, ctx)}
+    if _is_fresh(info, last_fetch(ctx.store.conn, info.id, task.scope)):
+        return {"status": "cached"} | approximate
+    budget = Budget(ctx.store.conn, info.id, ctx.rate_limits.get(info.id, info.rate_limit_per_minute))
+    wait = (budget.next_slot() - datetime.now(UTC)).total_seconds()
+    if wait > ctx.max_wait:
+        until = budget.next_slot().isoformat(timespec="seconds")
+        served = "cached" if info.feed_interval and last_fetch(ctx.store.conn, info.id, task.scope) else None
+        message = t("source.rate_limited", "rate limited until {until}", until=until)
+        return {"status": served or "rate_limited", "until": until, "note": message} | approximate
+    await asyncio.sleep(max(wait, 0))
+    client = RecordingClient(ctx.http, budget, task.scope)
+    keys = {field: config.get_key(ctx.store.paths, info.id, field) or "" for field in info.key_fields}
     try:
         async with asyncio.timeout(SOURCE_TIMEOUT_SECONDS):
-            scoped = query.model_copy(update={"country": task.scope, "company": task.company})
-            listings = await task.adapter(keys, client).search(scoped)
+            listings, skipped = await _listings(task.adapter(keys, client), query, normalise, ctx.phrases)
+    except RateLimited as exc:
+        record_fetch(ctx.store.conn, info.id, task.scope, "rate_limited", started)
+        note = t("source.refused", "rate limited until {until}; nothing saved", until=exc.until)
+        return {"status": "rate_limited", "until": exc.until, "note": note}
     except SOURCE_ERRORS as exc:
-        # The type, never the message: an HTTP error message carries the request URL and its API key.
-        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
-        return report | {"status": "failed", "error": type(exc).__name__ + (f" {status}" if status else "")}
-    jobs.save_listings(store.conn, listings, task.scope, started)
-    jobs.record_fetch(store.conn, name, task.scope, started)
-    return report | {"status": "fetched", "count": len(listings)}
+        record_fetch(ctx.store.conn, info.id, task.scope, "failed", started)
+        # The type, never the message or a traceback: an HTTP error carries the request URL and its API key.
+        code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        return {"status": "failed", "error": type(exc).__name__ + (f" {code}" if code else "")}
+    keyed = [(jobs.dedupe_key(job, ctx.legal_forms), job) for job in listings]
+    jobs.save_listings(ctx.store.conn, info, keyed, task.scope, started)
+    status = "partial" if client.stopped_short else "ok"
+    record_fetch(ctx.store.conn, info.id, task.scope, status, started)
+    report: dict[str, Any] = {"status": "fetched" if status == "ok" else "partial", "count": len(listings)}
+    report |= {"note": t("source.partial_paging", "partial: rate limit")} if status == "partial" else {}
+    report |= {"skipped": dict(skipped)} if skipped else {}
+    return report | approximate
+
+
+async def _run(task: Task, ctx: Context) -> dict[str, Any]:
+    """Fetch one source and scope; any failure becomes this source's status, never the search's."""
+    info = task.adapter.info
+    started = now()
+    try:
+        return {"source": info.id, "scope": task.scope} | await _fetch_source(task, ctx, started)
+    except Exception as exc:  # a plugin bug: the traceback goes to the log, the type to the user
+        log.exception("%s failed", info.id)
+        record_fetch(ctx.store.conn, info.id, task.scope, "failed", started)
+        return {"source": info.id, "scope": task.scope, "status": "failed", "error": type(exc).__name__}
 
 
 def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilters, dict[str, Any]]:
@@ -142,10 +305,15 @@ class Judge:
     query_ids: set[int] | None
     remote_ids: set[int]
     skills: set[str]
+    today: date
 
     def verdict(self, job: dict[str, Any]) -> tuple[str | None, list[str]]:
         """(reason it is set aside, or None) and the flags it is shown with."""
         flags: list[str] = []
+        if job["disagree"]:
+            flags.append(
+                t("job.sources_disagree", "sources disagree: {fields}", fields=", ".join(job["disagree"]))
+            )
         checks = (
             self._eligible,
             self._query,
@@ -211,11 +379,10 @@ class Judge:
             flags.append("location not stated")
             return None
         where = normalize(job["location"])
-        return (
-            None
-            if any(normalize(place) in where for place in self.filters.locations)
-            else "outside your locations"
+        named = any(
+            re.search(rf"(?<!\w){re.escape(normalize(p))}(?!\w)", where) for p in self.filters.locations
         )
+        return None if named else "outside your locations"
 
     def _salary(self, job: dict[str, Any], flags: list[str]) -> str | None:
         top = job["salary_max"] or job["salary_min"]
@@ -227,20 +394,22 @@ class Judge:
         days = self.filters.posted_within_days
         if days is None or not job["posted_at"]:
             return None
-        cutoff = date.today() - timedelta(days=days)
+        cutoff = self.today - timedelta(days=days)
         return f"posted more than {days} days ago" if date.fromisoformat(job["posted_at"]) < cutoff else None
 
 
 def _row(job: dict[str, Any], flags: list[str], names: dict[str, str]) -> dict[str, Any]:
     salary = None
     if job["salary_min"] or job["salary_max"]:
-        salary = f"{job['salary_min'] or '?'}-{job['salary_max'] or '?'} {job['currency'] or ''}".strip()
+        low, high = (f"{amount:.0f}" if amount else "?" for amount in (job["salary_min"], job["salary_max"]))
+        salary = f"{low}-{high} {job['currency'] or ''}".strip()
     return {
         "id": job["id"],
         "title": job["title"],
         "company": job["company"],
         "location": job["location"],
         "remote": job["remote"],
+        "work_mode_evidence": job["remote_evidence"],
         "salary": salary,
         "posted_at": job["posted_at"],
         "sources": [
@@ -251,13 +420,23 @@ def _row(job: dict[str, Any], flags: list[str], names: dict[str, str]) -> dict[s
     }
 
 
-def _keywords(store: Store, filters: SearchFilters) -> list[str]:
-    families = {family.id: family for family in all_families(active_packs(store.conn))}
-    chosen = [families[family_id] for family_id in filters.role_families or [] if family_id in families]
-    return [word for family in chosen for word in family.keywords]
+def _keywords(families: list[RoleFamily], filters: SearchFilters) -> list[str]:
+    """Keywords of the chosen families; a saved family no installed pack knows any more is skipped."""
+    chosen = set(filters.role_families or [])
+    return [word for family in families if family.id in chosen for word in family.keywords]
 
 
-def _semantic(
+def _check_families(filters: SearchFilters, families: list[RoleFamily]) -> None:
+    known = {family.id for family in families}
+    unknown = [family_id for family_id in filters.role_families or [] if family_id not in known]
+    if unknown:
+        message = "unknown role_families {unknown}; known: {known}"
+        raise SettingError(
+            t("search.unknown_family", message, unknown=unknown, known=", ".join(sorted(known)))
+        )
+
+
+async def _semantic(
     store: Store, kept: list[dict[str, Any]], wanted: list[RoleFamily]
 ) -> tuple[dict[int, float], dict[str, str]]:
     """Closeness to your resume and, by title, to your own role families; each scaled within these results.
@@ -265,14 +444,14 @@ def _semantic(
     Titles alone place a job in a family far better than title plus description, where the opening
     boilerplate drowns the role (tested on 213 real titles: 12 of 14 labelled ones right versus 1).
     """
-    name = current(store.conn, "embedding_model")
+    name = current(store.conn, "ranking.embedding_model")
     text = latest_resume_text(store)
     if name == embeddings.OFF or not text or not kept:
         return {}, {"model": name, "semantic": "off" if name == embeddings.OFF else "no resume or no jobs"}
     try:
-        resume = embeddings.resume_vector(name, store.paths.cache_dir, text)
-        vectors = embeddings.job_vectors(store.conn, name, store.paths.cache_dir, kept)
-        family_fit = _family_fit(store, name, kept, wanted)
+        resume = await asyncio.to_thread(embeddings.resume_vector, name, store.paths.cache_dir, text)
+        vectors = await embeddings.job_vectors(store.conn, name, store.paths.cache_dir, kept)
+        family_fit = await asyncio.to_thread(_family_fit, store, name, kept, wanted)
     except embeddings.MODEL_ERRORS as exc:
         return {}, {"model": name, "semantic": f"unavailable ({type(exc).__name__}): skills and date only"}
     resume_fit = rank.scaled({job_id: float(vector @ resume) for job_id, vector in vectors.items()})
@@ -292,43 +471,132 @@ def _family_fit(
     family_vectors = embeddings.encode(
         name, store.paths.cache_dir, [embeddings.family_text(f, name) for f in wanted]
     )
-    _, passage = embeddings.PREFIXES.get(name, ("", ""))
+    passage = embeddings.passage_prefix(name)
     titles = embeddings.encode(name, store.paths.cache_dir, [passage + job["title"] for job in kept])
     closest = (titles @ family_vectors.T).max(axis=1)
     return rank.scaled({job["id"]: float(fit) for job, fit in zip(kept, closest, strict=True)})
 
 
-async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
-    prefill_skills(store)
-    filters, applied = _apply_preferences(store, requested)
-    tasks, _ = plan(store)
+def _markets_or_ask(store: Store) -> list[MarketPack]:
+    packs = active_packs(store.conn)
+    if packs:
+        return packs
+    suggested = markets_for(current(store.conn, "locations") or [], installed_packs())
+    hint = f" Your locations suggest: {', '.join(suggested)}." if suggested else ""
+    raise SettingError(f"Which countries should wwft search? Set markets (e.g. it).{hint}")
+
+
+def _active_filters(filters: SearchFilters) -> frozenset[str]:
+    return frozenset(f for f in FILTER_FIELDS if getattr(filters, f) not in (None, "", [], "any"))
+
+
+async def _fetch(
+    store: Store, filters: SearchFilters, packs: list[MarketPack], families: list[RoleFamily]
+) -> list[dict[str, Any]]:
+    tasks, _ = plan(store, packs)
     if filters.sources is not None:
-        tasks = [task for task in tasks if task.adapter.name in filters.sources]
+        tasks = [task for task in tasks if task.adapter.info.id in filters.sources]
     query = SearchQuery(
-        query=filters.query, keywords=_keywords(store, filters), posted_within_days=filters.posted_within_days
+        query=filters.query,
+        keywords=_keywords(families, filters),
+        posted_within_days=filters.posted_within_days,
+        locations=list(dict.fromkeys(pack_place_name(where, packs) for where in filters.locations or [])),
     )
     headers = {"User-Agent": f"wwft/{__version__}"}
     async with httpx.AsyncClient(
         timeout=SOURCE_TIMEOUT_SECONDS, headers=headers, follow_redirects=True
-    ) as client:
-        reports = await asyncio.gather(*(_run(task, store, client, query) for task in tasks))
-    served = [(r["source"], r["scope"]) for r in reports if r["status"] != "failed"]
-    ids = {job_id for source, scope in served for job_id in jobs.current_job_ids(store.conn, source, scope)}
-    remote_ids = {
-        i for s, scope in served if scope == REMOTE_SCOPE for i in jobs.current_job_ids(store.conn, s, scope)
+    ) as http:
+        ctx = Context(
+            store,
+            http,
+            query,
+            work_mode_phrases(store.conn, packs),
+            legal_forms(packs),
+            current(store.conn, "sources.rate_limits"),
+            current(store.conn, "sources.max_wait_seconds"),
+            _active_filters(filters),
+        )
+        async with asyncio.TaskGroup() as group:
+            running = [group.create_task(_run(task, ctx)) for task in tasks]
+    return [task.result() for task in running]
+
+
+def _fresh_since(store: Store) -> str:
+    minutes = current(store.conn, "search.page_cache_minutes")
+    return (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat(timespec="microseconds")
+
+
+def _save_page(store: Store, body: dict[str, Any]) -> str:
+    """Keep the full result list, so later pages read it instead of fetching again."""
+    search_id = uuid.uuid4().hex
+    with store.conn:
+        store.conn.execute("DELETE FROM search_pages WHERE created_at < ?", (_fresh_since(store),))
+        store.conn.execute(
+            "INSERT INTO search_pages (id, created_at, body) VALUES (?, ?, ?)",
+            (search_id, now(), json.dumps(body, ensure_ascii=False)),
+        )
+    return search_id
+
+
+def _load_page(store: Store, cursor: str) -> tuple[str, int, dict[str, Any]]:
+    """The stored results a cursor points into; a cursor that's expired or made up gets the same answer."""
+    search_id, _, start = cursor.partition(":")
+    row = store.conn.execute(
+        "SELECT body FROM search_pages WHERE id = ? AND created_at >= ?", (search_id, _fresh_since(store))
+    ).fetchone()
+    if row is None or not start.isdigit():
+        raise SettingError(t("search.page_expired", "These results have expired: run the search again."))
+    return search_id, int(start), json.loads(row["body"])
+
+
+def _page(search_id: str, start: int, limit: int, body: dict[str, Any]) -> dict[str, Any]:
+    rows = body["jobs"]
+    end = start + limit
+    return body | {
+        "jobs": rows[start:end],
+        "total": len(rows),
+        "next_cursor": f"{search_id}:{end}" if end < len(rows) else None,
     }
-    packs = active_packs(store.conn)
-    families = all_families(packs)
-    candidates = sorted(jobs.load_jobs(store.conn, ids), key=lambda j: j["posted_at"] or "", reverse=True)
-    judge = Judge(
-        filters,
-        families,
+
+
+def _notices(store: Store) -> list[str]:
+    """What wwft did on its own since the last result, once."""
+    merged = pop_notices(store.conn).get("jobs.merged")
+    message = "{count} duplicate jobs merged: names now match without accents"
+    return [t("notice.jobs_merged", message, count=merged)] if merged else []
+
+
+def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], remote_ids: set[int]) -> Judge:
+    places = [name for where in filters.locations or [] for name in place_names(where, packs)]
+    return Judge(
+        filters.model_copy(update={"locations": places}),
+        all_families(packs),
         {pack.country.lower() for pack in packs},
         jobs.matching_ids(store.conn, filters.query) if filters.query.strip() else None,
         remote_ids,
         set(current(store.conn, "skills") or []),
+        date.today(),
     )
-    names = {name: adapter.display_name for name, adapter in discover_sources().items()}
+
+
+async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
+    if requested.cursor:
+        search_id, start, body = _load_page(store, requested.cursor)
+        return _page(search_id, start, requested.limit, body)
+    packs = _markets_or_ask(store)
+    families = all_families(packs)
+    _check_families(requested, families)
+    prefill_skills(store)
+    filters, applied = _apply_preferences(store, requested)
+    reports = await _fetch(store, filters, packs, families)
+    served = [(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "cached", "partial")]
+    ids = {job_id for source, scope in served for job_id in jobs.current_job_ids(store.conn, source, scope)}
+    remote_ids = {
+        i for s, scope in served if scope == REMOTE_SCOPE for i in jobs.current_job_ids(store.conn, s, scope)
+    }
+    candidates = sorted(jobs.load_jobs(store.conn, ids), key=lambda j: j["posted_at"] or "", reverse=True)
+    judge = _judge(store, filters, packs, remote_ids)
+    names = {name: found.adapter.info.name for name, found in discover_sources().items()}
     passed, set_aside = [], Counter[str]()
     for job in candidates:
         reason, flags = judge.verdict(job)
@@ -338,23 +606,20 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
             passed.append((job, flags))
     wanted_ids = with_subfamilies(filters.role_families or [], families)
     wanted = [family for family in families if family.id in wanted_ids]
-    semantic, ranking = _semantic(store, [job for job, _ in passed], wanted)
-    today = date.today()
+    semantic, ranking = await _semantic(store, [job for job, _ in passed], wanted)
     kept = [
-        _row(job, flags, names) | rank.score(job, judge.skills, semantic.get(job["id"], rank.NEUTRAL), today)
+        _row(job, flags, names)
+        | rank.score(job, judge.skills, semantic.get(job["id"], rank.NEUTRAL), judge.today)
         for job, flags in passed
     ]
     kept.sort(key=lambda row: row["score"], reverse=True)  # stable: newest first among equal scores
-    start = int(filters.cursor or 0)
-    page = kept[start : start + filters.limit]
-    approximate = [f for f in ("query", "role_families", "locations") if getattr(filters, f)]
-    return {
-        "jobs": page,
-        "total": len(kept),
-        "next_cursor": str(start + filters.limit) if start + filters.limit < len(kept) else None,
+    body = {
+        "jobs": kept,
         "set_aside": dict(set_aside),
         "ranking": ranking,
-        "sources": list(reports),
+        "sources": reports,
         "applied_preferences": applied,
-        "approximate_filters": approximate,
+        "approximate_filters": sorted({f for report in reports for f in report.get("approximate", [])}),
     }
+    first = _page(_save_page(store, body), 0, filters.limit, body)
+    return first | {"changes": unreported_changes(store.conn), "notices": _notices(store)}

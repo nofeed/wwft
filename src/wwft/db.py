@@ -1,8 +1,13 @@
-"""SQLite connection and numbered migrations tracked in PRAGMA user_version."""
+"""SQLite connection and numbered migrations (SQL files or Python modules) tracked in PRAGMA user_version."""
 
+import json
 import sqlite3
+from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime
+from importlib import import_module
 from importlib.resources import files
+from typing import Any
 
 from wwft.paths import Paths
 
@@ -11,29 +16,73 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
-def migrations() -> list[tuple[int, str]]:
-    found = []
+# SQL text, or a Python step `migrate(conn)` that must not commit: the runner runs every pending step in
+# one transaction.
+Migration = str | Callable[[sqlite3.Connection], None]
+
+
+def migrations() -> list[tuple[int, Migration]]:
+    found: list[tuple[int, Migration]] = []
     for entry in files("wwft.migrations").iterdir():
+        number = entry.name.split("_", 1)[0]
+        if not number.isdigit():
+            continue
         if entry.name.endswith(".sql"):
-            found.append((int(entry.name.split("_", 1)[0]), entry.read_text(encoding="utf-8")))
-    return sorted(found)
+            found.append((int(number), entry.read_text(encoding="utf-8")))
+        elif entry.name.endswith(".py"):
+            module = import_module(f"wwft.migrations.{entry.name.removesuffix('.py')}")
+            found.append((int(number), module.migrate))
+    return sorted(found, key=lambda item: item[0])
+
+
+def _statements(script: str) -> list[str]:
+    statements, pending = [], ""
+    for line in script.splitlines(keepends=True):
+        pending += line
+        if sqlite3.complete_statement(pending):
+            statements.append(pending)
+            pending = ""
+    return statements
+
+
+def _backup(conn: sqlite3.Connection, version: int) -> None:
+    """Copy the database next to itself before an upgrade rewrites it."""
+    (_, _, path) = conn.execute("PRAGMA database_list").fetchone()
+    if path:  # read through a second connection: this one holds the write lock
+        with (
+            closing(sqlite3.connect(path)) as source,
+            closing(sqlite3.connect(f"{path}.bak-{version}")) as to,
+        ):
+            source.backup(to)
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    current = conn.execute("PRAGMA user_version").fetchone()[0]
-    for number, sql in migrations():
-        if number <= current:
-            continue
-        try:
-            conn.executescript(f"BEGIN;\n{sql}\nPRAGMA user_version = {number};\nCOMMIT;")
-        except sqlite3.Error:
-            conn.execute("ROLLBACK")
-            raise
+    """Apply pending migrations under a write lock, so a second process waits and then finds none left."""
+    conn.execute("BEGIN IMMEDIATE")
+    with conn:  # commits, or rolls back every step on any error
+        current = conn.execute("PRAGMA user_version").fetchone()[0]
+        pending = [(number, step) for number, step in migrations() if number > current]
+        if not pending:
+            return
+        if current:
+            _backup(conn, current)
+        for _, step in pending:
+            if isinstance(step, str):
+                for statement in _statements(step):
+                    conn.execute(statement)
+            else:
+                step(conn)
+        conn.execute(f"PRAGMA user_version = {pending[-1][0]}")
+
+
+def inserted_id(cursor: sqlite3.Cursor) -> int:
+    assert cursor.lastrowid is not None  # always set after an INSERT
+    return cursor.lastrowid
 
 
 def open_db(paths: Paths) -> sqlite3.Connection:
     paths.data_dir.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(paths.db_file)
+    conn = sqlite3.connect(paths.db_file, timeout=5)  # another process holding the lock: wait, don't fail
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     migrate(conn)
@@ -45,10 +94,24 @@ def get_meta(conn: sqlite3.Connection, key: str) -> str | None:
     return row["value"] if row else None
 
 
+def _put_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+
+
 def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
     with conn:
-        conn.execute(
-            "INSERT INTO meta (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, value),
-        )
+        _put_meta(conn, key, value)
+
+
+def set_notice(conn: sqlite3.Connection, name: str, value: Any) -> None:
+    """Something to tell the user once, in the next result; inside the caller's transaction."""
+    _put_meta(conn, f"notice.{name}", json.dumps(value))
+
+
+def pop_notices(conn: sqlite3.Connection) -> dict[str, Any]:
+    with conn:
+        rows = conn.execute("DELETE FROM meta WHERE key LIKE 'notice.%' RETURNING key, value").fetchall()
+    return {row["key"].removeprefix("notice."): json.loads(row["value"]) for row in rows}

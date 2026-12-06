@@ -1,8 +1,7 @@
-"""Market packs: role taxonomies per market, discovered through the "wwft.packs" entry-point group.
+"""Market packs: what one country needs, discovered through the "wwft.markets" entry-point group.
 
 Every entry point registered under a pack id contributes to that pack: a built-in one (or else the
-first found) defines it, the rest add families and synonyms, merged by family id. A merge never
-removes anything.
+first found) defines it, the rest add families, synonyms and word lists. A merge never removes anything.
 """
 
 import json
@@ -11,15 +10,33 @@ from functools import cached_property
 from importlib.metadata import entry_points
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
 from wwft.claims import normalize
+from wwft.messages import t
 from wwft.paths import resolve_paths
 
-GROUP = "wwft.packs"
-DEFAULT_MARKET = "it"
+GROUP = "wwft.markets"
+
+
+def _has_words(text: str) -> str:
+    if not normalize(text):
+        raise ValueError("has no letters or digits")
+    return text
+
+
+# Text that still says something once normalised ("-" matches everything, so it doesn't).
+NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_has_words)]
 
 
 class PackError(Exception):
@@ -30,7 +47,7 @@ class RoleFamily(BaseModel):
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     name: str
     description: str
-    synonyms: dict[str, list[str]]
+    synonyms: dict[str, list[NonEmpty]]
     keywords: list[str] = Field(default_factory=list)
     # A subfamily names its group (backend -> it); a job in the group but no subfamily is "unclear".
     group: str | None = None
@@ -39,6 +56,12 @@ class RoleFamily(BaseModel):
 
     def words(self) -> set[str]:
         return {normalize(word) for locale_words in self.synonyms.values() for word in locale_words}
+
+    @model_validator(mode="after")
+    def _names_something(self) -> "RoleFamily":
+        if not self.words():
+            raise ValueError(f"role family {self.id} has no synonyms")
+        return self
 
     @cached_property
     def pattern(self) -> re.Pattern[str]:
@@ -50,6 +73,31 @@ class Company(BaseModel):
     name: str
     ats: str
     slug: str
+    # Lever serves each board from one host: "eu" (api.eu.lever.co) or "global"; None means try both.
+    region: Literal["eu", "global"] | None = None
+
+
+class Place(BaseModel):
+    name: str
+    aliases: list[str] = Field(default_factory=list)
+    region: str | None = None  # a city's region; None for a region itself
+
+    def names(self) -> list[str]:
+        return [self.name, *self.aliases]
+
+
+class WorkModePhrases(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    remote: list[NonEmpty] = Field(default_factory=list)
+    hybrid: list[NonEmpty] = Field(default_factory=list)
+
+
+class SalaryConvention(BaseModel):
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    period: Literal["year", "month", "day", "hour"]
+    basis: Literal["gross", "net"]
+    term: str | None = None
 
 
 class MarketPack(BaseModel):
@@ -57,9 +105,18 @@ class MarketPack(BaseModel):
     version: int = Field(ge=1)
     name: str
     country: str = Field(pattern=r"^[A-Z]{2}$")
+    # The country's own names, accepted in a location next to its places ("Milano, Italia").
+    country_names: list[str] = Field(default_factory=list)
     locales: list[str]
     role_families: list[RoleFamily]
     companies: list[Company] = Field(default_factory=list)
+    legal_suffixes: list[str] = Field(default_factory=list)
+    agency_phrases: list[str] = Field(default_factory=list)
+    agency_names: list[str] = Field(default_factory=list)
+    work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
+    places: list[Place] = Field(default_factory=list)
+    salary: SalaryConvention | None = None
+    places_source: str | None = None
 
     def family_ids(self) -> list[str]:
         return [family.id for family in self.role_families]
@@ -67,6 +124,16 @@ class MarketPack(BaseModel):
 
 def italy() -> MarketPack:
     return MarketPack.model_validate_json(files("wwft.packs").joinpath("it.json").read_text(encoding="utf-8"))
+
+
+def _union[T](base: list[T], extra: list[T]) -> list[T]:
+    return base + [item for item in extra if item not in base]
+
+
+def _boards(base: list[Company], extra: list[Company]) -> list[Company]:
+    """One entry per board: a plugin listing a seeded company again adds nothing."""
+    known = {(company.ats, company.slug) for company in base}
+    return base + [company for company in extra if (company.ats, company.slug) not in known]
 
 
 def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
@@ -81,9 +148,17 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
             known.extend(word for word in words if word not in known)
         keywords = families[family.id].keywords
         keywords.extend(word for word in family.keywords if word not in keywords)
-    locales = base.locales + [locale for locale in extra.locales if locale not in base.locales]
-    companies = base.companies + [c for c in extra.companies if c not in base.companies]
-    update = {"role_families": list(families.values()), "locales": locales, "companies": companies}
+    phrases = WorkModePhrases(
+        remote=_union(base.work_mode_phrases.remote, extra.work_mode_phrases.remote),
+        hybrid=_union(base.work_mode_phrases.hybrid, extra.work_mode_phrases.hybrid),
+    )
+    lists = ("country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places")
+    update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
+    update |= {
+        "role_families": list(families.values()),
+        "work_mode_phrases": phrases,
+        "companies": _boards(base.companies, extra.companies),
+    }
     return base.model_copy(update=update)
 
 
@@ -92,7 +167,13 @@ def load_pack(market: str) -> MarketPack:
     # Built-in packs define, plugins extend.
     ordered = sorted(entry_points(group=GROUP, name=market), key=lambda e: not e.module.startswith("wwft."))
     for entry in ordered:
-        contributed = MarketPack.model_validate(entry.load()())
+        try:
+            contributed = MarketPack.model_validate(entry.load()())
+        except ValidationError as exc:
+            reason = exc.errors()[0]["msg"]
+            raise PackError(
+                t("pack.invalid", "market pack {pack} is invalid: {reason}", pack=entry.value, reason=reason)
+            ) from exc
         if contributed.id != market:
             raise PackError(
                 f"entry point {entry.value} registered as {market!r} returns pack {contributed.id!r}"
@@ -130,6 +211,50 @@ def _with_esco(pack: MarketPack) -> MarketPack:
 
 def load_packs(markets: list[str]) -> list[MarketPack]:
     return [load_pack(market) for market in markets]
+
+
+def installed_packs() -> list[MarketPack]:
+    return load_packs(sorted({entry.name for entry in entry_points(group=GROUP)}))
+
+
+def _parts(location: str) -> list[str]:
+    """Milano (MI), Lombardia -> [milano, lombardia]: comma, slash or " - " parts, without parentheses."""
+    parts = re.split(r"[,/]|\s-\s", re.sub(r"\(.*?\)", " ", location))
+    return [normalize(part) for part in parts if part.strip()]
+
+
+def _place(name: str, pack: MarketPack) -> Place | None:
+    wanted = normalize(name)
+    return next((p for p in pack.places if wanted in {normalize(n) for n in p.names()}), None)
+
+
+def markets_for(locations: list[str], packs: list[MarketPack]) -> dict[str, list[str]]:
+    """Pack id -> the locations that are wholly its places ("Venice, CA" is not Venezia)."""
+    found: dict[str, list[str]] = {}
+    for pack in packs:
+        country = {normalize(name) for name in pack.country_names}
+        matched = [
+            where
+            for where in locations
+            if _parts(where) and all(p in country or _place(p, pack) for p in _parts(where))
+        ]
+        if matched:
+            found[pack.id] = matched
+    return found
+
+
+def place_names(location: str, packs: list[MarketPack]) -> set[str]:
+    """The location plus every other name of the place it names (Milan -> milano)."""
+    names = {normalize(location)}
+    for pack in packs:
+        place = _place(location, pack)
+        names |= {normalize(name) for name in place.names()} if place else set()
+    return names
+
+
+def pack_place_name(location: str, packs: list[MarketPack]) -> str:
+    """The place's name as its pack spells it (Milan -> Milano), or the location as given."""
+    return next((place.name for pack in packs if (place := _place(location, pack))), location)
 
 
 def all_families(packs: list[MarketPack]) -> list[RoleFamily]:

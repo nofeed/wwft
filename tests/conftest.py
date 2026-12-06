@@ -1,14 +1,16 @@
 import re
 import zlib
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
+import httpx
 import numpy as np
 import pytest
 from support.documents import write_docx, write_pdf
 
 from wwft import embeddings, esco
-from wwft.settings import Store, open_store
+from wwft.budget import Budget, RecordingClient
+from wwft.settings import Store, open_store, set_setting
 
 RESUMES = Path(__file__).parent / "fixtures" / "resumes"
 
@@ -39,6 +41,16 @@ def fake_model(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     return calls
 
 
+@pytest.fixture
+def offline_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The embedding model can't be downloaded or loaded."""
+
+    def offline(*args: object) -> np.ndarray:
+        raise OSError("no network")
+
+    monkeypatch.setattr(embeddings, "encode", offline)
+
+
 @pytest.fixture(autouse=True)
 def offline_esco(monkeypatch: pytest.MonkeyPatch) -> str:
     """Tests never reach ESCO: its address is an unreachable local port unless a test mocks it."""
@@ -51,6 +63,19 @@ def offline_esco(monkeypatch: pytest.MonkeyPatch) -> str:
 def store() -> Iterator[Store]:
     with open_store() as opened:
         yield opened
+
+
+@pytest.fixture
+async def source_client(store: Store) -> AsyncIterator[RecordingClient]:
+    """The client an adapter gets in a search, with a budget no test reaches."""
+    async with httpx.AsyncClient() as http:
+        yield RecordingClient(http, Budget(store.conn, "test", 6000), "test")
+
+
+@pytest.fixture
+def in_italy(store: Store) -> Store:
+    set_setting(store, "markets", ["it"], "user")
+    return store
 
 
 def resume_text(name: str) -> str:
