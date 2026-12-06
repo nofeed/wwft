@@ -1,0 +1,54 @@
+{
+  "00-warning": "synthetic",
+  "job-count": 3,
+  "jobs": [
+    {
+      "id": 201,
+      "url": "https://remotive.com/remote-jobs/software-dev/job-201",
+      "title": "Backend Engineer",
+      "company_name": "RemoteCo ",
+      "company_logo": "",
+      "category": "Software Development",
+      "tags": [
+        "python"
+      ],
+      "job_type": "full_time",
+      "publication_date": "2026-11-25T10:00:00",
+      "candidate_required_location": "Europe, EMEA",
+      "salary": "",
+      "description": "<p>Build <b>APIs</b> &amp; services.</p>"
+    },
+    {
+      "id": 202,
+      "url": "https://remotive.com/remote-jobs/software-dev/job-202",
+      "title": "Backend Engineer",
+      "company_name": "USCo",
+      "company_logo": "",
+      "category": "Software Development",
+      "tags": [
+        "python"
+      ],
+      "job_type": "full_time",
+      "publication_date": "2026-11-25T10:00:00",
+      "candidate_required_location": "USA Only",
+      "salary": "",
+      "description": "<p>Build <b>APIs</b> &amp; services.</p>"
+    },
+    {
+      "id": 203,
+      "url": "https://remotive.com/remote-jobs/software-dev/job-203",
+      "title": "Platform Engineer",
+      "company_name": "Nowhere Inc",
+      "company_logo": "",
+      "category": "Software Development",
+      "tags": [
+        "python"
+      ],
+      "job_type": "full_time",
+      "publication_date": "2026-11-24T10:00:00",
+      "candidate_required_location": "",
+      "salary": "",
+      "description": "<p>Build <b>APIs</b> &amp; services.</p>"
+    }
+  ]
+}

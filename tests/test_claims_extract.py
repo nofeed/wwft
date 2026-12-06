@@ -29,7 +29,7 @@ def test_quotes_must_all_be_in_the_resume():
 
 
 def _claims(name):
-    return {c.field: c.value for c in extract_claims(resume_text(name), italy())}
+    return {c.field: c.value for c in extract_claims(resume_text(name), italy().role_families)}
 
 
 def test_english_resume_prefills_only_stated_values():
@@ -42,6 +42,7 @@ def test_english_resume_prefills_only_stated_values():
         "locations": ["Turin, Italy"],
         "remote": "remote",
         "role_families": ["backend", "platform"],
+        "skills": ["python", "go", "java", "postgresql", "kubernetes"],
     }
 
 
@@ -61,4 +62,4 @@ def test_a_resume_that_states_nothing_prefills_nothing():
 def test_extracted_quotes_verify_against_their_resume():
     for name in ("en", "it"):
         text = resume_text(name)
-        assert all(quotes_found(claim, text) for claim in extract_claims(text, italy()))
+        assert all(quotes_found(claim, text) for claim in extract_claims(text, italy().role_families))

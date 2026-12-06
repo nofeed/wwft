@@ -17,7 +17,10 @@ wwft only uses sources whose terms allow this kind of access. No scraping of sit
   `wwft.sources.conformance.check_adapter`.
 
 A source is a subclass of `wwft.sources.SourceAdapter`, registered under the `wwft.sources`
-entry-point group, in this repo or in its own package:
+entry-point group, in this repo or in its own package. It declares what it covers: `countries`
+(code to currency), `remote` for remote-only listings, or `ats` for one company board per call; a
+feed that returns everything at once sets `feed_interval` and is cached and searched locally. See
+`src/wwft/sources/` for the built-in adapters.
 
 ```toml
 [project.entry-points."wwft.sources"]

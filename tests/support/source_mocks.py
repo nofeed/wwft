@@ -1,0 +1,31 @@
+"""respx routes serving the synthetic source fixtures; tests never reach a real job board."""
+
+import json
+from pathlib import Path
+
+import httpx
+import respx
+
+FIXTURES = Path(__file__).parent.parent / "fixtures" / "sources"
+
+
+def fixture(name: str) -> object:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def mock_sources(mock: respx.MockRouter) -> dict[str, respx.Route]:
+    def arbeitnow(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=fixture(f"arbeitnow_page{request.url.params['page']}.json"))
+
+    return {
+        "adzuna": mock.get("https://api.adzuna.com/v1/api/jobs/it/search/1").respond(
+            json=fixture("adzuna_it.json")
+        ),
+        "remotive": mock.get("https://remotive.com/api/remote-jobs").respond(json=fixture("remotive.json")),
+        "arbeitnow": mock.get("https://www.arbeitnow.com/api/job-board-api").mock(side_effect=arbeitnow),
+        "lever_prima_global": mock.get("https://api.lever.co/v0/postings/prima").respond(404),
+        "lever_prima_eu": mock.get("https://api.eu.lever.co/v0/postings/prima").respond(
+            json=fixture("lever_prima.json")
+        ),
+        "lever_musixmatch": mock.get("https://api.lever.co/v0/postings/musixmatch").respond(json=[]),
+    }

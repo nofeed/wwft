@@ -3,7 +3,6 @@ import json
 import pytest
 
 from wwft import config
-from wwft.packs import PackError
 from wwft.settings import (
     REDACTED,
     SettingError,
@@ -31,7 +30,9 @@ from wwft.settings import (
             [{"language": "it", "level": "native"}, {"language": "en", "level": "C1"}],
         ),
         ("deal_breakers", "gambling, defence", ["gambling", "defence"]),
-        ("market", "it", "it"),
+        ("markets", "it", ["it"]),
+        ("disabled_sources", "remotive", ["remotive"]),
+        ("companies", "lever:acme", ["lever:acme"]),
     ],
 )
 def test_parse_and_store_each_preference(store, name, text, value):
@@ -44,10 +45,14 @@ def test_parse_and_store_each_preference(store, name, text, value):
     ("name", "text", "message"),
     [
         ("salary_floor", "lots", "amount and currency"),
-        ("spoken_languages", "italian", "code and level"),
+        ("spoken_languages", "italian", "language and level"),
+        ("spoken_languages", "klingon C1", "unknown language 'klingon'"),
         ("spoken_languages", "it fluent", "invalid value for spoken_languages"),
         ("remote", "sometimes", "invalid value for remote"),
-        ("role_families", "astronaut", "unknown role families"),
+        ("role_families", "astronaut", "unknown role_families"),
+        ("disabled_sources", "nope", "unknown disabled_sources"),
+        ("companies", "workable:acme", "unknown companies"),
+        ("companies", "acme", "invalid value for companies"),
         ("nope", "x", "unknown setting"),
     ],
 )
@@ -56,9 +61,11 @@ def test_invalid_values_are_refused(store, name, text, message):
         set_setting(store, name, parse_text(name, text), "user")
 
 
-def test_unknown_market_is_refused(store):
-    with pytest.raises(PackError):
-        set_setting(store, "market", "zz", "user")
+def test_unknown_market_is_refused_with_what_is_installed(store):
+    with pytest.raises(SettingError, match="no market pack 'zz' is installed; installed: it.$"):
+        set_setting(store, "markets", ["zz"], "user")
+    with pytest.raises(SettingError, match="set remote to remote or any"):
+        set_setting(store, "markets", ["it", "remote"], "user")
 
 
 def test_every_change_is_logged_and_unknown_clears(store):
@@ -101,3 +108,13 @@ def test_setup_flag(store):
     assert not setup_complete(store.conn)
     mark_setup_complete(store.conn)
     assert setup_complete(store.conn)
+
+
+def test_spoken_languages_accept_names_and_native_wording(store):
+    text = "it native, english native, Tedesco mother tongue, fr b2"
+    assert set_setting(store, "spoken_languages", parse_text("spoken_languages", text), "user") == [
+        {"language": "it", "level": "native"},
+        {"language": "en", "level": "native"},
+        {"language": "de", "level": "native"},
+        {"language": "fr", "level": "B2"},
+    ]

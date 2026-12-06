@@ -136,3 +136,8 @@ def store_resume(store: Store, resume: Resume) -> None:
             "ON CONFLICT(sha256) DO UPDATE SET imported_at = excluded.imported_at",
             (resume.source, resume.kind, stored.name, resume.text, resume.sha256, now()),
         )
+
+
+def latest_resume_text(store: Store) -> str | None:
+    row = store.conn.execute("SELECT text FROM resumes ORDER BY imported_at DESC, id DESC LIMIT 1").fetchone()
+    return row["text"] if row else None

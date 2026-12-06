@@ -10,10 +10,12 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
 
-from wwft import config
+from wwft import config, embeddings, skills
 from wwft.db import get_meta, now, open_db, set_meta
-from wwft.packs import DEFAULT_MARKET, load_pack
+from wwft.extract import CODE_BY_NAME, cefr_level
+from wwft.packs import DEFAULT_MARKET, MarketPack, PackError, all_families, load_packs
 from wwft.paths import Paths, resolve_paths
+from wwft.sources import discover_sources
 
 Source = Literal["resume", "user"]
 UNKNOWN = "unknown"
@@ -23,6 +25,7 @@ SETUP_DONE_KEY = "setup_completed_at"
 Remote = Literal["onsite", "hybrid", "remote", "any"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+CompanyRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z]+:[A-Za-z0-9._-]+$")]
 
 
 class SettingError(Exception):
@@ -59,11 +62,19 @@ def _items(text: str) -> list[str]:
     return [item.strip() for item in text.split(",") if item.strip()]
 
 
+def _language_code(name: str) -> str:
+    name = name.strip().lower()
+    code = name if re.fullmatch(r"[a-z]{2}", name) else CODE_BY_NAME.get(name)
+    if code is None:
+        raise SettingError(f"unknown language {name!r}: use a two-letter code such as it or en")
+    return code
+
+
 def _languages(text: str) -> list[dict[str, str]]:
     pairs = [re.split(r"[:\s]+", item, maxsplit=1) for item in _items(text)]
     if any(len(pair) != 2 for pair in pairs):
-        raise SettingError("write spoken languages as code and level, e.g. it native, en C1")
-    return [{"language": lang.strip().lower(), "level": level.strip()} for lang, level in pairs]
+        raise SettingError("write spoken languages as language and level, e.g. it native, english C1")
+    return [{"language": _language_code(lang), "level": cefr_level(level)} for lang, level in pairs]
 
 
 def _salary(text: str) -> dict[str, Any]:
@@ -90,24 +101,48 @@ class Setting:
 SETTINGS: dict[str, Setting] = {
     s.name: s
     for s in (
-        Setting("market", "market pack id, e.g. it", TypeAdapter(NonEmpty), str.strip),
+        Setting("markets", "country packs, comma separated, e.g. it", TypeAdapter(list[NonEmpty]), _items),
         Setting("role_families", "role family ids, comma separated", TypeAdapter(list[NonEmpty]), _items),
+        Setting(
+            "skills",
+            "languages, frameworks and tools you know, comma separated",
+            TypeAdapter(list[NonEmpty]),
+            _items,
+        ),
         Setting("locations", "cities or regions, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting("remote", "onsite, hybrid, remote or any", TypeAdapter(Remote), str.strip),
         Setting("salary_floor", "yearly gross, e.g. 60000 EUR", TypeAdapter(SalaryFloor), _salary),
         Setting(
             "spoken_languages",
-            "code and CEFR level, e.g. it native, en C1",
+            "language and CEFR level or native, e.g. it native, english C1",
             TypeAdapter(list[SpokenLanguage]),
             _languages,
         ),
         Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
+        Setting("embedding_model", "ranking model, or off", TypeAdapter(NonEmpty), str.strip),
+        Setting(
+            "disabled_sources",
+            "source names to switch off, comma separated",
+            TypeAdapter(list[NonEmpty]),
+            _items,
+        ),
+        Setting(
+            "companies",
+            "extra company boards as ats:slug, comma separated",
+            TypeAdapter(list[CompanyRef]),
+            _items,
+        ),
         Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
         Setting("sources.adzuna.app_key", "Adzuna app key", TypeAdapter(NonEmpty), str.strip, secret=True),
     )
 }
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
-DEFAULTS: dict[str, Any] = {"market": DEFAULT_MARKET}
+DEFAULTS: dict[str, Any] = {
+    "markets": [DEFAULT_MARKET],
+    "embedding_model": embeddings.DEFAULT_MODEL,
+    "disabled_sources": [],
+    "companies": [],
+}
 
 
 def setting(name: str) -> Setting:
@@ -122,14 +157,39 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
         clean = spec.type.dump_python(spec.type.validate_python(value), mode="json")
     except ValidationError as exc:
         raise SettingError(f"invalid value for {name}: {exc.errors()[0]['msg']}") from exc
-    if name == "market":
-        load_pack(clean)
-    if name == "role_families":
-        known = load_pack(current(conn, "market")).family_ids()
-        unknown = [family for family in clean if family not in known]
+    if name == "skills":
+        clean = list(dict.fromkeys(skills.canonical(value) for value in clean))
+    if name == "embedding_model" and clean not in embeddings.supported_models():
+        raise SettingError(
+            f"unknown model {clean!r}; use off, {embeddings.DEFAULT_MODEL} or {embeddings.E5_SMALL}"
+        )
+    if name == "markets":
+        try:
+            load_packs(clean)
+        except PackError as exc:
+            hint = " Remote jobs aren't a market: set remote to remote or any." if "remote" in clean else ""
+            raise SettingError(f"{exc}.{hint}") from exc
+    known = _known_values(name, conn)
+    if known is not None:
+        values = [value.split(":", 1)[0] for value in clean] if name == "companies" else clean
+        unknown = [value for value in values if value not in known]
         if unknown:
-            raise SettingError(f"unknown role families {unknown}; known: {', '.join(known)}")
+            raise SettingError(f"unknown {name} {unknown}; known: {', '.join(sorted(known))}")
     return clean
+
+
+def _known_values(name: str, conn: sqlite3.Connection) -> set[str] | None:
+    if name == "role_families":
+        return {family.id for family in all_families(active_packs(conn))}
+    if name == "disabled_sources":
+        return set(discover_sources())
+    if name == "companies":
+        return {adapter.ats for adapter in discover_sources().values() if adapter.ats}
+    return None
+
+
+def active_packs(conn: sqlite3.Connection) -> list[MarketPack]:
+    return load_packs(current(conn, "markets"))
 
 
 def current(conn: sqlite3.Connection, name: str) -> Any:

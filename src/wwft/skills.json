@@ -1,0 +1,469 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "id": "python",
+      "name": "Python",
+      "aliases": [
+        "python",
+        "django",
+        "flask",
+        "fastapi"
+      ],
+      "stack": true
+    },
+    {
+      "id": "go",
+      "name": "Go",
+      "aliases": [
+        "golang",
+        "(go)",
+        "go developer",
+        "go engineer",
+        "go backend",
+        "backend go",
+        "in go",
+        "go/",
+        "/go",
+        "go,"
+      ],
+      "stack": true
+    },
+    {
+      "id": "java",
+      "name": "Java",
+      "aliases": [
+        "java",
+        "spring boot"
+      ],
+      "stack": true
+    },
+    {
+      "id": "kotlin",
+      "name": "Kotlin",
+      "aliases": [
+        "kotlin"
+      ],
+      "stack": true
+    },
+    {
+      "id": "scala",
+      "name": "Scala",
+      "aliases": [
+        "scala"
+      ],
+      "stack": true
+    },
+    {
+      "id": "javascript",
+      "name": "JavaScript",
+      "aliases": [
+        "javascript",
+        "js",
+        "node.js",
+        "nodejs",
+        "node"
+      ],
+      "stack": true
+    },
+    {
+      "id": "typescript",
+      "name": "TypeScript",
+      "aliases": [
+        "typescript",
+        "ts"
+      ],
+      "stack": true
+    },
+    {
+      "id": "ruby",
+      "name": "Ruby",
+      "aliases": [
+        "ruby",
+        "rails",
+        "ruby on rails"
+      ],
+      "stack": true
+    },
+    {
+      "id": "php",
+      "name": "PHP",
+      "aliases": [
+        "php",
+        "laravel",
+        "symfony"
+      ],
+      "stack": true
+    },
+    {
+      "id": "csharp",
+      "name": "C#",
+      "aliases": [
+        "c#",
+        ".net",
+        "dotnet",
+        "asp.net"
+      ],
+      "stack": true
+    },
+    {
+      "id": "cpp",
+      "name": "C++",
+      "aliases": [
+        "c++",
+        "cpp"
+      ],
+      "stack": true
+    },
+    {
+      "id": "rust",
+      "name": "Rust",
+      "aliases": [
+        "rust"
+      ],
+      "stack": true
+    },
+    {
+      "id": "elixir",
+      "name": "Elixir",
+      "aliases": [
+        "elixir",
+        "phoenix"
+      ],
+      "stack": true
+    },
+    {
+      "id": "swift",
+      "name": "Swift",
+      "aliases": [
+        "swift",
+        "swiftui"
+      ],
+      "stack": true
+    },
+    {
+      "id": "objective_c",
+      "name": "Objective-C",
+      "aliases": [
+        "objective c",
+        "objective-c"
+      ],
+      "stack": true
+    },
+    {
+      "id": "dart",
+      "name": "Dart",
+      "aliases": [
+        "dart",
+        "flutter"
+      ],
+      "stack": true
+    },
+    {
+      "id": "r",
+      "name": "R",
+      "aliases": [
+        "r language",
+        "rstudio"
+      ],
+      "stack": true
+    },
+    {
+      "id": "sap",
+      "name": "SAP",
+      "aliases": [
+        "sap",
+        "abap"
+      ],
+      "stack": true
+    },
+    {
+      "id": "salesforce",
+      "name": "Salesforce",
+      "aliases": [
+        "salesforce",
+        "apex"
+      ],
+      "stack": true
+    },
+    {
+      "id": "react",
+      "name": "React",
+      "aliases": [
+        "react",
+        "react.js",
+        "reactjs",
+        "next.js",
+        "nextjs"
+      ],
+      "stack": false
+    },
+    {
+      "id": "vue",
+      "name": "Vue",
+      "aliases": [
+        "vue",
+        "vue.js",
+        "vuejs",
+        "nuxt"
+      ],
+      "stack": false
+    },
+    {
+      "id": "angular",
+      "name": "Angular",
+      "aliases": [
+        "angular"
+      ],
+      "stack": false
+    },
+    {
+      "id": "postgresql",
+      "name": "PostgreSQL",
+      "aliases": [
+        "postgresql",
+        "postgres"
+      ],
+      "stack": false
+    },
+    {
+      "id": "mysql",
+      "name": "MySQL",
+      "aliases": [
+        "mysql",
+        "mariadb"
+      ],
+      "stack": false
+    },
+    {
+      "id": "mongodb",
+      "name": "MongoDB",
+      "aliases": [
+        "mongodb",
+        "mongo"
+      ],
+      "stack": false
+    },
+    {
+      "id": "redis",
+      "name": "Redis",
+      "aliases": [
+        "redis"
+      ],
+      "stack": false
+    },
+    {
+      "id": "kafka",
+      "name": "Kafka",
+      "aliases": [
+        "kafka"
+      ],
+      "stack": false
+    },
+    {
+      "id": "rabbitmq",
+      "name": "RabbitMQ",
+      "aliases": [
+        "rabbitmq"
+      ],
+      "stack": false
+    },
+    {
+      "id": "elasticsearch",
+      "name": "Elasticsearch",
+      "aliases": [
+        "elasticsearch",
+        "opensearch"
+      ],
+      "stack": false
+    },
+    {
+      "id": "sql",
+      "name": "SQL",
+      "aliases": [
+        "sql"
+      ],
+      "stack": false,
+      "scored": false
+    },
+    {
+      "id": "graphql",
+      "name": "GraphQL",
+      "aliases": [
+        "graphql"
+      ],
+      "stack": false
+    },
+    {
+      "id": "docker",
+      "name": "Docker",
+      "aliases": [
+        "docker"
+      ],
+      "stack": false
+    },
+    {
+      "id": "kubernetes",
+      "name": "Kubernetes",
+      "aliases": [
+        "kubernetes",
+        "k8s"
+      ],
+      "stack": false
+    },
+    {
+      "id": "terraform",
+      "name": "Terraform",
+      "aliases": [
+        "terraform"
+      ],
+      "stack": false
+    },
+    {
+      "id": "aws",
+      "name": "AWS",
+      "aliases": [
+        "aws",
+        "amazon web services"
+      ],
+      "stack": false
+    },
+    {
+      "id": "gcp",
+      "name": "Google Cloud",
+      "aliases": [
+        "gcp",
+        "google cloud"
+      ],
+      "stack": false
+    },
+    {
+      "id": "azure",
+      "name": "Azure",
+      "aliases": [
+        "azure"
+      ],
+      "stack": false
+    },
+    {
+      "id": "linux",
+      "name": "Linux",
+      "aliases": [
+        "linux"
+      ],
+      "stack": false,
+      "scored": false
+    },
+    {
+      "id": "git",
+      "name": "Git",
+      "aliases": [
+        "git",
+        "github",
+        "gitlab"
+      ],
+      "stack": false,
+      "scored": false
+    },
+    {
+      "id": "ci_cd",
+      "name": "CI/CD",
+      "aliases": [
+        "ci/cd",
+        "github actions",
+        "gitlab ci",
+        "jenkins"
+      ],
+      "stack": false,
+      "scored": false
+    },
+    {
+      "id": "pandas",
+      "name": "pandas",
+      "aliases": [
+        "pandas"
+      ],
+      "stack": false
+    },
+    {
+      "id": "spark",
+      "name": "Spark",
+      "aliases": [
+        "spark",
+        "pyspark"
+      ],
+      "stack": false
+    },
+    {
+      "id": "airflow",
+      "name": "Airflow",
+      "aliases": [
+        "airflow"
+      ],
+      "stack": false
+    },
+    {
+      "id": "dbt",
+      "name": "dbt",
+      "aliases": [
+        "dbt"
+      ],
+      "stack": false
+    },
+    {
+      "id": "pytorch",
+      "name": "PyTorch",
+      "aliases": [
+        "pytorch"
+      ],
+      "stack": false
+    },
+    {
+      "id": "tensorflow",
+      "name": "TensorFlow",
+      "aliases": [
+        "tensorflow"
+      ],
+      "stack": false
+    },
+    {
+      "id": "machine_learning",
+      "name": "Machine learning",
+      "aliases": [
+        "machine learning",
+        "ml"
+      ],
+      "stack": false
+    },
+    {
+      "id": "llm",
+      "name": "LLMs",
+      "aliases": [
+        "llm",
+        "llms",
+        "large language models",
+        "generative ai",
+        "genai"
+      ],
+      "stack": false
+    },
+    {
+      "id": "microservices",
+      "name": "Microservices",
+      "aliases": [
+        "microservices",
+        "microservizi"
+      ],
+      "stack": false
+    },
+    {
+      "id": "rest",
+      "name": "REST APIs",
+      "aliases": [
+        "restful",
+        "rest api"
+      ],
+      "stack": false
+    }
+  ]
+}

@@ -2,8 +2,9 @@
 
 import re
 
-from wwft.claims import Claim, normalize
-from wwft.packs import MarketPack
+from wwft.claims import Claim
+from wwft.packs import RoleFamily, family_hits
+from wwft.skills import find_skills
 
 HEADER_LINES = 15
 MAX_ROLE_FAMILIES = 4
@@ -21,8 +22,8 @@ LANGUAGE_NAMES = {
     "ja": ("japanese", "giapponese"),
     "ar": ("arabic", "arabo"),
 }
-_CODE_BY_NAME = {name: code for code, names in LANGUAGE_NAMES.items() for name in names}
-_LANG = "|".join(sorted(_CODE_BY_NAME, key=len, reverse=True))
+CODE_BY_NAME = {name: code for code, names in LANGUAGE_NAMES.items() for name in names}
+_LANG = "|".join(sorted(CODE_BY_NAME, key=len, reverse=True))
 _NATIVE = r"native(?: speaker)?|mother tongue|madrelingua|lingua madre"
 _LEVEL = rf"[ABC][12]|{_NATIVE}"
 # The gap between a language and its level may not cross a sentence, a list item or another language.
@@ -37,16 +38,19 @@ _LOCATION = re.compile(
 _REMOTE = re.compile(r"\b(?:fully remote|full remote|remote|da remoto)\b", re.IGNORECASE)
 
 
-def _level(raw: str) -> str:
-    return raw.upper() if re.fullmatch(r"[ABC][12]", raw, re.IGNORECASE) else "native"
+def cefr_level(raw: str) -> str:
+    """A1..C2 in upper case, any native-speaker wording as "native", anything else unchanged."""
+    if re.fullmatch(r"[ABC][12]", raw.strip(), re.IGNORECASE):
+        return raw.strip().upper()
+    return "native" if re.fullmatch(_NATIVE, raw.strip(), re.IGNORECASE) else raw.strip()
 
 
 def spoken_languages(text: str) -> Claim | None:
     found: dict[str, tuple[str, str]] = {}
     for match in _LANG_THEN_LEVEL.finditer(text):
-        found.setdefault(_CODE_BY_NAME[match[1].lower()], (_level(match[2]), match[0]))
+        found.setdefault(CODE_BY_NAME[match[1].lower()], (cefr_level(match[2]), match[0]))
     for match in _NATIVE_THEN_LANG.finditer(text):
-        found.setdefault(_CODE_BY_NAME[match[2].lower()], ("native", match[0]))
+        found.setdefault(CODE_BY_NAME[match[2].lower()], ("native", match[0]))
     if not found:
         return None
     value = [{"language": code, "level": level} for code, (level, _) in found.items()]
@@ -66,23 +70,26 @@ def remote(text: str) -> Claim | None:
     return Claim(field="remote", value="remote", quotes=[match[0]]) if match else None
 
 
-def role_families(text: str, pack: MarketPack) -> Claim | None:
-    haystack = normalize(text)
-    hits: list[tuple[int, str, str]] = []
-    for family in pack.role_families:
-        words = {normalize(word) for locale_words in family.synonyms.values() for word in locale_words}
-        counts = {word: len(re.findall(rf"\b{re.escape(word)}\b", haystack)) for word in sorted(words)}
-        found = [word for word, count in counts.items() if count]
-        if found:
-            hits.append((sum(counts.values()), family.id, found[0]))
-    if not hits:
+def role_families(text: str, families: list[RoleFamily]) -> Claim | None:
+    top = family_hits(text, families)[:MAX_ROLE_FAMILIES]
+    if not top:
         return None
-    top = sorted(hits, key=lambda hit: -hit[0])[:MAX_ROLE_FAMILIES]
     return Claim(
         field="role_families", value=[fid for _, fid, _ in top], quotes=[quote for _, _, quote in top]
     )
 
 
-def extract_claims(text: str, pack: MarketPack) -> list[Claim]:
-    found = [spoken_languages(text), locations(text), remote(text), role_families(text, pack)]
+def skills(text: str) -> Claim | None:
+    found = find_skills(text)
+    return Claim(field="skills", value=list(found), quotes=list(found.values())) if found else None
+
+
+def extract_claims(text: str, families: list[RoleFamily]) -> list[Claim]:
+    found = [
+        spoken_languages(text),
+        locations(text),
+        remote(text),
+        role_families(text, families),
+        skills(text),
+    ]
     return [claim for claim in found if claim is not None]

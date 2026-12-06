@@ -1,135 +1,921 @@
 {
   "id": "it",
-  "version": 1,
+  "version": 3,
   "name": "Italy",
   "country": "IT",
-  "locales": ["en", "it"],
+  "locales": [
+    "en",
+    "it"
+  ],
   "role_families": [
+    {
+      "id": "it",
+      "name": "IT and software",
+      "description": "Building, running and securing software, data and IT systems.",
+      "synonyms": {
+        "en": [
+          "software developer",
+          "software engineer",
+          "programmer",
+          "it specialist",
+          "it technician",
+          "systems administrator"
+        ],
+        "it": [
+          "sviluppatore software",
+          "programmatore",
+          "tecnico informatico",
+          "sistemista",
+          "consulente it"
+        ]
+      },
+      "keywords": [
+        "software",
+        "developer",
+        "it"
+      ],
+      "isco": [
+        "25",
+        "35"
+      ]
+    },
     {
       "id": "backend",
       "name": "Backend",
       "description": "Server-side services, APIs and the data stores behind them.",
       "synonyms": {
-        "en": ["backend developer", "backend engineer", "back-end developer", "back-end engineer", "server-side developer", "api developer"],
-        "it": ["sviluppatore backend", "sviluppatrice backend", "programmatore backend", "ingegnere backend"]
-      }
+        "en": [
+          "backend developer",
+          "backend engineer",
+          "back-end developer",
+          "back-end engineer",
+          "server-side developer",
+          "api developer"
+        ],
+        "it": [
+          "sviluppatore backend",
+          "sviluppatrice backend",
+          "programmatore backend",
+          "ingegnere backend"
+        ]
+      },
+      "keywords": [
+        "backend",
+        "back-end"
+      ],
+      "group": "it"
     },
     {
       "id": "frontend",
       "name": "Frontend",
       "description": "Browser user interfaces and the web client stack.",
       "synonyms": {
-        "en": ["frontend developer", "frontend engineer", "front-end developer", "front-end engineer", "ui developer", "web developer"],
-        "it": ["sviluppatore frontend", "sviluppatrice frontend", "programmatore frontend", "sviluppatore web"]
-      }
+        "en": [
+          "frontend developer",
+          "frontend engineer",
+          "front-end developer",
+          "front-end engineer",
+          "ui developer",
+          "web developer"
+        ],
+        "it": [
+          "sviluppatore frontend",
+          "sviluppatrice frontend",
+          "programmatore frontend",
+          "sviluppatore web"
+        ]
+      },
+      "keywords": [
+        "frontend",
+        "front-end"
+      ],
+      "group": "it",
+      "isco": [
+        "2513"
+      ]
     },
     {
       "id": "fullstack",
       "name": "Full-stack",
       "description": "Both server-side and client-side work on the same product.",
       "synonyms": {
-        "en": ["full-stack developer", "full stack developer", "fullstack developer", "full-stack engineer", "full stack engineer"],
-        "it": ["sviluppatore full stack", "sviluppatrice full stack", "programmatore full stack"]
-      }
+        "en": [
+          "full-stack developer",
+          "full stack developer",
+          "fullstack developer",
+          "full-stack engineer",
+          "full stack engineer"
+        ],
+        "it": [
+          "sviluppatore full stack",
+          "sviluppatrice full stack",
+          "programmatore full stack"
+        ]
+      },
+      "keywords": [
+        "full stack",
+        "fullstack"
+      ],
+      "group": "it"
     },
     {
       "id": "mobile",
       "name": "Mobile",
       "description": "Native or cross-platform apps for iOS and Android.",
       "synonyms": {
-        "en": ["mobile developer", "mobile engineer", "ios developer", "android developer", "ios engineer", "android engineer"],
-        "it": ["sviluppatore mobile", "sviluppatrice mobile", "sviluppatore ios", "sviluppatore android"]
-      }
+        "en": [
+          "mobile developer",
+          "mobile engineer",
+          "ios developer",
+          "android developer",
+          "ios engineer",
+          "android engineer"
+        ],
+        "it": [
+          "sviluppatore mobile",
+          "sviluppatrice mobile",
+          "sviluppatore ios",
+          "sviluppatore android"
+        ]
+      },
+      "keywords": [
+        "ios",
+        "android",
+        "mobile"
+      ],
+      "group": "it"
     },
     {
       "id": "platform",
       "name": "Platform / DevOps / SRE",
       "description": "Infrastructure, deployment, reliability and internal developer platforms.",
       "synonyms": {
-        "en": ["platform engineer", "devops engineer", "site reliability engineer", "sre", "infrastructure engineer", "cloud engineer"],
-        "it": ["ingegnere devops", "sistemista devops", "ingegnere cloud", "sistemista cloud"]
-      }
+        "en": [
+          "platform engineer",
+          "devops engineer",
+          "site reliability engineer",
+          "sre",
+          "infrastructure engineer",
+          "cloud engineer"
+        ],
+        "it": [
+          "ingegnere devops",
+          "sistemista devops",
+          "ingegnere cloud",
+          "sistemista cloud"
+        ]
+      },
+      "keywords": [
+        "devops",
+        "sre",
+        "platform engineer",
+        "cloud engineer"
+      ],
+      "group": "it",
+      "isco": [
+        "2522",
+        "2523",
+        "3513"
+      ]
     },
     {
       "id": "data_engineering",
       "name": "Data engineering",
       "description": "Pipelines, warehouses and the systems that move and store data.",
       "synonyms": {
-        "en": ["data engineer", "analytics engineer", "etl developer", "big data engineer"],
-        "it": ["ingegnere dei dati", "sviluppatore etl"]
-      }
+        "en": [
+          "data engineer",
+          "analytics engineer",
+          "etl developer",
+          "big data engineer"
+        ],
+        "it": [
+          "ingegnere dei dati",
+          "sviluppatore etl"
+        ]
+      },
+      "keywords": [
+        "data engineer"
+      ],
+      "group": "it",
+      "isco": [
+        "2521"
+      ]
     },
     {
       "id": "data_science",
       "name": "Data science and analytics",
       "description": "Statistical analysis, experimentation and reporting on data.",
       "synonyms": {
-        "en": ["data scientist", "data analyst", "business intelligence analyst", "bi developer"],
-        "it": ["analista dati", "analista di dati", "scienziato dei dati"]
-      }
+        "en": [
+          "data scientist",
+          "data analyst",
+          "business intelligence analyst",
+          "bi developer"
+        ],
+        "it": [
+          "analista dati",
+          "analista di dati",
+          "scienziato dei dati"
+        ]
+      },
+      "keywords": [
+        "data scientist",
+        "data analyst"
+      ],
+      "group": "it",
+      "isco": [
+        "2120"
+      ]
     },
     {
       "id": "ml_ai",
       "name": "ML / AI",
       "description": "Building, training and deploying machine learning and AI systems.",
       "synonyms": {
-        "en": ["machine learning engineer", "ml engineer", "ai engineer", "mlops engineer", "research engineer"],
-        "it": ["ingegnere machine learning", "ingegnere intelligenza artificiale", "sviluppatore ai"]
-      }
+        "en": [
+          "machine learning engineer",
+          "ml engineer",
+          "ai engineer",
+          "mlops engineer",
+          "research engineer"
+        ],
+        "it": [
+          "ingegnere machine learning",
+          "ingegnere intelligenza artificiale",
+          "sviluppatore ai"
+        ]
+      },
+      "keywords": [
+        "machine learning",
+        "ml engineer",
+        "ai engineer"
+      ],
+      "group": "it"
     },
     {
       "id": "qa",
       "name": "QA and test",
       "description": "Test automation, quality assurance and release verification.",
       "synonyms": {
-        "en": ["qa engineer", "test engineer", "test automation engineer", "sdet", "quality assurance engineer"],
-        "it": ["tester", "collaudatore software", "ingegnere qa"]
-      }
+        "en": [
+          "qa engineer",
+          "test engineer",
+          "test automation engineer",
+          "sdet",
+          "quality assurance engineer"
+        ],
+        "it": [
+          "tester",
+          "collaudatore software",
+          "ingegnere qa"
+        ]
+      },
+      "keywords": [
+        "qa",
+        "test automation"
+      ],
+      "group": "it"
     },
     {
       "id": "security",
       "name": "Security",
       "description": "Application, infrastructure and offensive or defensive security.",
       "synonyms": {
-        "en": ["security engineer", "application security engineer", "penetration tester", "security analyst"],
-        "it": ["esperto di sicurezza informatica", "analista sicurezza", "ingegnere sicurezza"]
-      }
+        "en": [
+          "security engineer",
+          "application security engineer",
+          "penetration tester",
+          "security analyst"
+        ],
+        "it": [
+          "esperto di sicurezza informatica",
+          "analista sicurezza",
+          "ingegnere sicurezza"
+        ]
+      },
+      "keywords": [
+        "security engineer",
+        "cybersecurity"
+      ],
+      "group": "it",
+      "isco": [
+        "2529"
+      ]
     },
     {
       "id": "embedded",
       "name": "Embedded",
       "description": "Firmware and software for devices and constrained hardware.",
       "synonyms": {
-        "en": ["embedded developer", "embedded engineer", "firmware engineer", "firmware developer"],
-        "it": ["sviluppatore embedded", "sviluppatore firmware", "programmatore embedded"]
-      }
+        "en": [
+          "embedded developer",
+          "embedded engineer",
+          "firmware engineer",
+          "firmware developer"
+        ],
+        "it": [
+          "sviluppatore embedded",
+          "sviluppatore firmware",
+          "programmatore embedded"
+        ]
+      },
+      "keywords": [
+        "embedded",
+        "firmware"
+      ],
+      "group": "it"
     },
     {
       "id": "engineering_management",
       "name": "Engineering management",
       "description": "Leading engineering teams: people, delivery and technical direction.",
       "synonyms": {
-        "en": ["engineering manager", "head of engineering", "vp of engineering", "cto", "tech lead manager"],
-        "it": ["responsabile sviluppo software", "responsabile tecnico", "direttore tecnico"]
-      }
+        "en": [
+          "engineering manager",
+          "head of engineering",
+          "vp of engineering",
+          "cto",
+          "tech lead manager"
+        ],
+        "it": [
+          "responsabile sviluppo software",
+          "responsabile tecnico",
+          "direttore tecnico"
+        ]
+      },
+      "keywords": [
+        "engineering manager",
+        "head of engineering",
+        "cto"
+      ],
+      "group": "it"
     },
     {
       "id": "product_management",
       "name": "Product management",
       "description": "Owning product direction, discovery and prioritisation.",
       "synonyms": {
-        "en": ["product manager", "product owner", "technical product manager"],
-        "it": ["responsabile di prodotto"]
-      }
+        "en": [
+          "product manager",
+          "product owner",
+          "technical product manager"
+        ],
+        "it": [
+          "responsabile di prodotto"
+        ]
+      },
+      "keywords": [
+        "product manager",
+        "product owner"
+      ],
+      "group": "it"
     },
     {
       "id": "solutions_engineering",
       "name": "Solutions / Sales engineering",
       "description": "Technical pre-sales, customer integrations and solution design.",
       "synonyms": {
-        "en": ["solutions engineer", "sales engineer", "solutions architect", "customer engineer"],
-        "it": ["tecnico prevendita", "consulente tecnico prevendita"]
-      }
+        "en": [
+          "solutions engineer",
+          "sales engineer",
+          "solutions architect",
+          "customer engineer"
+        ],
+        "it": [
+          "tecnico prevendita",
+          "consulente tecnico prevendita"
+        ]
+      },
+      "keywords": [
+        "solutions engineer",
+        "sales engineer",
+        "presales"
+      ],
+      "group": "it"
+    },
+    {
+      "id": "sales",
+      "name": "Sales",
+      "description": "Selling products or services to businesses or consumers, in the field or by phone.",
+      "synonyms": {
+        "en": [
+          "sales representative",
+          "sales agent",
+          "account executive",
+          "business development",
+          "sales manager",
+          "telesales"
+        ],
+        "it": [
+          "agente di commercio",
+          "commerciale",
+          "venditore",
+          "addetto vendite",
+          "consulente commerciale",
+          "agente plurimandatario",
+          "responsabile commerciale"
+        ]
+      },
+      "keywords": [
+        "sales",
+        "commerciale",
+        "vendite"
+      ],
+      "isco": [
+        "243",
+        "332",
+        "524",
+        "1221"
+      ]
+    },
+    {
+      "id": "customer_service",
+      "name": "Customer service",
+      "description": "Helping customers by phone, chat, email or at a desk.",
+      "synonyms": {
+        "en": [
+          "customer service",
+          "customer support",
+          "customer care",
+          "call center agent",
+          "help desk",
+          "receptionist"
+        ],
+        "it": [
+          "assistenza clienti",
+          "customer care",
+          "operatore call center",
+          "addetto front office",
+          "receptionist"
+        ]
+      },
+      "keywords": [
+        "customer service",
+        "assistenza clienti",
+        "customer care"
+      ],
+      "isco": [
+        "42"
+      ]
+    },
+    {
+      "id": "admin",
+      "name": "Administration and back office",
+      "description": "Office work: records, documents, scheduling and back-office support.",
+      "synonyms": {
+        "en": [
+          "office administrator",
+          "administrative assistant",
+          "back office",
+          "secretary",
+          "data entry",
+          "office clerk"
+        ],
+        "it": [
+          "impiegato amministrativo",
+          "impiegata amministrativa",
+          "addetto back office",
+          "segretaria",
+          "segreteria",
+          "addetta amministrazione"
+        ]
+      },
+      "keywords": [
+        "back office",
+        "amministrativo",
+        "segreteria"
+      ],
+      "isco": [
+        "41",
+        "44",
+        "334"
+      ]
+    },
+    {
+      "id": "marketing",
+      "name": "Marketing and communication",
+      "description": "Promoting brands and products: campaigns, digital marketing, PR and social media.",
+      "synonyms": {
+        "en": [
+          "marketing manager",
+          "digital marketing",
+          "marketing specialist",
+          "social media manager",
+          "public relations",
+          "communication specialist"
+        ],
+        "it": [
+          "responsabile marketing",
+          "addetto marketing",
+          "social media manager",
+          "ufficio stampa",
+          "comunicazione"
+        ]
+      },
+      "keywords": [
+        "marketing",
+        "comunicazione"
+      ],
+      "isco": [
+        "2431",
+        "2432"
+      ]
+    },
+    {
+      "id": "finance",
+      "name": "Finance and accounting",
+      "description": "Accounting, bookkeeping, controlling, auditing, banking and insurance work.",
+      "synonyms": {
+        "en": [
+          "accountant",
+          "bookkeeper",
+          "financial analyst",
+          "controller",
+          "auditor",
+          "payroll specialist"
+        ],
+        "it": [
+          "contabile",
+          "ragioniere",
+          "addetto contabilità",
+          "controller",
+          "revisore contabile",
+          "impiegato amministrativo contabile"
+        ]
+      },
+      "keywords": [
+        "accounting",
+        "contabilità",
+        "finance"
+      ],
+      "isco": [
+        "241",
+        "331",
+        "431"
+      ]
+    },
+    {
+      "id": "hr",
+      "name": "Human resources",
+      "description": "Recruiting, training, payroll and looking after employees.",
+      "synonyms": {
+        "en": [
+          "recruiter",
+          "hr manager",
+          "hr specialist",
+          "talent acquisition",
+          "human resources"
+        ],
+        "it": [
+          "selezionatore",
+          "addetto risorse umane",
+          "responsabile risorse umane",
+          "recruiter",
+          "hr generalist"
+        ]
+      },
+      "keywords": [
+        "hr",
+        "risorse umane",
+        "recruiter"
+      ],
+      "isco": [
+        "2423",
+        "1212",
+        "3333"
+      ]
+    },
+    {
+      "id": "logistics",
+      "name": "Logistics and warehouse",
+      "description": "Moving and storing goods: warehouses, shipping, stock and supply chain.",
+      "synonyms": {
+        "en": [
+          "warehouse worker",
+          "warehouse operative",
+          "logistics coordinator",
+          "forklift operator",
+          "picker",
+          "supply chain"
+        ],
+        "it": [
+          "magazziniere",
+          "addetto magazzino",
+          "carrellista",
+          "mulettista",
+          "responsabile logistica",
+          "addetto logistica"
+        ]
+      },
+      "keywords": [
+        "magazzino",
+        "logistica",
+        "warehouse"
+      ],
+      "isco": [
+        "432",
+        "9333",
+        "1324"
+      ]
+    },
+    {
+      "id": "retail",
+      "name": "Retail and shops",
+      "description": "Working in shops and stores: sales floor, tills, shelves and store management.",
+      "synonyms": {
+        "en": [
+          "shop assistant",
+          "sales associate",
+          "cashier",
+          "store manager",
+          "retail assistant",
+          "shelf stacker"
+        ],
+        "it": [
+          "commesso",
+          "commessa",
+          "cassiere",
+          "cassiera",
+          "addetto vendita",
+          "scaffalista",
+          "responsabile punto vendita"
+        ]
+      },
+      "keywords": [
+        "retail",
+        "commesso",
+        "negozio"
+      ],
+      "isco": [
+        "522",
+        "523",
+        "9334",
+        "142"
+      ]
+    },
+    {
+      "id": "hospitality",
+      "name": "Hospitality and food service",
+      "description": "Hotels, restaurants, bars and catering.",
+      "synonyms": {
+        "en": [
+          "chef",
+          "cook",
+          "waiter",
+          "waitress",
+          "bartender",
+          "hotel receptionist",
+          "housekeeper",
+          "kitchen assistant"
+        ],
+        "it": [
+          "cuoco",
+          "cuoca",
+          "cameriere",
+          "cameriera",
+          "barista",
+          "aiuto cuoco",
+          "receptionist hotel",
+          "addetto alla ristorazione"
+        ]
+      },
+      "keywords": [
+        "cuoco",
+        "cameriere",
+        "ristorazione"
+      ],
+      "isco": [
+        "512",
+        "513",
+        "515",
+        "941",
+        "4224",
+        "141"
+      ]
+    },
+    {
+      "id": "healthcare",
+      "name": "Healthcare",
+      "description": "Caring for patients and health: nurses, doctors, care workers, pharmacists and therapists.",
+      "synonyms": {
+        "en": [
+          "nurse",
+          "registered nurse",
+          "doctor",
+          "care worker",
+          "healthcare assistant",
+          "pharmacist",
+          "physiotherapist"
+        ],
+        "it": [
+          "infermiere",
+          "infermiera",
+          "medico",
+          "oss",
+          "operatore socio sanitario",
+          "farmacista",
+          "fisioterapista"
+        ]
+      },
+      "keywords": [
+        "infermiere",
+        "oss",
+        "sanità"
+      ],
+      "isco": [
+        "22",
+        "32",
+        "532"
+      ]
+    },
+    {
+      "id": "education",
+      "name": "Education and training",
+      "description": "Teaching and caring for children and learners at any level.",
+      "synonyms": {
+        "en": [
+          "teacher",
+          "tutor",
+          "trainer",
+          "teaching assistant",
+          "nursery teacher",
+          "lecturer"
+        ],
+        "it": [
+          "insegnante",
+          "docente",
+          "educatore",
+          "educatrice",
+          "formatore",
+          "maestra"
+        ]
+      },
+      "keywords": [
+        "insegnante",
+        "docente",
+        "teacher"
+      ],
+      "isco": [
+        "23",
+        "531"
+      ]
+    },
+    {
+      "id": "trades_construction",
+      "name": "Trades and construction",
+      "description": "Building, installing and repairing: construction, electrical, plumbing and mechanics.",
+      "synonyms": {
+        "en": [
+          "electrician",
+          "plumber",
+          "bricklayer",
+          "carpenter",
+          "mechanic",
+          "welder",
+          "construction worker",
+          "maintenance technician"
+        ],
+        "it": [
+          "elettricista",
+          "idraulico",
+          "muratore",
+          "carpentiere",
+          "meccanico",
+          "saldatore",
+          "manutentore",
+          "operaio edile"
+        ]
+      },
+      "keywords": [
+        "elettricista",
+        "idraulico",
+        "manutentore"
+      ],
+      "isco": [
+        "71",
+        "72",
+        "74",
+        "931"
+      ]
+    },
+    {
+      "id": "design_content",
+      "name": "Design and content",
+      "description": "Creating visual design, writing, editing, photography and media content.",
+      "synonyms": {
+        "en": [
+          "graphic designer",
+          "content writer",
+          "copywriter",
+          "editor",
+          "journalist",
+          "photographer",
+          "video editor"
+        ],
+        "it": [
+          "grafico",
+          "grafica",
+          "copywriter",
+          "redattore",
+          "giornalista",
+          "fotografo",
+          "video maker"
+        ]
+      },
+      "keywords": [
+        "designer",
+        "grafico",
+        "copywriter"
+      ],
+      "isco": [
+        "2163",
+        "2166",
+        "264",
+        "265",
+        "343"
+      ]
+    },
+    {
+      "id": "operations_manufacturing",
+      "name": "Operations and manufacturing",
+      "description": "Producing goods: production lines, machine operation, assembly and quality control.",
+      "synonyms": {
+        "en": [
+          "production operator",
+          "machine operator",
+          "assembly worker",
+          "factory worker",
+          "production manager",
+          "quality inspector"
+        ],
+        "it": [
+          "operaio",
+          "operaia",
+          "addetto alla produzione",
+          "operatore macchine",
+          "assemblatore",
+          "conduttore di linea",
+          "responsabile di produzione"
+        ]
+      },
+      "keywords": [
+        "produzione",
+        "operaio",
+        "production"
+      ],
+      "isco": [
+        "81",
+        "82",
+        "75",
+        "932",
+        "132"
+      ]
+    },
+    {
+      "id": "drivers_transport",
+      "name": "Drivers and transport",
+      "description": "Driving and transporting people or goods: trucks, vans, buses and deliveries.",
+      "synonyms": {
+        "en": [
+          "truck driver",
+          "delivery driver",
+          "van driver",
+          "bus driver",
+          "courier",
+          "driver"
+        ],
+        "it": [
+          "autista",
+          "camionista",
+          "autista patente c",
+          "corriere",
+          "fattorino",
+          "conducente"
+        ]
+      },
+      "keywords": [
+        "autista",
+        "driver",
+        "camionista"
+      ],
+      "isco": [
+        "83",
+        "9331",
+        "9332"
+      ]
+    }
+  ],
+  "companies": [
+    {
+      "name": "Prima Assicurazioni",
+      "ats": "lever",
+      "slug": "prima"
+    },
+    {
+      "name": "Musixmatch",
+      "ats": "lever",
+      "slug": "musixmatch"
     }
   ]
 }

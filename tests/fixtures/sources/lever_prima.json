@@ -1,0 +1,22 @@
+[
+  {
+    "id": "aaaa-1",
+    "text": "Senior Backend Engineer",
+    "categories": {
+      "location": "Milano",
+      "commitment": "Permanent",
+      "team": "Tech"
+    },
+    "workplaceType": "hybrid",
+    "hostedUrl": "https://jobs.eu.lever.co/prima/aaaa-1",
+    "createdAt": 1763978400000,
+    "descriptionPlain": "Build the insurance platform.",
+    "salaryRange": {
+      "min": 55000,
+      "max": 70000,
+      "currency": "EUR",
+      "interval": "per-year-salary"
+    },
+    "country": "IT"
+  }
+]

@@ -12,8 +12,10 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Nicholas Wieland" }]
 dependencies = [
+    "fastembed>=0.9.1",
     "httpx>=0.29.0",
     "mcp>=2.3.0",
+    "numpy>=2.5.5",
     "platformdirs>=4.14.8",
     "pydantic>=2.14.4",
     "pypdf>=7.2.0",
@@ -25,6 +27,12 @@ dependencies = [
 
 [project.scripts]
 wwft = "wwft.cli:main"
+
+[project.entry-points."wwft.sources"]
+adzuna = "wwft.sources.adzuna:Adzuna"
+arbeitnow = "wwft.sources.arbeitnow:Arbeitnow"
+lever = "wwft.sources.lever:Lever"
+remotive = "wwft.sources.remotive:Remotive"
 
 [project.entry-points."wwft.packs"]
 it = "wwft.packs:italy"

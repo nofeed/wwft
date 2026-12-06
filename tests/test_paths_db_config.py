@@ -38,11 +38,12 @@ def test_migrations_run_once_and_set_user_version():
 
 def test_failed_migration_rolls_back(monkeypatch):
     conn = db.open_db(resolve_paths())
+    latest = db.migrations()[-1][0]
     monkeypatch.setattr(db, "migrations", lambda: [(99, "CREATE TABLE half (x);\nNOT SQL;")])
     with pytest.raises(sqlite3.Error):
         db.migrate(conn)
     assert conn.execute("SELECT count(*) FROM sqlite_master WHERE name = 'half'").fetchone()[0] == 0
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == latest
     conn.close()
 
 

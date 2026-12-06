@@ -8,7 +8,7 @@ from wwft.paths import Paths
 
 
 def now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 def migrations() -> list[tuple[int, str]]:

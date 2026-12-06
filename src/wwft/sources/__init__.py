@@ -4,32 +4,50 @@ A source package registers its adapter class as an entry point:
 
     [project.entry-points."wwft.sources"]
     mysource = "mypackage.adapter:MySource"
+
+An adapter declares what it covers: `countries` (code -> currency) it can search in, `remote` if it
+carries remote jobs, or `ats` if it reads one company's career board at a time. Feed adapters set
+`feed_interval`: they return their whole feed, which is cached and searched locally.
 """
 
+import html
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from importlib.metadata import entry_points
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import httpx
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, ValidationError
+
+from wwft.packs import Company
 
 GROUP = "wwft.sources"
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
+REMOTE_SCOPE = "remote"
 
-RemoteType = Literal["onsite", "hybrid", "remote", "unknown"]
+WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]
+
+_REMOTE_WORDS = re.compile(r"\b(?:full(?:y)? remote|100% remote|remote first|da remoto|telelavoro)\b", re.I)
+_HYBRID_WORDS = re.compile(r"\b(?:hybrid|ibrido|ibrida)\b", re.I)
+_TAGS = re.compile(r"<[^>]+>")
 
 
 class SourceError(Exception):
     pass
 
 
+SOURCE_ERRORS = (httpx.HTTPError, TimeoutError, SourceError, ValidationError, ValueError, KeyError)
+
+
 class SearchQuery(BaseModel):
+    """What one adapter call should fetch: a country, the remote market, or one company board."""
+
     query: str = ""
-    countries: list[str] = Field(default_factory=list)
-    remote: Literal["onsite", "hybrid", "remote", "any"] = "any"
+    keywords: list[str] = Field(default_factory=list)
+    country: str | None = None
+    company: Company | None = None
     posted_within_days: int | None = Field(default=None, ge=1)
     limit: int = Field(default=50, ge=1, le=200)
 
@@ -42,13 +60,15 @@ class JobListing(BaseModel):
     company: str | None = None
     location: str | None = None
     country: str | None = None
-    remote: RemoteType = "unknown"
+    remote: WorkMode = "unknown"
+    hiring_region: str | None = None
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
     employment_type: str | None = None
     posted_at: date | None = None
     description: str = ""
+    raw: dict[str, Any] = Field(default_factory=dict, repr=False)
 
 
 class SourceAdapter(ABC):
@@ -59,6 +79,10 @@ class SourceAdapter(ABC):
     terms_url: ClassVar[str]
     legal_basis: ClassVar[str]
     key_fields: ClassVar[tuple[str, ...]] = ()
+    countries: ClassVar[Mapping[str, str]] = {}
+    remote: ClassVar[bool] = False
+    ats: ClassVar[str | None] = None
+    feed_interval: ClassVar[timedelta | None] = None
 
     def __init__(self, keys: Mapping[str, str], client: httpx.AsyncClient) -> None:
         self.keys = keys
@@ -66,6 +90,20 @@ class SourceAdapter(ABC):
 
     @abstractmethod
     async def search(self, query: SearchQuery) -> list[JobListing]: ...
+
+
+def html_to_text(markup: str) -> str:
+    return " ".join(html.unescape(_TAGS.sub(" ", markup)).split())
+
+
+def work_mode(*texts: str | None) -> WorkMode:
+    """On-site, hybrid or remote only when the listing says so; unknown otherwise."""
+    joined = " ".join(text for text in texts if text)
+    if _HYBRID_WORDS.search(joined):
+        return "hybrid"
+    if _REMOTE_WORDS.search(joined):
+        return "remote"
+    return "unknown"
 
 
 def discover_sources() -> dict[str, type[SourceAdapter]]:
