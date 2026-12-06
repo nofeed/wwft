@@ -9,7 +9,7 @@ import pytest
 from wwft import config, db
 from wwft.budget import last_fetch
 from wwft.paths import resolve_paths
-from wwft.settings import current, unreported_changes
+from wwft.settings import current, mark_setup_complete, unreported_changes, write_preference
 
 
 def test_wwft_home_overrides_all_three_folders(wwft_home):
@@ -155,6 +155,22 @@ def test_upgrading_a_brief_1_database(monkeypatch):
     with closing(sqlite3.connect(paths.db_file.with_name("wwft.db.bak-4"))) as backup:
         assert backup.execute("PRAGMA user_version").fetchone()[0] == 4
     assert sorted(p.name for p in paths.data_dir.glob("wwft.db.bak-*")) == ["wwft.db.bak-4"]
+
+
+@pytest.mark.parametrize(("setup_done", "notices"), [(True, {"work_rights.unset": ["EU"]}), (False, {})])
+def test_an_existing_setup_is_told_once_that_work_rights_is_unset(monkeypatch, setup_done, notices):
+    paths = resolve_paths()
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] <= 8])
+    conn = db.open_db(paths)
+    write_preference(conn, "locations", ["Torino"], "user", None)
+    if setup_done:
+        mark_setup_complete(conn)
+    conn.close()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    conn = db.open_db(paths)
+    assert db.pop_notices(conn) == notices
+    conn.close()
 
 
 def test_a_second_process_waits_for_the_upgrade_and_finds_nothing_left(monkeypatch):

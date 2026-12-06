@@ -97,7 +97,7 @@ async def test_arbeitnow_pages_and_keeps_only_remote_jobs_for_the_remote_market(
     assert routes["arbeitnow"].call_count == 2
     assert [(j.source_id, j.hiring_region) for j in remote] == [
         ("backend-remote-1", None),
-        ("platform-remote-2", "Worldwide"),
+        ("platform-remote-2", None),  # "Worldwide" in the location field restricts nothing
     ]
     assert len(await _search(source_client, Arbeitnow, SearchQuery(country="de"))) == 3
 
@@ -191,6 +191,19 @@ async def test_lever_keeps_only_yearly_pay(source_client):
     assert (yearly.salary_min, yearly.currency) == (55000, "EUR")
     assert (by_hour.salary_min, by_hour.salary_max, by_hour.currency) == (None, None, None)
     assert (by_month.salary_min, by_month.currency) == (None, None)
+
+
+@respx.mock
+async def test_a_remote_lever_job_states_a_region_only_when_it_says_so(source_client):
+    posting = fixture("lever_prima.json")[0] | {"workplaceType": "remote"}
+    office = posting | {"categories": posting["categories"] | {"location": "London, United Kingdom"}}
+    stated = [posting | {"id": text, "categories": posting["categories"] | {"location": text}}
+              for text in ("Remote - UK", "UK only", "Remote")]  # fmt: skip
+    respx.get("https://api.eu.lever.co/v0/postings/prima").respond(json=[office, *stated])
+    found = await _search(
+        source_client, Lever, SearchQuery(company=PRIMA.model_copy(update={"region": "eu"}))
+    )
+    assert [job.hiring_region for job in found] == [None, "Remote - UK", "UK only", None]
 
 
 @respx.mock

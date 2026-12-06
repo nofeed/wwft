@@ -12,6 +12,7 @@ from wwft.sources import (
     SourceError,
     SourceInfo,
     WorkMode,
+    stated_region,
 )
 
 HOSTS = {"global": "https://api.lever.co", "eu": "https://api.eu.lever.co"}
@@ -70,7 +71,7 @@ class Lever(SourceAdapter):
             location=categories.get("location"),
             country=raw.get("country"),
             remote=workplace,
-            hiring_region=categories.get("location") if workplace == "remote" else None,
+            hiring_region=stated_region(categories.get("location")) if workplace == "remote" else None,
             salary_min=salary.get("min"),
             salary_max=salary.get("max"),
             currency=salary.get("currency"),

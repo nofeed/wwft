@@ -23,6 +23,7 @@ from pydantic import (
 )
 
 from wwft.claims import normalize
+from wwft.eligibility import place_keys
 from wwft.messages import t
 from wwft.paths import resolve_paths
 
@@ -117,6 +118,15 @@ class MarketPack(BaseModel):
     places: list[Place] = Field(default_factory=list)
     salary: SalaryConvention | None = None
     places_source: str | None = None
+    # More names for core's countries and hiring regions (country code or region id -> names).
+    region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _names_known_places(self) -> "MarketPack":
+        unknown = sorted(set(self.region_names) - place_keys())
+        if unknown:
+            raise ValueError(f"region_names names no country or region wwft knows: {', '.join(unknown)}")
+        return self
 
     def family_ids(self) -> list[str]:
         return [family.id for family in self.role_families]
@@ -158,6 +168,10 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
         "role_families": list(families.values()),
         "work_mode_phrases": phrases,
         "companies": _boards(base.companies, extra.companies),
+        "region_names": {
+            key: _union(base.region_names.get(key, []), extra.region_names.get(key, []))
+            for key in base.region_names | extra.region_names
+        },
     }
     return base.model_copy(update=update)
 

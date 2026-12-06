@@ -13,6 +13,7 @@ PLUGIN = {
     "locales": ["it", "de"],
     "work_mode_phrases": {"remote": ["vollständig remote"], "hybrid": ["ibrido"]},
     "companies": [{"name": "Prima again", "ats": "lever", "slug": "prima"}],
+    "region_names": {"de": ["Tyskland"], "europe": ["Europa"]},
     "role_families": [
         {
             "id": "backend",
@@ -104,6 +105,9 @@ def test_plugins_extend_a_pack_without_removing_anything(monkeypatch):
     assert pack.work_mode_phrases.remote[-1] == "vollständig remote"
     assert pack.work_mode_phrases.hybrid.count("ibrido") == 1
     assert [c.name for c in pack.companies if c.slug == "prima"] == ["Prima Assicurazioni"]
+    assert pack.region_names == {"de": ["Tyskland"], "europe": ["Europa"]}
+    merged = packs._merge(pack, pack.model_copy(update={"region_names": {"de": ["Saksa", "Tyskland"]}}))
+    assert merged.region_names == {"de": ["Tyskland", "Saksa"], "europe": ["Europa"]}
 
 
 def broken_pack():
@@ -115,6 +119,16 @@ def broken_pack():
 def test_a_broken_plugin_pack_is_a_pack_error(monkeypatch):
     _entry_points(monkeypatch, EntryPoint("it", "test_packs:broken_pack", packs.GROUP))
     with pytest.raises(PackError, match="role family empty has no synonyms"):
+        load_pack("it")
+
+
+def unknown_place_pack():
+    return PLUGIN | {"region_names": {"narnia": ["Narnia"]}}
+
+
+def test_a_pack_names_only_places_core_knows(monkeypatch):
+    _entry_points(monkeypatch, EntryPoint("it", "test_packs:unknown_place_pack", packs.GROUP))
+    with pytest.raises(PackError, match="region_names names no country or region wwft knows: narnia"):
         load_pack("it")
 
 

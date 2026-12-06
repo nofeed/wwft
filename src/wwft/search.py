@@ -18,8 +18,8 @@ from wwft.budget import Budget, RecordingClient, last_fetch, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
 from wwft.db import now, pop_notices
-from wwft.eligibility import restriction
-from wwft.messages import t
+from wwft.eligibility import Places, hiring_places, region_verdict
+from wwft.messages import Message, t
 from wwft.onboarding import prefill_skills
 from wwft.packs import (
     Company,
@@ -67,7 +67,6 @@ ACCEPTED_WORK_MODES = {"remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
 COMPANY_BOARDS = "company boards"
 NO_COVERAGE = "no coverage declared"
 FILTER_FIELDS: tuple[Filter, ...] = get_args(Filter)
-QUOTED_REASON = re.compile(r'(?P<reason>.+?): (?P<quote>".*")')
 log = logging.getLogger(__name__)
 
 
@@ -304,17 +303,17 @@ class Judge:
     filters: SearchFilters
     families: list[Any]
     work_rights: list[str]  # empty: no remote job is set aside for its region
+    places: Places
     query_ids: set[int] | None
     skills: set[str]
     today: date
 
-    def verdict(self, job: dict[str, Any]) -> tuple[str | None, list[str]]:
+    def verdict(self, job: dict[str, Any]) -> tuple[Message | None, list[Message]]:
         """(reason it is set aside, or None) and the flags it is shown with."""
-        flags: list[str] = []
+        flags: list[Message] = []
         if job["disagree"]:
-            flags.append(
-                t("job.sources_disagree", "sources disagree: {fields}", fields=", ".join(job["disagree"]))
-            )
+            fields = ", ".join(job["disagree"])
+            flags.append(Message.of("job.sources_disagree", "sources disagree: {fields}", fields=fields))
         checks = (
             self._region,
             self._query,
@@ -331,20 +330,22 @@ class Judge:
                 return reason, flags
         return None, flags
 
-    def _region(self, job: dict[str, Any], flags: list[str]) -> str | None:
+    def _region(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if job["remote"] != "remote" or not self.work_rights:
             return None
-        stated = restriction(job["hiring_region"], self.work_rights)
-        return t("job.region_restricted", 'region restricted: "{region}"', region=stated) if stated else None
+        verdict = region_verdict(job["hiring_region"], self.work_rights, self.places)
+        stated = (job["hiring_region"] or "").strip()
+        if verdict == "unrecognised":
+            flags.append(Message.of("job.region_unrecognised", "hiring region not recognised", stated))
+        restricted = verdict == "restricted"
+        return Message.of("job.region_restricted", "region restricted", stated) if restricted else None
 
-    def _query(self, job: dict[str, Any], flags: list[str]) -> str | None:
-        return (
-            "does not match the query"
-            if self.query_ids is not None and job["id"] not in self.query_ids
-            else None
-        )
+    def _query(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        if self.query_ids is None or job["id"] in self.query_ids:
+            return None
+        return Message.of("job.no_query_match", "does not match the query")
 
-    def _family(self, job: dict[str, Any], flags: list[str]) -> str | None:
+    def _family(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if not self.filters.role_families:
             return None
         hits = {family_id for _, family_id, _ in family_hits(job["title"], self.families)}
@@ -352,52 +353,56 @@ class Judge:
         if hits & wanted:
             return None
         if not hits or hits & groups_of(wanted, self.families):
-            flags.append("role family unclear")
+            flags.append(Message.of("job.family_unclear", "role family unclear"))
             return None
-        return "other role family"
+        return Message.of("job.other_family", "other role family")
 
-    def _stack(self, job: dict[str, Any], flags: list[str]) -> str | None:
+    def _stack(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         needed = required_stack(job["title"], job["description"]) if self.skills else set()
         if not needed or needed & self.skills:
             return None
-        return f"needs {' or '.join(sorted(display(s) for s in needed))}, not on your resume"
+        stack = " or ".join(sorted(display(s) for s in needed))
+        return Message.of("job.needs_stack", "needs {stack}, not on your resume", stack=stack)
 
-    def _work_mode(self, job: dict[str, Any], flags: list[str]) -> str | None:
+    def _work_mode(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         accepted = ACCEPTED_WORK_MODES.get(self.filters.remote or "any")
         if accepted is None:
             return None
         if job["remote"] == "unknown":
-            flags.append("work mode not stated")
+            flags.append(Message.of("job.work_mode_unknown", "work mode not stated"))
             return None
-        return None if job["remote"] in accepted else f"not {' or '.join(sorted(accepted))}"
+        modes = " or ".join(sorted(accepted))
+        return None if job["remote"] in accepted else Message.of("job.work_mode", "not {modes}", modes=modes)
 
-    def _location(self, job: dict[str, Any], flags: list[str]) -> str | None:
+    def _location(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if not self.filters.locations or job["remote"] == "remote":
             return None
         if not job["location"]:
-            flags.append("location not stated")
+            flags.append(Message.of("job.location_unknown", "location not stated"))
             return None
         where = normalize(job["location"])
         named = any(
             re.search(rf"(?<!\w){re.escape(normalize(p))}(?!\w)", where) for p in self.filters.locations
         )
-        return None if named else "outside your locations"
+        return None if named else Message.of("job.outside_locations", "outside your locations")
 
-    def _salary(self, job: dict[str, Any], flags: list[str]) -> str | None:
+    def _salary(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         top = job["salary_max"] or job["salary_min"]
         if self.filters.salary_min is None or top is None or job["currency"] != self.filters.currency:
             return None
-        return "below your salary floor" if top < self.filters.salary_min else None
+        below = top < self.filters.salary_min
+        return Message.of("job.below_floor", "below your salary floor") if below else None
 
-    def _age(self, job: dict[str, Any], flags: list[str]) -> str | None:
+    def _age(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         days = self.filters.posted_within_days
         if days is None or not job["posted_at"]:
             return None
         cutoff = self.today - timedelta(days=days)
-        return f"posted more than {days} days ago" if date.fromisoformat(job["posted_at"]) < cutoff else None
+        old = date.fromisoformat(job["posted_at"]) < cutoff
+        return Message.of("job.too_old", "posted more than {days} days ago", days=days) if old else None
 
 
-def _row(job: dict[str, Any], flags: list[str], names: dict[str, str]) -> dict[str, Any]:
+def _row(job: dict[str, Any], flags: list[Message], names: dict[str, str]) -> dict[str, Any]:
     salary = None
     if job["salary_min"] or job["salary_max"]:
         low, high = (f"{amount:.0f}" if amount else "?" for amount in (job["salary_min"], job["salary_max"]))
@@ -415,7 +420,7 @@ def _row(job: dict[str, Any], flags: list[str], names: dict[str, str]) -> dict[s
             {"name": names.get(item["source"], item["source"]), "url": item["url"]}
             for item in job["listings"]
         ],
-        "flags": flags,
+        "flags": [flag.render() for flag in flags],
     }
 
 
@@ -559,20 +564,29 @@ def _page(search_id: str, start: int, limit: int, body: dict[str, Any]) -> dict[
 
 
 def _notices(store: Store) -> list[str]:
-    """What wwft did on its own since the last result, once."""
-    merged = pop_notices(store.conn).get("jobs.merged")
-    message = "{count} duplicate jobs merged: names now match without accents"
-    return [t("notice.jobs_merged", message, count=merged)] if merged else []
+    """What wwft did on its own since the last result, or needs you to know, once."""
+    found, notices = pop_notices(store.conn), []
+    if merged := found.get("jobs.merged"):
+        message = "{count} duplicate jobs merged: names now match without accents"
+        notices.append(t("notice.jobs_merged", message, count=merged))
+    if "work_rights.unset" in found and current(store.conn, "work_rights") is None:
+        suggested = ", ".join(found["work_rights.unset"])
+        hint = f"your locations suggest {suggested}" if suggested else "for example EU, or a country code"
+        message = (
+            "work_rights is not set, so no remote job is set aside for the region it hires from. "
+            "Set it with update_preferences ({hint})."
+        )
+        notices.append(t("notice.work_rights_unset", message, hint=hint))
+    return notices
 
 
-def _summary(reasons: Counter[str]) -> dict[str, int]:
+def _summary(reasons: Counter[Message]) -> dict[str, int]:
     """One line per reason; a reason quoting listings lists each wording with its count."""
     counts, quotes = Counter[str](), defaultdict[str, list[str]](list)
     for reason, count in reasons.items():
-        found = QUOTED_REASON.fullmatch(reason)
-        general = found["reason"] if found else reason
+        general = reason.general()
         counts[general] += count
-        quotes[general] += [found["quote"] + (f" x{count}" if count > 1 else "")] if found else []
+        quotes[general] += [f'"{reason.quote}"' + (f" x{count}" if count > 1 else "")] if reason.quote else []
     return {f"{r} ({', '.join(quotes[r])})" if quotes[r] else r: n for r, n in counts.items()}
 
 
@@ -583,6 +597,7 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack]) -> Jud
         filters.model_copy(update={"locations": places}),
         all_families(packs),
         (current(store.conn, "work_rights") or []) if respect else [],
+        hiring_places(pack.region_names for pack in packs),
         jobs.matching_ids(store.conn, filters.query) if filters.query.strip() else None,
         set(current(store.conn, "skills") or []),
         date.today(),
@@ -604,7 +619,7 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
     candidates = sorted(jobs.load_jobs(store.conn, ids), key=lambda j: j["posted_at"] or "", reverse=True)
     judge = _judge(store, filters, packs)
     names = {name: found.adapter.info.name for name, found in discover_sources().items()}
-    passed, set_aside = [], Counter[str]()
+    passed, set_aside = [], Counter[Message]()
     for job in candidates:
         reason, flags = judge.verdict(job)
         if reason:

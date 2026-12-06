@@ -37,6 +37,8 @@ Filter = Literal["query", "role_families", "locations", "remote", "salary_min", 
 RawJob = dict[str, Any]
 
 _TAGS = re.compile(r"<[^>]+>")
+_REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
+_ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -174,6 +176,14 @@ class Installed:
     adapter: type[SourceAdapter]
     origin: Origin
     version: str
+
+
+def stated_region(location: str | None) -> str | None:
+    """A location that says where a remote hire may be ("Remote - UK", "UK only"); an office location
+    ("London, United Kingdom") or a bare "Remote" says nothing about it."""
+    text = (location or "").strip()
+    places = _REMOTE.sub("", text).strip(" -,:/()")
+    return text if places and (_REMOTE.search(text) or _ONLY.search(text)) else None
 
 
 def html_to_text(markup: str) -> str:

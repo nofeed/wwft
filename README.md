@@ -77,9 +77,13 @@ skipped with "rate limited until" a time (feeds serve their cache), and one sour
 the others. Remote-only boards run when `remote` is anything but `onsite`. A remote job is
 not tied to your markets: it is set aside only when the region its source states names countries or
 regions none of which cover your `work_rights` ("USA Only" for someone with EU rights), and the
-reason quotes that wording. Worldwide, Europe, EU or no stated region pass; with `work_rights` unset
-or `remote.respect_region_restrictions` off, nothing is set aside for region. Setup proposes
-`work_rights` from your locations (Milano suggests EU) and stores it only when you confirm it.
+reason quotes that wording. Worldwide, Europe, EU or no stated region pass (EEA and Swiss rights
+satisfy an EU ad); a region naming no place wwft knows is shown with the flag "hiring region not
+recognised". Only a stated remote region counts: an office location ("London, United Kingdom") is
+not one. Places are every ISO country plus regions such as EMEA, LATAM or APAC, named in English and
+Italian; packs can add names. With `work_rights` unset or `remote.respect_region_restrictions` off,
+nothing is set aside for region. Setup proposes `work_rights` from your locations (Milano suggests
+EU; Norway would suggest EEA) and stores it only when you confirm it.
 Nothing is guessed and nothing is dropped silently: every search reports how many jobs it set aside and why, which saved preferences it
 applied, and the status of every source, with the filters a source couldn't apply itself (wwft
 applies those locally; the response lists them as approximate).

@@ -14,7 +14,10 @@ from support.source_mocks import fixture, mock_sources
 
 import wwft.search as search
 from wwft import embeddings
+from wwft.db import set_notice
+from wwft.eligibility import hiring_places
 from wwft.jobs import save_listings
+from wwft.messages import Message
 from wwft.search import NO_COVERAGE, Judge, SearchFilters, plan, search_jobs
 from wwft.server import build_server
 from wwft.settings import (
@@ -293,16 +296,25 @@ def test_own_companies_add_boards(in_italy):
     assert [t.scope for t in tasks if t.adapter.info.id == "lever"] == ["prima", "musixmatch", "acme"]
 
 
+def _judged(judge, job):
+    """The verdict as the user reads it."""
+    reason, flags = judge.verdict(job)
+    return (reason.render() if reason else None), [flag.render() for flag in flags]
+
+
+def _judge(filters, work_rights=()):
+    return Judge(filters, [], list(work_rights), hiring_places([]), None, set(), date.today())
+
+
 def test_age_and_work_mode_checks():
-    filters = SearchFilters(posted_within_days=7, remote="hybrid")
-    judge = Judge(filters, [], [], None, set(), date.today())
+    judge = _judge(SearchFilters(posted_within_days=7, remote="hybrid"))
     today = date.today().isoformat()
     old = (date.today() - timedelta(days=30)).isoformat()
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,
            "salary_max": None, "currency": None, "hiring_region": None, "disagree": []}  # fmt: skip
-    assert judge.verdict(job | {"posted_at": today}) == ("not hybrid or remote", [])
-    assert judge.verdict(job | {"posted_at": old, "remote": "remote"}) == ("posted more than 7 days ago", [])
-    assert judge.verdict(job | {"posted_at": None, "remote": "unknown", "location": None}) == (
+    assert _judged(judge, job | {"posted_at": today}) == ("not hybrid or remote", [])
+    assert _judged(judge, job | {"posted_at": old, "remote": "remote"}) == ("posted more than 7 days ago", [])
+    assert _judged(judge, job | {"posted_at": None, "remote": "unknown", "location": None}) == (
         None, ["work mode not stated"],
     )  # fmt: skip
 
@@ -410,12 +422,11 @@ async def test_an_unknown_role_family_filter_is_refused(ready):
 
 
 def test_place_names_match_whole_words_only():
-    filters = SearchFilters(locations=["rome", "roma"])
-    judge = Judge(filters, [], [], None, set(), date.today())
+    judge = _judge(SearchFilters(locations=["rome", "roma"]))
     job = {"id": 1, "title": "x", "remote": "onsite", "salary_min": None, "salary_max": None,
            "currency": None, "hiring_region": None, "posted_at": None, "disagree": []}  # fmt: skip
-    assert judge.verdict(job | {"location": "Bologna, Emilia-Romagna"})[0] == "outside your locations"
-    assert judge.verdict(job | {"location": "Roma, Lazio"})[0] is None
+    assert _judged(judge, job | {"location": "Bologna, Emilia-Romagna"})[0] == "outside your locations"
+    assert _judged(judge, job | {"location": "Roma, Lazio"})[0] is None
 
 
 @respx.mock
@@ -505,25 +516,28 @@ def _remote_job(region):
 
 
 @pytest.mark.parametrize(
-    ("region", "reason"),
+    ("region", "verdict"),
     [
-        (None, None),
-        ("Worldwide", None),
-        ("EU", None),
-        ("Germany", None),  # outside the active markets, inside your work rights
-        ("US only", 'region restricted: "US only"'),
+        (None, (None, [])),
+        ("Worldwide", (None, [])),
+        ("EU", (None, [])),
+        ("Germany", (None, [])),  # outside the active markets, inside your work rights
+        ("US only", ('region restricted: "US only"', [])),
+        ("Narnia", (None, ['hiring region not recognised: "Narnia"'])),  # neither passed nor set aside
     ],
 )
-def test_a_remote_job_is_set_aside_only_when_its_region_excludes_you(region, reason):
-    judge = Judge(SearchFilters(), [], ["EU"], None, set(), date.today())
-    assert judge.verdict(_remote_job(region)) == (reason, [])
-    assert judge.verdict(_remote_job(region) | {"remote": "hybrid"}) == (None, [])  # remote jobs only
+def test_a_remote_job_is_set_aside_only_when_its_region_excludes_you(region, verdict):
+    judge = _judge(SearchFilters(), ["EU"])
+    assert _judged(judge, _remote_job(region)) == verdict
+    assert _judged(judge, _remote_job(region) | {"remote": "hybrid"}) == (None, [])  # remote jobs only
 
 
 def test_set_aside_wordings_are_grouped_under_one_reason():
-    reasons = Counter(
-        {'region restricted: "USA only"': 2, 'region restricted: "UK"': 1, "other role family": 4}
-    )
+    restricted = [
+        Message.of("job.region_restricted", "region restricted", quote) for quote in ("USA only", "UK")
+    ]
+    other = Message.of("job.other_family", "other role family")
+    reasons = Counter({restricted[0]: 2, restricted[1]: 1, other: 4})
     assert search._summary(reasons) == {'region restricted ("USA only" x2, "UK")': 3, "other role family": 4}
 
 
@@ -570,6 +584,29 @@ def test_only_an_onsite_seeker_skips_remote_only_sources(in_italy, remote):
     set_setting(in_italy, "remote", remote, "user")
     _, groups = _plan(in_italy)
     assert _states(groups)[("remote", "remotive")] == "active"
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("suggested", "hint"), [(["EU"], "your locations suggest EU"), ([], "for example EU, or a country code")]
+)
+async def test_the_work_rights_notice_shows_once_and_only_while_unset(ready, suggested, hint):
+    mock_sources(respx.mock)
+    set_setting(ready, "work_rights", None, "user")
+    with ready.conn:
+        set_notice(ready.conn, "work_rights.unset", suggested)
+        set_notice(ready.conn, "jobs.merged", 2)
+    first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    assert first["notices"] == [
+        "2 duplicate jobs merged: names now match without accents",
+        "work_rights is not set, so no remote job is set aside for the region it hires from. "
+        f"Set it with update_preferences ({hint}).",
+    ]
+    assert (await search_jobs(ready, SearchFilters(sources=["remotive"])))["notices"] == []
+    with ready.conn:
+        set_notice(ready.conn, "work_rights.unset", suggested)
+    set_setting(ready, "work_rights", ["EU"], "user")
+    assert (await search_jobs(ready, SearchFilters(sources=["remotive"])))["notices"] == []
 
 
 def test_work_rights_and_switches_are_validated(store):
