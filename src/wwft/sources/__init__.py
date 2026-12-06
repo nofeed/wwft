@@ -41,6 +41,16 @@ _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 
 
+def country_remote(country: str) -> str:
+    """The scope of one country's remote jobs, e.g. it:remote."""
+    return f"{country}:{REMOTE_SCOPE}"
+
+
+def market_of(scope: str) -> str:
+    """The country a scope searches: it for it and it:remote."""
+    return scope.removesuffix(f":{REMOTE_SCOPE}")
+
+
 @dataclass(frozen=True)
 class Country:
     currency: str
@@ -60,6 +70,8 @@ class SourceInfo:
     key_fields: tuple[str, ...] = ()
     countries: Mapping[str, Country] = field(default_factory=dict)
     remote: bool = False
+    # A country source that can also be asked for one country's remote jobs, with no place (it:remote).
+    remote_per_country: bool = False
     ats: str | None = None
     feed_interval: timedelta | None = None
     supported_filters: frozenset[Filter] = frozenset()
@@ -68,11 +80,12 @@ class SourceInfo:
 
     @property
     def scopes(self) -> list[str]:
-        """Countries it covers, plus the remote market when it carries remote jobs."""
-        return [*self.countries, *([REMOTE_SCOPE] if self.remote else [])]
+        """Countries it covers, plus the remote market or each country's remote jobs when it carries them."""
+        per_country = [country_remote(c) for c in self.countries] if self.remote_per_country else []
+        return [*self.countries, *([REMOTE_SCOPE] if self.remote else []), *per_country]
 
     def filters_for(self, scope: str) -> frozenset[Filter]:
-        country = self.countries.get(scope)
+        country = self.countries.get(market_of(scope))
         if country is None or country.supported_filters is None:
             return self.supported_filters
         return country.supported_filters
@@ -103,6 +116,8 @@ class SearchQuery(BaseModel):
     # Place names as the market pack spells them (Milano); a source that filters by place sends these.
     locations: list[str] = Field(default_factory=list)
     max_locations: int | None = Field(default=None, ge=1)
+    # Set for one country's remote jobs: words that find remote ads, sent with no place.
+    remote_words: list[str] = Field(default_factory=list)
     limit: int = Field(default=50, ge=1, le=200)
 
 
@@ -146,6 +161,7 @@ class Job(BaseModel):
     remote: WorkMode = "unknown"
     remote_evidence: list[str] | None = None  # the phrases that set remote, when wording did
     hiring_region: str | None = None
+    stated_zone: str | None = None  # a time zone the ad states, kept apart from the region
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None

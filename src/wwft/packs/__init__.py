@@ -115,6 +115,8 @@ class MarketPack(BaseModel):
     agency_phrases: list[str] = Field(default_factory=list)
     agency_names: list[str] = Field(default_factory=list)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
+    # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
+    remote_search_words: list[NonEmpty] = Field(default_factory=list)
     places: list[Place] = Field(default_factory=list)
     salary: SalaryConvention | None = None
     places_source: str | None = None
@@ -162,7 +164,10 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
         remote=_union(base.work_mode_phrases.remote, extra.work_mode_phrases.remote),
         hybrid=_union(base.work_mode_phrases.hybrid, extra.work_mode_phrases.hybrid),
     )
-    lists = ("country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places")
+    lists = (
+        "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
+        "remote_search_words",
+    )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {
         "role_families": list(families.values()),

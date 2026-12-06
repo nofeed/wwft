@@ -45,6 +45,7 @@ class Adzuna(SourceAdapter):
             "pl": Country("PLN"),
         },
         supported_filters=frozenset({"query", "locations", "posted_within_days"}),
+        remote_per_country=True,
     )
 
     async def search(self, query: SearchQuery) -> list[RawJob]:
@@ -58,8 +59,9 @@ class Adzuna(SourceAdapter):
         }
         if query.query:
             params["what"] = query.query
-        elif query.keywords:
-            params["what_or"] = " ".join(query.keywords)
+        # One country's remote jobs: the remote words instead of role keywords (one what_or), no place.
+        if query.remote_words or (query.keywords and not query.query):
+            params["what_or"] = " ".join(query.remote_words or query.keywords)
         if query.posted_within_days:
             params["max_days_old"] = query.posted_within_days
         places = query.locations[: query.max_locations]

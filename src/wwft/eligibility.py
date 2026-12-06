@@ -11,6 +11,16 @@ from typing import Literal, TypedDict
 from wwft.claims import normalize
 
 Region = Literal["open", "restricted", "unrecognised"]
+# A time zone an ad states ("CET +/- 3 hours", "GMT+1", "European time zones") is not a hiring region.
+_ONE_ZONE = (
+    r"\b(?:CET|CEST|EET|EEST|WET|WEST|BST|GMT|UTC|PST|PDT|EST|EDT|CST|CDT|MST|MDT)\b"
+    r"(?:\s*(?:\+/-|[+±-])\s*\d{1,2}(?::\d{2})?(?:\s*(?:h|hrs?|hours?)\b)?)?"
+)
+_ZONE = re.compile(
+    rf"{_ONE_ZONE}(?:\s*(?:to|-|–)\s*{_ONE_ZONE})?(?:\s*(?i:time\s*zones?|timezones?)\b)?"
+    r"|(?i:\b(?:european\s+|us\s+)?time\s*zones?\b|\bfusi\s+orari(?:\s+europei)?\b)"
+)
+_EMPTY_PARENS = re.compile(r"\(\s*\)")
 
 
 class _Region(TypedDict):
@@ -43,6 +53,19 @@ def place_keys() -> set[str]:
     return set(_covers())
 
 
+def region_id(key: str) -> str:
+    """A region a `remote.region_coverage` entry replaces the countries of, e.g. eu or europe."""
+    if key.strip().lower() not in _data()["regions"]:
+        raise ValueError(f"unknown region {key!r}; known: {', '.join(_data()['regions'])}")
+    return key.strip().lower()
+
+
+def country_code(code: str) -> str:
+    if code.strip().lower() not in _data()["countries"]:
+        raise ValueError(f"unknown country code {code!r}: use a two-letter ISO code such as it")
+    return code.strip().lower()
+
+
 def blocs() -> dict[str, set[str]]:
     return {bloc: set(codes) for bloc, codes in _data()["blocs"].items()}
 
@@ -58,9 +81,11 @@ class Places:
         return [self.by_name[name] for name in self.pattern.findall(normalize(text))]
 
 
-def hiring_places(extra: Iterable[Mapping[str, list[str]]]) -> Places:
-    """Core's names in English and the pack languages, plus the names packs add."""
-    data, covers = _data(), _covers()
+def hiring_places(extra: Iterable[Mapping[str, list[str]]], coverage: Mapping[str, list[str]]) -> Places:
+    """Core's names in English and the pack languages plus the names packs add; `coverage` replaces the
+    countries core gives a region (the user's `remote.region_coverage`)."""
+    data = _data()
+    covers = _covers() | {key: frozenset(codes) for key, codes in coverage.items()}
     names = [data["countries"], {key: region["names"] for key, region in data["regions"].items()}, *extra]
     by_name = {
         normalize(name): covers[key] for added in names for key, found in added.items() for name in found
@@ -75,20 +100,29 @@ def _country_by_name() -> dict[str, str]:
 
 
 def work_right(code: str) -> str:
-    """A `work_rights` entry: a bloc as EU or EEA, a country as its lowercase ISO code (uk, Italy too)."""
+    """A `work_rights` entry, stored lowercase: a bloc (eu, eea) or a country's ISO code (uk, Italy too)."""
     code = code.strip()
-    if code.upper() in blocs():
-        return code.upper()
+    if code.lower() in blocs():
+        return code.lower()
     named = _country_by_name().get(normalize(code))
     if named or code.lower() in _data()["countries"]:
         return named or code.lower()
-    raise ValueError(f"unknown country or bloc {code!r}: use EU, EEA or a two-letter code such as it")
+    raise ValueError(f"unknown country or bloc {code!r}: use eu, eea or a two-letter code such as it")
 
 
 def rights_for(markets: list[str]) -> list[str]:
     """What setup proposes from the countries your locations are in: EU, else EEA, else the country."""
-    eu, eea = blocs()["EU"], blocs()["EEA"]
-    return list(dict.fromkeys("EU" if c in eu else "EEA" if c in eea else c for c in markets))
+    eu, eea = blocs()["eu"], blocs()["eea"]
+    return list(dict.fromkeys("eu" if c in eu else "eea" if c in eea else c for c in markets))
+
+
+def split_zone(stated: str | None) -> tuple[str | None, str | None]:
+    """A stated hiring region split into (the places it names, the time zone it states)."""
+    text = (stated or "").strip()
+    zones = [match.group().strip() for match in _ZONE.finditer(text)]
+    rest = _EMPTY_PARENS.sub(" ", _ZONE.sub(" ", text))
+    region = " ".join(rest.split()).strip(" ,;/-+") if zones else text
+    return (region if re.search(r"\w", region) else None), ("; ".join(zones) or None)
 
 
 def region_verdict(hiring_region: str | None, work_rights: list[str], known: Places) -> Region:

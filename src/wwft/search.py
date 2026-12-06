@@ -14,7 +14,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from wwft import __version__, config, embeddings, jobs, rank
-from wwft.budget import Budget, RecordingClient, last_fetch, record_fetch
+from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
 from wwft.db import now, pop_notices
@@ -59,6 +59,7 @@ from wwft.sources import (
     SourceAdapter,
     SourceInfo,
     discover_sources,
+    market_of,
     normalise_context,
 )
 
@@ -128,13 +129,15 @@ def _source_off(name: str, found: Installed, switches: Switches, missing: list[s
 
 
 def _scope_state(name: str, info: SourceInfo, scope: str, switches: Switches) -> str:
-    if f"{name}:{scope}" in switches.disabled:
-        return t("source.off.scope", "off for {scope}: in sources.disabled", scope=scope)
-    if scope == REMOTE_SCOPE:
-        return (
-            "active" if switches.remote_market else "remote market is off: set remote to anything but onsite"
-        )
-    return "active" if scope in switches.markets else "not in your markets"
+    market = market_of(scope)
+    off = next((s for s in (market, scope) if f"{name}:{s}" in switches.disabled), None)
+    if off:
+        return t("source.off.scope", "off for {scope}: in sources.disabled", scope=off)
+    if market != REMOTE_SCOPE and market not in switches.markets:
+        return "not in your markets"
+    if scope.endswith(REMOTE_SCOPE) and not switches.remote_market:
+        return "remote market is off: set remote to anything but onsite"
+    return "active"
 
 
 def _source_row(name: str, found: Installed, state: str) -> dict[str, Any]:
@@ -162,7 +165,8 @@ def plan(store: Store, packs: list[MarketPack]) -> tuple[list[Task], dict[str, l
         off = _source_off(name, found, switches, missing)
         for scope in info.scopes:
             state = off or _scope_state(name, info, scope, switches)
-            groups[scope].append(_source_row(name, found, state))
+            last = latest_fetch(store.conn, name, scope)
+            groups[scope].append(_source_row(name, found, state) | {"last_fetch": last})
             tasks += [Task(found.adapter, scope)] if state == "active" else []
         if not info.scopes and not info.ats:
             groups[NO_COVERAGE].append(_source_row(name, found, off or NO_COVERAGE))
@@ -176,10 +180,18 @@ def plan(store: Store, packs: list[MarketPack]) -> tuple[list[Task], dict[str, l
     return tasks, dict(groups)
 
 
-def _is_fresh(info: SourceInfo, fetched_at: str | None) -> bool:
-    if info.feed_interval is None or fetched_at is None:
+def _interval(store: Store, info: SourceInfo, scope: str) -> timedelta | None:
+    """How long a fetch of this scope is served from cache: a feed's, or a country's remote call's."""
+    setting = f"sources.{info.id}.remote_cache_hours"
+    if scope != market_of(scope) and setting in SETTINGS:
+        return timedelta(hours=current(store.conn, setting))
+    return info.feed_interval
+
+
+def _is_fresh(interval: timedelta | None, fetched_at: str | None) -> bool:
+    if interval is None or fetched_at is None:
         return False
-    return datetime.now(UTC) - datetime.fromisoformat(fetched_at) < info.feed_interval
+    return datetime.now(UTC) - datetime.fromisoformat(fetched_at) < interval
 
 
 @dataclass(frozen=True)
@@ -192,6 +204,7 @@ class Context:
     rate_limits: dict[str, float]
     max_wait: float
     active_filters: frozenset[str]
+    remote_words: list[str]
 
 
 def _max_locations(store: Store, source: str) -> int | None:
@@ -209,11 +222,13 @@ def _approximate(info: SourceInfo, scope: str, query: SearchQuery, ctx: Context)
 
 def _scoped(task: Task, ctx: Context) -> tuple[SearchQuery, NormaliseContext]:
     info = task.adapter.info
-    update = {
-        "country": task.scope,
+    update: dict[str, Any] = {
+        "country": market_of(task.scope),
         "company": task.company,
         "max_locations": _max_locations(ctx.store, info.id),
     }
+    if task.scope != market_of(task.scope):  # one country's remote jobs: no place, no role keywords
+        update |= {"locations": [], "keywords": [], "remote_words": ctx.remote_words}
     query = ctx.query.model_copy(update=update)
     return query, normalise_context(info, query)
 
@@ -225,7 +240,8 @@ async def _listings(
     listings, skipped = [], Counter[str]()
     for raw in await adapter.search(query):
         try:
-            listings.append(jobs.tag_work_mode(adapter.normalise(raw, normalise), phrases))
+            job = jobs.with_stated_zone(adapter.normalise(raw, normalise))
+            listings.append(jobs.tag_work_mode(job, phrases))
         except Exception as exc:  # a plugin's or a source's bad record: skip it, keep the rest
             skipped[type(exc).__name__] += 1
             log.warning(
@@ -238,13 +254,14 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     info = task.adapter.info
     query, normalise = _scoped(task, ctx)
     approximate = {"approximate": _approximate(info, task.scope, query, ctx)}
-    if _is_fresh(info, last_fetch(ctx.store.conn, info.id, task.scope)):
+    interval = _interval(ctx.store, info, task.scope)
+    if _is_fresh(interval, last_fetch(ctx.store.conn, info.id, task.scope)):
         return {"status": "cached"} | approximate
     budget = Budget(ctx.store.conn, info.id, ctx.rate_limits.get(info.id, info.rate_limit_per_minute))
     wait = (budget.next_slot() - datetime.now(UTC)).total_seconds()
     if wait > ctx.max_wait:
         until = budget.next_slot().isoformat(timespec="seconds")
-        served = "cached" if info.feed_interval and last_fetch(ctx.store.conn, info.id, task.scope) else None
+        served = "cached" if interval and last_fetch(ctx.store.conn, info.id, task.scope) else None
         message = t("source.rate_limited", "rate limited until {until}", until=until)
         return {"status": served or "rate_limited", "until": until, "note": message} | approximate
     await asyncio.sleep(max(wait, 0))
@@ -519,6 +536,7 @@ async def _fetch(
             current(store.conn, "sources.rate_limits"),
             current(store.conn, "sources.max_wait_seconds"),
             _active_filters(filters),
+            list(dict.fromkeys(word for pack in packs for word in pack.remote_search_words)),
         )
         async with asyncio.TaskGroup() as group:
             running = [group.create_task(_run(task, ctx)) for task in tasks]
@@ -597,7 +615,7 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack]) -> Jud
         filters.model_copy(update={"locations": places}),
         all_families(packs),
         (current(store.conn, "work_rights") or []) if respect else [],
-        hiring_places(pack.region_names for pack in packs),
+        hiring_places((pack.region_names for pack in packs), current(store.conn, "remote.region_coverage")),
         jobs.matching_ids(store.conn, filters.query) if filters.query.strip() else None,
         set(current(store.conn, "skills") or []),
         date.today(),

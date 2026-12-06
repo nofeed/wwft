@@ -65,6 +65,7 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     statuses = {(s["source"], s["scope"]): (s["status"], s.get("count")) for s in result["sources"]}
     assert statuses == {
         ("adzuna", "it"): ("fetched", 6),
+        ("adzuna", "it:remote"): ("fetched", 6),
         ("arbeitnow", "remote"): ("fetched", 2),
         ("lever", "prima"): ("fetched", 1),
         ("lever", "musixmatch"): ("fetched", 0),
@@ -107,8 +108,9 @@ async def test_feeds_are_served_from_the_cache_on_the_next_search(ready):
     assert statuses[("remotive", "remote")] == "cached"
     assert statuses[("lever", "prima")] == "cached"
     assert statuses[("adzuna", "it")] == "fetched"
+    assert statuses[("adzuna", "it:remote")] == "cached"  # remote_cache_hours, 6 by default
     assert routes["remotive"].call_count == 1
-    assert routes["adzuna"].call_count == 2
+    assert routes["adzuna"].call_count == 3
     assert again["total"] == 7
 
 
@@ -244,6 +246,7 @@ async def test_english_place_names_match_italian_listings(ready):
 @respx.mock
 async def test_work_mode_wording_is_tagged_with_evidence_and_filters_count_as_approximate(ready):
     routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")  # located calls only
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], remote="hybrid"))
     adzuna = result["sources"][0]
     assert adzuna["approximate"] == ["remote", "role_families", "salary_min"]
@@ -256,6 +259,7 @@ async def test_work_mode_wording_is_tagged_with_evidence_and_filters_count_as_ap
 @respx.mock
 async def test_adzuna_gets_one_call_per_location_up_to_the_cap(ready):
     routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")  # located calls only
     set_setting(ready, "sources.adzuna.max_locations_per_search", 2, "user")
     where = ["Milan", "Torino", "Roma"]
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=where))
@@ -277,6 +281,7 @@ async def test_own_work_mode_phrases_replace_the_packs(ready):
 @respx.mock
 async def test_a_source_over_its_budget_is_skipped_not_waited_for(ready, monkeypatch):
     routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")  # located calls only
     set_setting(ready, "sources.rate_limits", {"adzuna": 1}, "user")
     sleeps = []
     real_sleep = asyncio.sleep
@@ -303,7 +308,7 @@ def _judged(judge, job):
 
 
 def _judge(filters, work_rights=()):
-    return Judge(filters, [], list(work_rights), hiring_places([]), None, set(), date.today())
+    return Judge(filters, [], list(work_rights), hiring_places([], {}), None, set(), date.today())
 
 
 def test_age_and_work_mode_checks():
@@ -364,6 +369,7 @@ async def test_an_unexpected_error_fails_only_its_own_source(ready, caplog):
 @respx.mock
 async def test_bad_records_are_skipped_counted_and_logged(ready, caplog):
     routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")  # located calls only
     body = fixture("adzuna_it.json")
     del body["results"][0]["redirect_url"]
     del body["results"][1]["id"]
@@ -469,6 +475,7 @@ async def test_a_request_refused_mid_fetch_saves_nothing(ready):
 @respx.mock
 async def test_adzuna_keeps_what_it_fetched_when_the_budget_runs_out(ready):
     routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")  # located calls only
     set_setting(ready, "sources.rate_limits", {"adzuna": 1}, "user")
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=["Milano", "Roma"]))
     (adzuna,) = result["sources"]
@@ -527,7 +534,7 @@ def _remote_job(region):
     ],
 )
 def test_a_remote_job_is_set_aside_only_when_its_region_excludes_you(region, verdict):
-    judge = _judge(SearchFilters(), ["EU"])
+    judge = _judge(SearchFilters(), ["eu"])
     assert _judged(judge, _remote_job(region)) == verdict
     assert _judged(judge, _remote_job(region) | {"remote": "hybrid"}) == (None, [])  # remote jobs only
 
@@ -588,7 +595,7 @@ def test_only_an_onsite_seeker_skips_remote_only_sources(in_italy, remote):
 
 @respx.mock
 @pytest.mark.parametrize(
-    ("suggested", "hint"), [(["EU"], "your locations suggest EU"), ([], "for example EU, or a country code")]
+    ("suggested", "hint"), [(["eu"], "your locations suggest eu"), ([], "for example EU, or a country code")]
 )
 async def test_the_work_rights_notice_shows_once_and_only_while_unset(ready, suggested, hint):
     mock_sources(respx.mock)
@@ -611,7 +618,7 @@ async def test_the_work_rights_notice_shows_once_and_only_while_unset(ready, sug
 
 def test_work_rights_and_switches_are_validated(store):
     assert set_setting(store, "work_rights", ["eu", "CH", "UK", "lu", "tr"], "user").value == [
-        "EU", "ch", "gb", "lu", "tr",
+        "eu", "ch", "gb", "lu", "tr",
     ]  # fmt: skip
     assert (
         current(store.conn, "remote.respect_region_restrictions"),
@@ -622,3 +629,34 @@ def test_work_rights_and_switches_are_validated(store):
     assert set_setting(store, "remote.timezone_overlap_check", "on", "user").value is True
     with pytest.raises(SettingError, match="invalid value for remote.respect_region_restrictions"):
         set_setting(store, "remote.respect_region_restrictions", "maybe", "user")
+    coverage = parse_text("remote.region_coverage", "EU: at, CH; europe: it")
+    assert set_setting(store, "remote.region_coverage", coverage, "user").value == {
+        "eu": ["at", "ch"], "europe": ["it"],
+    }  # fmt: skip
+    for wrong, message in (
+        ({"mars": ["it"]}, "unknown region 'mars'"),
+        ({"eu": ["xx"]}, "unknown country code"),
+    ):
+        with pytest.raises(SettingError, match=message):
+            set_setting(store, "remote.region_coverage", wrong, "user")
+
+
+@respx.mock
+async def test_each_market_gets_one_cached_remote_call_with_its_own_row(ready):
+    routes = mock_sources(respx.mock)
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=["Milano"]))
+    (remote,) = [
+        call.request.url.params for call in routes["adzuna"].calls if "where" not in call.request.url.params
+    ]
+    assert (remote["what_or"], remote.get("what")) == ("remoto remote telelavoro", None)
+    assert {r["scope"]: r["status"] for r in result["sources"]} == {"it": "fetched", "it:remote": "fetched"}
+    _, groups = _plan(ready)
+    (row,) = groups["it:remote"]
+    assert (row["source"], row["status"], row["last_fetch"]["status"]) == ("adzuna", "active", "ok")
+    assert groups["it"][0]["last_fetch"]["status"] == "ok"
+    set_setting(ready, "sources.adzuna.remote_cache_hours", 1, "user")
+    again = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    assert {r["scope"]: r["status"] for r in again["sources"]}["it:remote"] == "cached"
+    set_setting(ready, "remote", "onsite", "user")
+    _, groups = _plan(ready)
+    assert groups["it:remote"][0]["status"] == "remote market is off: set remote to anything but onsite"

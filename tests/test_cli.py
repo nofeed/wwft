@@ -57,7 +57,7 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     assert rows["markets"] == {"value": ["it"], "source": "user"}
     assert "Your locations suggest these markets" in out
     assert "work_rights: your locations (Turin, Milan) suggest it" in out
-    assert rows["work_rights"] == {"value": ["EU"], "source": "user"}
+    assert rows["work_rights"] == {"value": ["eu"], "source": "user"}
     assert "Example Payments" not in caplog.text
 
 
@@ -101,10 +101,10 @@ def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     answers(str(resume_file("minimal", "md")), *[""] * 11)
     cli.main(["init"])
     out = capsys.readouterr().out
-    assert "[gambling]" in out and "[EU, ch]" in out and "suggest it" not in out
+    assert "[gambling]" in out and "[eu, ch]" in out and "suggest it" not in out
     with open_store() as store:
         rows = preference_rows(store.conn)
-        assert (rows["deal_breakers"]["value"], rows["work_rights"]["value"]) == (["gambling"], ["EU", "ch"])
+        assert (rows["deal_breakers"]["value"], rows["work_rights"]["value"]) == (["gambling"], ["eu", "ch"])
 
 
 def test_set(capsys):

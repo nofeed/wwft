@@ -12,7 +12,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, TypeAd
 
 from wwft import config, embeddings, jobs, skills
 from wwft.db import get_meta, inserted_id, now, open_db, set_meta
-from wwft.eligibility import work_right
+from wwft.eligibility import country_code, region_id, work_right
 from wwft.extract import CODE_BY_NAME, cefr_level
 from wwft.messages import t
 from wwft.packs import (
@@ -25,7 +25,7 @@ from wwft.packs import (
     load_packs,
 )
 from wwft.paths import Paths, resolve_paths
-from wwft.sources import REMOTE_SCOPE, discover_sources
+from wwft.sources import discover_sources
 
 Source = Literal["resume", "user", "migration", "undo"]
 UNKNOWN = "unknown"
@@ -36,8 +36,13 @@ UNSEEN_SOURCES = ("migration",)
 Remote = Literal["onsite", "hybrid", "remote", "any"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
 CompanyRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z]+:[A-Za-z0-9._-]+$")]
-SourceRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]*(:[a-z]+)?$")]
+# A source, one country of it (adzuna:it), or that country's remote call (adzuna:it:remote).
+SourceRef = Annotated[
+    str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]*(:[a-z]+){0,2}$")
+]
 WorkRight = Annotated[str, AfterValidator(work_right)]
+RegionId = Annotated[str, AfterValidator(region_id)]
+CountryCode = Annotated[str, AfterValidator(country_code)]
 
 
 class SettingError(Exception):
@@ -104,11 +109,16 @@ def _rates(text: str) -> dict[str, float]:
         raise SettingError("write rate limits as source=calls per minute, e.g. adzuna=30, lever=10") from exc
 
 
-def _parse_phrases(text: str) -> dict[str, list[str]]:
-    parts = [part.split(":", 1) for part in text.split(";") if part.strip()]
-    if any(len(part) != 2 for part in parts):
-        raise SettingError("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido")
-    return {mode.strip(): _items(words) for mode, words in parts}
+def _groups(how: str) -> Callable[[str], dict[str, list[str]]]:
+    """Parses "key: a, b; other: c" into lists per key; `how` says how to write it."""
+
+    def parse(text: str) -> dict[str, list[str]]:
+        parts = [part.split(":", 1) for part in text.split(";") if part.strip()]
+        if any(len(part) != 2 for part in parts):
+            raise SettingError(how)
+        return {key.strip(): _items(words) for key, words in parts}
+
+    return parse
 
 
 @dataclass(frozen=True)
@@ -158,6 +168,12 @@ SETTINGS: dict[str, Setting] = {
             str.strip,
         ),
         Setting(
+            "remote.region_coverage",
+            "countries a region in an ad covers, replacing wwft's own, e.g. eu: at, be, ch",
+            TypeAdapter(dict[RegionId, list[CountryCode]]),
+            _groups("write countries per region, e.g. eu: at, be, ch; europe: it, gb"),
+        ),
+        Setting(
             "remote.timezone_overlap_check",
             "flag remote jobs with little working-hour overlap: on or off (no flag yet)",
             TypeAdapter(bool),
@@ -173,7 +189,7 @@ SETTINGS: dict[str, Setting] = {
         Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
         Setting(
             "work_rights",
-            "where you can be hired without a permit: EU, EEA or country codes, comma separated",
+            "where you can be hired without a permit: eu, eea or country codes, comma separated",
             TypeAdapter(list[WorkRight]),
             _items,
         ),
@@ -186,7 +202,7 @@ SETTINGS: dict[str, Setting] = {
         ),
         Setting(
             "sources.disabled",
-            "sources to switch off, or source:country for one country, e.g. adzuna:it",
+            "sources to switch off, or for one country (adzuna:it) or its remote call (adzuna:it:remote)",
             TypeAdapter(list[SourceRef]),
             _items,
         ),
@@ -209,6 +225,12 @@ SETTINGS: dict[str, Setting] = {
             int,
         ),
         Setting(
+            "sources.adzuna.remote_cache_hours",
+            "hours Adzuna's remote-jobs call per market is served from cache",
+            TypeAdapter(Annotated[int, Field(ge=1)]),
+            int,
+        ),
+        Setting(
             "search.page_cache_minutes",
             "how long later pages of a search stay available",
             TypeAdapter(Annotated[int, Field(ge=1)]),
@@ -218,7 +240,7 @@ SETTINGS: dict[str, Setting] = {
             "work_mode.phrases",
             "wording that marks a job remote or hybrid, replacing the market packs' lists",
             TypeAdapter(WorkModePhrases),
-            _parse_phrases,
+            _groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
             after=retag_jobs,
         ),
         Setting(
@@ -249,6 +271,8 @@ DEFAULTS: dict[str, Any] = {
     "sources.rate_limits": {},
     "sources.max_wait_seconds": 2.0,
     "sources.adzuna.max_locations_per_search": 5,
+    "sources.adzuna.remote_cache_hours": 6,
+    "remote.region_coverage": {},
     "search.page_cache_minutes": 30,
     "remote.respect_region_restrictions": True,
     "remote.timezone_overlap_check": False,
@@ -301,9 +325,9 @@ def _check_scopes(refs: list[str]) -> None:
     for ref in refs:
         name, _, scope = ref.partition(":")
         info = installed[name].adapter.info if name in installed else None
-        if info and scope and scope not in info.countries and not (info.remote and scope == REMOTE_SCOPE):
-            covered = [*info.countries, *([REMOTE_SCOPE] if info.remote else [])]
-            raise SettingError(f"{name} does not cover {scope!r}; it covers: {', '.join(covered) or 'none'}")
+        if info and scope and scope not in info.scopes:
+            covered = ", ".join(info.scopes) or "none"
+            raise SettingError(f"{name} does not cover {scope!r}; it covers: {covered}")
 
 
 def _known_values(name: str, conn: sqlite3.Connection) -> set[str] | None:
