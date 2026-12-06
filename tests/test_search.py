@@ -595,7 +595,11 @@ def test_only_an_onsite_seeker_skips_remote_only_sources(in_italy, remote):
 
 @respx.mock
 @pytest.mark.parametrize(
-    ("suggested", "hint"), [(["eu"], "your locations suggest eu"), ([], "for example EU, or a country code")]
+    ("suggested", "hint"),
+    [
+        (["eu"], "Your locations suggest EU: wwft set work_rights EU"),
+        ([], "Set it, for example: wwft set work_rights EU"),
+    ],
 )
 async def test_the_work_rights_notice_shows_once_and_only_while_unset(ready, suggested, hint):
     mock_sources(respx.mock)
@@ -606,8 +610,7 @@ async def test_the_work_rights_notice_shows_once_and_only_while_unset(ready, sug
     first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
     assert first["notices"] == [
         "2 duplicate jobs merged: names now match without accents",
-        "work_rights is not set, so no remote job is set aside for the region it hires from. "
-        f"Set it with update_preferences ({hint}).",
+        f"work_rights isn't set, so no remote job is set aside for region. {hint}",
     ]
     assert (await search_jobs(ready, SearchFilters(sources=["remotive"])))["notices"] == []
     with ready.conn:

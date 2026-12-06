@@ -1,6 +1,7 @@
 """Time zones move out of stated hiring regions into their own column; work_rights are stored lowercase.
 
-Idempotent: a split region has no zone left to move, and lowercase stays lowercase.
+Idempotent: the column is added once, a split region has no zone left to move, and lowercase stays
+lowercase.
 """
 
 import json
@@ -11,7 +12,8 @@ from wwft.jobs import refresh_job
 
 
 def _split_zones(conn: sqlite3.Connection) -> None:
-    conn.execute("ALTER TABLE jobs ADD COLUMN stated_zone TEXT")
+    if "stated_zone" not in {column["name"] for column in conn.execute("PRAGMA table_info(jobs)")}:
+        conn.execute("ALTER TABLE jobs ADD COLUMN stated_zone TEXT")
     changed = set()
     for row in conn.execute("SELECT id, job_id, fields FROM job_sources").fetchall():
         fields = json.loads(row["fields"])

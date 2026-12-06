@@ -195,6 +195,11 @@ def test_upgrading_splits_stated_zones_and_lowercases_work_rights(monkeypatch):
     assert current(conn, "work_rights") == ["eu", "ch"]
     row = conn.execute("SELECT hiring_region, stated_zone FROM jobs").fetchone()
     assert tuple(row) == ("Europe", "CET")
+    again = dict(every)[10]
+    with conn:
+        again(conn)  # idempotent: running it twice changes nothing
+    assert tuple(conn.execute("SELECT hiring_region, stated_zone FROM jobs").fetchone()) == ("Europe", "CET")
+    assert current(conn, "work_rights") == ["eu", "ch"]
     conn.close()
 
 

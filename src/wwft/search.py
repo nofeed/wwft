@@ -588,13 +588,13 @@ def _notices(store: Store) -> list[str]:
         message = "{count} duplicate jobs merged: names now match without accents"
         notices.append(t("notice.jobs_merged", message, count=merged))
     if "work_rights.unset" in found and current(store.conn, "work_rights") is None:
-        suggested = ", ".join(found["work_rights.unset"])
-        hint = f"your locations suggest {suggested}" if suggested else "for example EU, or a country code"
-        message = (
-            "work_rights is not set, so no remote job is set aside for the region it hires from. "
-            "Set it with update_preferences ({hint})."
-        )
-        notices.append(t("notice.work_rights_unset", message, hint=hint))
+        suggested = ",".join(found["work_rights.unset"]).upper()
+        unset = "work_rights isn't set, so no remote job is set aside for region. "
+        if suggested:
+            message = unset + "Your locations suggest {rights}: wwft set work_rights {rights}"
+        else:
+            message = unset + "Set it, for example: wwft set work_rights {rights}"
+        notices.append(t("notice.work_rights_unset", message, rights=suggested or "EU"))
     return notices
 
 
