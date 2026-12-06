@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from wwft import cli, config
+from wwft import cli, config, embeddings
 from wwft.settings import open_store, preference_rows, setup_complete, unknown_fields
 
 
@@ -77,7 +77,7 @@ def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_fi
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
     assert "the resume says" not in out
-    assert "Loading the ranking model" in out
+    assert "Loading the ranking model" not in out
     unknown = (
         "markets, role_families, skills, locations, remote, salary_floor, spoken_languages, deal_breakers"
     )
@@ -124,6 +124,7 @@ def test_serve_is_the_default(monkeypatch, argv):
 
 
 def test_init_goes_on_when_the_model_cannot_load(answers, resume_file, capsys, offline_model):
+    cli.main(["set", "embedding_model", embeddings.DEFAULT_MODEL])
     answers(str(resume_file("minimal", "md")), *[""] * 10)
     assert cli.main(["init"]) == 0
     assert "could not load it (OSError); searches will rank by skills and date" in capsys.readouterr().out
@@ -135,3 +136,13 @@ def test_init_skips_the_model_when_ranking_is_off(answers, resume_file, capsys, 
     assert cli.main(["init"]) == 0
     assert "Loading the ranking model" not in capsys.readouterr().out
     assert fake_model == []
+
+
+@pytest.mark.parametrize(
+    ("version", "line"), [("0.1.0", "wwft 0.1.0 (experimental)"), ("0.2.3", "wwft 0.2.3")]
+)
+def test_version_marks_odd_minors_experimental(monkeypatch, capsys, version, line):
+    monkeypatch.setattr(cli, "__version__", version)
+    with pytest.raises(SystemExit):
+        cli.main(["--version"])
+    assert capsys.readouterr().out == line + "\n"

@@ -2313,7 +2313,6 @@ name = "wwft"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "fastembed" },
     { name = "httpx" },
     { name = "mcp" },
     { name = "numpy" },
@@ -2326,6 +2325,11 @@ dependencies = [
     { name = "urllib3" },
 ]
 
+[package.optional-dependencies]
+embeddings = [
+    { name = "fastembed" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "mypy" },
@@ -2334,11 +2338,12 @@ dev = [
     { name = "pytest-cov" },
     { name = "respx" },
     { name = "ruff" },
+    { name = "wwft", extra = ["embeddings"] },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "fastembed", specifier = ">=0.9.1" },
+    { name = "fastembed", marker = "extra == 'embeddings'", specifier = ">=0.9.1" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "numpy", specifier = ">=2.5.5" },
@@ -2350,6 +2355,7 @@ requires-dist = [
     { name = "trafilatura", specifier = ">=2.4.0" },
     { name = "urllib3", specifier = ">=2.8.0" },
 ]
+provides-extras = ["embeddings"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2359,4 +2365,5 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "respx", specifier = ">=0.23.1" },
     { name = "ruff", specifier = ">=0.17.6" },
+    { name = "wwft", extras = ["embeddings"] },
 ]
