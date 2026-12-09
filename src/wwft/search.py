@@ -577,7 +577,7 @@ def _load_page(store: Store, cursor: str) -> tuple[str, int, dict[str, Any]]:
     row = store.conn.execute(
         "SELECT body FROM search_pages WHERE id = ? AND created_at >= ?", (search_id, _fresh_since(store))
     ).fetchone()
-    if row is None or not start.isdigit():
+    if row is None or not start.isdecimal():
         raise SettingError(t("search.page_expired", "These results have expired: run the search again."))
     return search_id, int(start), json.loads(row["body"])
 
