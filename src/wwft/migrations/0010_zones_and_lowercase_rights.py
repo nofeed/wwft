@@ -12,10 +12,8 @@ from wwft.jobs import refresh_job
 
 
 def _split_zones(conn: sqlite3.Connection) -> None:
-    have = {column["name"] for column in conn.execute("PRAGMA table_info(jobs)")}
-    for column in ("stated_zone", "work_mode_note"):
-        if column not in have:
-            conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
+    if "stated_zone" not in {column["name"] for column in conn.execute("PRAGMA table_info(jobs)")}:
+        conn.execute("ALTER TABLE jobs ADD COLUMN stated_zone TEXT")
     changed = set()
     for row in conn.execute("SELECT id, job_id, fields FROM job_sources").fetchall():
         fields = json.loads(row["fields"])

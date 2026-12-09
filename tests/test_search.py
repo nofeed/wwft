@@ -318,7 +318,7 @@ def test_age_and_work_mode_checks():
     old = (date.today() - timedelta(days=30)).isoformat()
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,
            "salary_max": None, "currency": None, "hiring_region": None, "disagree": [],
-           "work_mode_note": None}  # fmt: skip
+           "listings": []}  # fmt: skip
     assert _judged(judge, job | {"posted_at": today}) == ("not hybrid or remote", [])
     assert _judged(judge, job | {"posted_at": old, "remote": "remote"}) == ("posted more than 7 days ago", [])
     assert _judged(judge, job | {"posted_at": None, "remote": "unknown", "location": None}) == (
@@ -433,7 +433,7 @@ def test_place_names_match_whole_words_only():
     judge = _judge(SearchFilters(locations=["rome", "roma"]))
     job = {"id": 1, "title": "x", "remote": "onsite", "salary_min": None, "salary_max": None,
            "currency": None, "hiring_region": None, "posted_at": None, "disagree": [],
-           "work_mode_note": None}  # fmt: skip
+           "listings": []}  # fmt: skip
     assert _judged(judge, job | {"location": "Bologna, Emilia-Romagna"})[0] == "outside your locations"
     assert _judged(judge, job | {"location": "Roma, Lazio"})[0] is None
 
@@ -522,7 +522,7 @@ async def test_a_stale_saved_role_family_is_skipped(ready):
 def _remote_job(region):
     return {"id": 1, "title": "x", "remote": "remote", "location": None, "salary_min": None,
             "salary_max": None, "currency": None, "hiring_region": region, "posted_at": None,
-            "disagree": [], "work_mode_note": None,
+            "disagree": [],
             "listings": [{"fields": {"hiring_region": region}}]}  # fmt: skip
 
 
@@ -564,11 +564,16 @@ def test_every_stated_restriction_is_quoted():
 
 
 @pytest.mark.parametrize(
-    ("note", "flag"),
-    [("hybrid", "remote, hybrid option"), ("office:London", "office option: London"), (None, None)],
+    ("location", "flag"),
+    [
+        ("Remote / Hybrid", "remote, hybrid option"),
+        ("Remote or London", "office option: London"),
+        ("Remote", None),
+    ],
 )
-def test_a_work_mode_note_is_shown_as_a_flag(note, flag):
-    job = _remote_job(None) | {"work_mode_note": note}
+def test_a_work_mode_note_is_shown_as_a_flag(location, flag):
+    listings = [{"fields": {"location": location}}]
+    job = _remote_job(None) | {"listings": listings}
     assert _judged(_judge(SearchFilters(), ["eu"]), job) == (None, [flag] if flag else [])
 
 
@@ -742,3 +747,19 @@ async def test_an_adzuna_remote_listing_with_no_region_is_included_with_no_flag(
     assert (job["flags"], job["remote"]) == ([], "remote")
     stored = ready.conn.execute("SELECT hiring_region FROM jobs WHERE title = 'Backend Engineer Remoto'")
     assert stored.fetchone()["hiring_region"] is None
+
+
+@respx.mock
+async def test_a_hybrid_option_in_a_remote_location_is_flagged_for_any_source(ready):
+    routes = mock_sources(respx.mock)
+    body = fixture("adzuna_it.json")
+    hybrid = body["results"][0] | {
+        "id": "902",
+        "title": "Backend Engineer Flex",
+        "company": {"display_name": "HybridCo"},
+        "location": {"display_name": "Remote / Hybrid"},
+        "description": "Posizione full remote per sviluppatori backend.",
+    }
+    routes["adzuna"].respond(json=body | {"results": [*body["results"], hybrid]})
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    assert "remote, hybrid option" in _by_title(result)[("Backend Engineer Flex", "HybridCo")]["flags"]

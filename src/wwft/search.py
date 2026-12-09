@@ -61,6 +61,7 @@ from wwft.sources import (
     discover_sources,
     market_of,
     normalise_context,
+    work_mode_note,
 )
 
 SOURCE_TIMEOUT_SECONDS = 10
@@ -369,13 +370,15 @@ class Judge:
         )
 
     def _note(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
-        note = job["work_mode_note"]
+        if job["remote"] != "remote":
+            return None
+        notes = (work_mode_note(listing["fields"].get("location")) for listing in job["listings"])
+        note = next((note for note in notes if note), None)
         if note == "hybrid":
             flags.append(Message.of("job.hybrid_option", "remote, hybrid option"))
         elif note:
-            flags.append(
-                Message.of("job.office_option", "office option: {place}", place=note.removeprefix("office:"))
-            )
+            place = note.removeprefix("office:")
+            flags.append(Message.of("job.office_option", "office option: {place}", place=place))
         return None
 
     def _query(self, job: dict[str, Any], flags: list[Message]) -> Message | None:

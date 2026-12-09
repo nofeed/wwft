@@ -155,3 +155,34 @@ def test_a_pack_name_that_two_places_share_is_a_pack_error(monkeypatch):
     _entry_points(monkeypatch, EntryPoint("it", "test_packs:shared_name_pack", packs.GROUP))
     with pytest.raises(PackError, match="'Europa' names both"):
         packs.load_packs(["it"])
+
+
+def first_pack():
+    return PLUGIN | {"region_names": {"eu": ["Zzland"]}}
+
+
+def second_pack():
+    return PLUGIN | {"id": "de", "country": "DE", "region_names": {"europe": ["Zzland"]}}
+
+
+def second_pack_same_key():
+    return second_pack() | {"region_names": {"eu": ["Zzland"]}}
+
+
+def test_two_packs_may_not_name_different_places_alike(monkeypatch):
+    _entry_points(
+        monkeypatch,
+        EntryPoint("it", "test_packs:first_pack", packs.GROUP),
+        EntryPoint("de", "test_packs:second_pack", packs.GROUP),
+    )
+    with pytest.raises(PackError, match="'Zzland' names both"):
+        packs.load_packs(["it", "de"])
+
+
+def test_two_packs_may_name_the_same_place_alike(monkeypatch):
+    _entry_points(
+        monkeypatch,
+        EntryPoint("it", "test_packs:first_pack", packs.GROUP),
+        EntryPoint("de", "test_packs:second_pack_same_key", packs.GROUP),
+    )
+    assert [pack.id for pack in packs.load_packs(["it", "de"])] == ["it", "de"]
