@@ -18,6 +18,7 @@ from wwft.db import set_notice
 from wwft.eligibility import hiring_places
 from wwft.jobs import save_listings
 from wwft.messages import Message
+from wwft.onboarding import work_rights_from_locations
 from wwft.search import NO_COVERAGE, Judge, SearchFilters, plan, search_jobs
 from wwft.server import build_server
 from wwft.settings import (
@@ -108,9 +109,9 @@ async def test_feeds_are_served_from_the_cache_on_the_next_search(ready):
     assert statuses[("remotive", "remote")] == "cached"
     assert statuses[("lever", "prima")] == "cached"
     assert statuses[("adzuna", "it")] == "fetched"
-    assert statuses[("adzuna", "it:remote")] == "cached"  # remote_cache_hours, 6 by default
+    assert statuses[("adzuna", "it:remote")] == "fetched"  # the remote call is never cached
     assert routes["remotive"].call_count == 1
-    assert routes["adzuna"].call_count == 3
+    assert routes["adzuna"].call_count == 4
     assert again["total"] == 7
 
 
@@ -519,7 +520,7 @@ async def test_a_stale_saved_role_family_is_skipped(ready):
 def _remote_job(region):
     return {"id": 1, "title": "x", "remote": "remote", "location": None, "salary_min": None,
             "salary_max": None, "currency": None, "hiring_region": region, "posted_at": None,
-            "disagree": []}  # fmt: skip
+            "disagree": [], "listings": [{"fields": {"hiring_region": region}}]}  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -537,6 +538,21 @@ def test_a_remote_job_is_set_aside_only_when_its_region_excludes_you(region, ver
     judge = _judge(SearchFilters(), ["eu"])
     assert _judged(judge, _remote_job(region)) == verdict
     assert _judged(judge, _remote_job(region) | {"remote": "hybrid"}) == (None, [])  # remote jobs only
+
+
+def test_a_job_is_open_when_any_listing_is_open_to_you():
+    judge = _judge(SearchFilters(), ["eu"])
+    job = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": r}} for r in ("US only", "EU")]}
+    assert _judged(judge, job) == (None, [])
+    only_us = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": "US only"}}] * 2}
+    assert _judged(judge, only_us) == ('region restricted: "US only"', [])
+
+
+def test_the_setting_off_sets_nothing_aside_but_still_flags():
+    judge = _judge(SearchFilters(), ["eu"])
+    judge.respect_regions = False
+    assert _judged(judge, _remote_job("US only")) == (None, [])
+    assert _judged(judge, _remote_job("Narnia")) == (None, ['hiring region not recognised: "Narnia"'])
 
 
 def test_set_aside_wordings_are_grouped_under_one_reason():
@@ -619,6 +635,13 @@ async def test_the_work_rights_notice_shows_once_and_only_while_unset(ready, sug
     assert (await search_jobs(ready, SearchFilters(sources=["remotive"])))["notices"] == []
 
 
+def test_work_rights_are_proposed_from_a_country_a_location_names(store):
+    set_setting(store, "locations", ["Milano", "Germany", "Norway"], "user")
+    assert work_rights_from_locations(store.conn) == (["eu", "eea"], ["Milano", "Germany", "Norway"])
+    set_setting(store, "work_rights", ["eu"], "user")
+    assert work_rights_from_locations(store.conn) == ([], [])
+
+
 def test_work_rights_and_switches_are_validated(store):
     assert set_setting(store, "work_rights", ["eu", "CH", "UK", "lu", "tr"], "user").value == [
         "eu", "ch", "gb", "lu", "tr",
@@ -645,7 +668,15 @@ def test_work_rights_and_switches_are_validated(store):
 
 
 @respx.mock
-async def test_each_market_gets_one_cached_remote_call_with_its_own_row(ready):
+async def test_the_remote_call_carries_the_free_text_query_and_the_markets_own_words(ready):
+    routes = mock_sources(respx.mock)
+    await search_jobs(ready, SearchFilters(sources=["adzuna"], query="python"))
+    remote = [c.request.url.params for c in routes["adzuna"].calls if "what_or" in c.request.url.params]
+    assert [(p["what"], p["what_or"]) for p in remote] == [("python", "remoto remote telelavoro")]
+
+
+@respx.mock
+async def test_each_market_gets_one_remote_call_with_its_own_row(ready):
     routes = mock_sources(respx.mock)
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=["Milano"]))
     (remote,) = [
@@ -657,9 +688,8 @@ async def test_each_market_gets_one_cached_remote_call_with_its_own_row(ready):
     (row,) = groups["it:remote"]
     assert (row["source"], row["status"], row["last_fetch"]["status"]) == ("adzuna", "active", "ok")
     assert groups["it"][0]["last_fetch"]["status"] == "ok"
-    set_setting(ready, "sources.adzuna.remote_cache_hours", 1, "user")
     again = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
-    assert {r["scope"]: r["status"] for r in again["sources"]}["it:remote"] == "cached"
+    assert {r["scope"]: r["status"] for r in again["sources"]}["it:remote"] == "fetched"
     set_setting(ready, "remote", "onsite", "user")
     _, groups = _plan(ready)
     assert groups["it:remote"][0]["status"] == "remote market is off: set remote to anything but onsite"

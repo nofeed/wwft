@@ -75,9 +75,8 @@ Adzuna is asked once per location (Milan is sent as Milano), up to
 logged, so a source's rate limit holds across searches and processes: a source over its limit is
 skipped with "rate limited until" a time (feeds serve their cache), and one source failing never stops
 the others. Remote-only boards run when `remote` is anything but `onsite`, and Adzuna then also
-makes one remote call per market (`it:remote`: the pack's remote words, no place), served from cache
-for `sources.adzuna.remote_cache_hours` (6) and switched off alone with `adzuna:it:remote` in
-`sources.disabled`. A remote job is
+makes one remote call per market (`it:remote`: the pack's remote words, no place; never cached) and
+it is switched off alone with `adzuna:it:remote` in `sources.disabled`. A remote job is
 not tied to your markets: it is set aside only when the region its source states names countries or
 regions none of which cover your `work_rights` ("USA Only" for someone with EU rights), and the
 reason quotes that wording. Worldwide, Europe, EU or no stated region pass (EEA and Swiss rights

@@ -180,14 +180,6 @@ def plan(store: Store, packs: list[MarketPack]) -> tuple[list[Task], dict[str, l
     return tasks, dict(groups)
 
 
-def _interval(store: Store, info: SourceInfo, scope: str) -> timedelta | None:
-    """How long a fetch of this scope is served from cache: a feed's, or a country's remote call's."""
-    setting = f"sources.{info.id}.remote_cache_hours"
-    if scope != market_of(scope) and setting in SETTINGS:
-        return timedelta(hours=current(store.conn, setting))
-    return info.feed_interval
-
-
 def _is_fresh(interval: timedelta | None, fetched_at: str | None) -> bool:
     if interval is None or fetched_at is None:
         return False
@@ -204,7 +196,7 @@ class Context:
     rate_limits: dict[str, float]
     max_wait: float
     active_filters: frozenset[str]
-    remote_words: list[str]
+    remote_words: dict[str, list[str]]  # market -> the words its pack searches remote jobs by
 
 
 def _max_locations(store: Store, source: str) -> int | None:
@@ -228,7 +220,11 @@ def _scoped(task: Task, ctx: Context) -> tuple[SearchQuery, NormaliseContext]:
         "max_locations": _max_locations(ctx.store, info.id),
     }
     if task.scope != market_of(task.scope):  # one country's remote jobs: no place, no role keywords
-        update |= {"locations": [], "keywords": [], "remote_words": ctx.remote_words}
+        update |= {
+            "locations": [],
+            "keywords": [],
+            "remote_words": ctx.remote_words.get(market_of(task.scope), []),
+        }
     query = ctx.query.model_copy(update=update)
     return query, normalise_context(info, query)
 
@@ -254,7 +250,7 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     info = task.adapter.info
     query, normalise = _scoped(task, ctx)
     approximate = {"approximate": _approximate(info, task.scope, query, ctx)}
-    interval = _interval(ctx.store, info, task.scope)
+    interval = info.feed_interval
     if _is_fresh(interval, last_fetch(ctx.store.conn, info.id, task.scope)):
         return {"status": "cached"} | approximate
     budget = Budget(ctx.store.conn, info.id, ctx.rate_limits.get(info.id, info.rate_limit_per_minute))
@@ -324,6 +320,7 @@ class Judge:
     query_ids: set[int] | None
     skills: set[str]
     today: date
+    respect_regions: bool = True  # off: a restricted region is shown, still flagged when unrecognised
 
     def verdict(self, job: dict[str, Any]) -> tuple[Message | None, list[Message]]:
         """(reason it is set aside, or None) and the flags it is shown with."""
@@ -350,12 +347,21 @@ class Judge:
     def _region(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if job["remote"] != "remote" or not self.work_rights:
             return None
-        verdict = region_verdict(job["hiring_region"], self.work_rights, self.places)
-        stated = (job["hiring_region"] or "").strip()
-        if verdict == "unrecognised":
-            flags.append(Message.of("job.region_unrecognised", "hiring region not recognised", stated))
-        restricted = verdict == "restricted"
-        return Message.of("job.region_restricted", "region restricted", stated) if restricted else None
+        # Open when any listing is open to the user; each listing's own region stays as evidence.
+        regions = [(listing["fields"].get("hiring_region") or "").strip() for listing in job["listings"]]
+        verdicts = {region_verdict(r, self.work_rights, self.places): r for r in reversed(regions)}
+        if "open" in verdicts:
+            return None
+        if "unrecognised" in verdicts:
+            flags.append(
+                Message.of(
+                    "job.region_unrecognised", "hiring region not recognised", verdicts["unrecognised"]
+                )
+            )
+            return None
+        if not self.respect_regions:
+            return None
+        return Message.of("job.region_restricted", "region restricted", verdicts["restricted"])
 
     def _query(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if self.query_ids is None or job["id"] in self.query_ids:
@@ -536,7 +542,7 @@ async def _fetch(
             current(store.conn, "sources.rate_limits"),
             current(store.conn, "sources.max_wait_seconds"),
             _active_filters(filters),
-            list(dict.fromkeys(word for pack in packs for word in pack.remote_search_words)),
+            {pack.id: pack.remote_search_words for pack in packs},
         )
         async with asyncio.TaskGroup() as group:
             running = [group.create_task(_run(task, ctx)) for task in tasks]
@@ -610,15 +616,15 @@ def _summary(reasons: Counter[Message]) -> dict[str, int]:
 
 def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack]) -> Judge:
     places = [name for where in filters.locations or [] for name in place_names(where, packs)]
-    respect = current(store.conn, "remote.respect_region_restrictions")
     return Judge(
         filters.model_copy(update={"locations": places}),
         all_families(packs),
-        (current(store.conn, "work_rights") or []) if respect else [],
+        current(store.conn, "work_rights") or [],
         hiring_places((pack.region_names for pack in packs), current(store.conn, "remote.region_coverage")),
         jobs.matching_ids(store.conn, filters.query) if filters.query.strip() else None,
         set(current(store.conn, "skills") or []),
         date.today(),
+        current(store.conn, "remote.respect_region_restrictions"),
     )
 
 

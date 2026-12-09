@@ -14,13 +14,18 @@ Region = Literal["open", "restricted", "unrecognised"]
 # A time zone an ad states ("CET +/- 3 hours", "GMT+1", "European time zones") is not a hiring region.
 _ONE_ZONE = (
     r"\b(?:CET|CEST|EET|EEST|WET|WEST|BST|GMT|UTC|PST|PDT|EST|EDT|CST|CDT|MST|MDT)\b"
-    r"(?:\s*(?:\+/-|[+±-])\s*\d{1,2}(?::\d{2})?(?:\s*(?:h|hrs?|hours?)\b)?)?"
+    r"(?:\s*(?:\+/-|[+±-])\s*\d{1,2}(?:[:.]\d+)?(?:\s*(?:h|hrs?|hours?)\b)?)?"
 )
 _ZONE = re.compile(
     rf"{_ONE_ZONE}(?:\s*(?:to|-|–)\s*{_ONE_ZONE})?(?:\s*(?i:time\s*zones?|timezones?)\b)?"
-    r"|(?i:\b(?:european\s+|us\s+)?time\s*zones?\b|\bfusi\s+orari(?:\s+europei)?\b)"
+    r"|(?i:\b(?:\w+\s+)?time\s*zones?\b|\bfusi\s+orari(?:\s+europei)?\b)"
 )
 _EMPTY_PARENS = re.compile(r"\(\s*\)")
+_ANYWHERE_IN = re.compile(
+    r"\banywhere\s+(?:in|within)\s+(?!the world\b)"
+)  # "Anywhere in Spain" is Spain, not worldwide
+_NEGATION = re.compile(r"\b(?:non|except|excluding|excl|outside)\b", re.IGNORECASE)
+_GLUE = re.compile(r"\b(?:only|or|and|in|within|based|from|remote|fully|hybrid|flexible)\b|[\W_]+")
 
 
 class _Region(TypedDict):
@@ -29,6 +34,7 @@ class _Region(TypedDict):
 
 
 class _Data(TypedDict):
+    version: int
     source: str
     blocs: dict[str, list[str]]
     countries: dict[str, list[str]]
@@ -78,7 +84,11 @@ class Places:
     pattern: re.Pattern[str]
 
     def named(self, text: str) -> list[frozenset[str]]:
-        return [self.by_name[name] for name in self.pattern.findall(normalize(text))]
+        return [self.by_name[name] for name in self.pattern.findall(_ANYWHERE_IN.sub("", normalize(text)))]
+
+    def has_unnamed(self, text: str) -> bool:
+        """Words left once the places and the glue between them are taken out: "Milan" in "USA, Milan"."""
+        return bool(_GLUE.sub("", self.pattern.sub(" ", _ANYWHERE_IN.sub("", normalize(text)))))
 
 
 def hiring_places(extra: Iterable[Mapping[str, list[str]]], coverage: Mapping[str, list[str]]) -> Places:
@@ -126,13 +136,17 @@ def split_zone(stated: str | None) -> tuple[str | None, str | None]:
 
 
 def region_verdict(hiring_region: str | None, work_rights: list[str], known: Places) -> Region:
-    """Open when the stated region is empty or a place it names covers your rights; restricted when it
-    names places and none does; unrecognised when it names nothing wwft knows."""
+    """Open when the stated region is empty or a place it names covers your rights; restricted when
+    every word of it is a place and none covers them; unrecognised ("Non-EU", "USA, Milan", "Berlin")
+    otherwise: shown with a flag, never set aside."""
     text = (hiring_region or "").strip()
     if not text:
         return "open"
     named = known.named(text)
-    if not named:
-        return "unrecognised"
     rights = {country for right in work_rights for country in blocs().get(right, {right})}
-    return "open" if any(rights & covered for covered in named) else "restricted"
+    if _NEGATION.search(text):
+        return "unrecognised"
+    if any(rights & covered for covered in named):
+        return "open"
+    unsure = not named or known.has_unnamed(text)
+    return "unrecognised" if unsure else "restricted"

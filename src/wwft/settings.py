@@ -225,12 +225,6 @@ SETTINGS: dict[str, Setting] = {
             int,
         ),
         Setting(
-            "sources.adzuna.remote_cache_hours",
-            "hours Adzuna's remote-jobs call per market is served from cache",
-            TypeAdapter(Annotated[int, Field(ge=1)]),
-            int,
-        ),
-        Setting(
             "search.page_cache_minutes",
             "how long later pages of a search stay available",
             TypeAdapter(Annotated[int, Field(ge=1)]),
@@ -271,7 +265,6 @@ DEFAULTS: dict[str, Any] = {
     "sources.rate_limits": {},
     "sources.max_wait_seconds": 2.0,
     "sources.adzuna.max_locations_per_search": 5,
-    "sources.adzuna.remote_cache_hours": 6,
     "remote.region_coverage": {},
     "search.page_cache_minutes": 30,
     "remote.respect_region_restrictions": True,

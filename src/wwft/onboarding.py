@@ -5,7 +5,7 @@ from typing import Any
 
 from wwft import extract
 from wwft.claims import Claim, quotes_found
-from wwft.eligibility import rights_for
+from wwft.eligibility import hiring_places, rights_for
 from wwft.packs import MarketPack, PackError, all_families, esco_build, installed_packs, markets_for
 from wwft.resume import Resume, ResumeError, latest_resume_text, load_resume, store_resume
 from wwft.settings import (
@@ -97,11 +97,18 @@ def markets_from_locations(conn: sqlite3.Connection) -> tuple[list[str], list[st
 def work_rights_from_locations(conn: sqlite3.Connection) -> tuple[list[str], list[str]]:
     """While work_rights is unknown: what your locations' countries suggest, and those locations.
 
-    Only proposed: nationality and permits aren't on a resume, so the user confirms it.
+    A location counts through a pack's place or a country's own name ("Germany"). Only proposed:
+    nationality and permits aren't on a resume, so the user confirms it.
     """
     packs = installed_packs()
     found = _from_locations(conn, "work_rights", packs)
     countries = [pack.country.lower() for pack in packs if pack.id in found]
+    named = hiring_places((pack.region_names for pack in packs), {})
+    for where in (current(conn, "locations") or []) if current(conn, "work_rights") is None else []:
+        for covered in named.named(where):
+            if len(covered) == 1:
+                countries += covered
+                found.setdefault("named", []).append(where)
     return rights_for(countries), _evidence(found)
 
 

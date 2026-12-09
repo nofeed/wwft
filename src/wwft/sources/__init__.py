@@ -39,6 +39,8 @@ RawJob = dict[str, Any]
 _TAGS = re.compile(r"<[^>]+>")
 _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
+_FILLER = re.compile(r"\b(?:fully|hybrid|flexible)\b|\b100\s*%", re.IGNORECASE)
+_OFFICE_OPTION = re.compile(r"\bremote\s+or\b|\bor\s+remote\b", re.IGNORECASE)
 
 
 def country_remote(country: str) -> str:
@@ -196,9 +198,12 @@ class Installed:
 
 def stated_region(location: str | None) -> str | None:
     """A location that says where a remote hire may be ("Remote - UK", "UK only"); an office location
-    ("London, United Kingdom") or a bare "Remote" says nothing about it."""
+    ("London, United Kingdom"), an office option ("Remote or London") or filler ("Fully Remote",
+    "Remote / Hybrid") says nothing about it."""
     text = (location or "").strip()
-    places = _REMOTE.sub("", text).strip(" -,:/()")
+    places = _FILLER.sub("", _REMOTE.sub("", text)).strip(" -,:/()")
+    if _OFFICE_OPTION.search(text):
+        return None
     return text if places and (_REMOTE.search(text) or _ONLY.search(text)) else None
 
 

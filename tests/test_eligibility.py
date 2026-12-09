@@ -41,6 +41,24 @@ def test_regions_for_an_eu_citizen(region, verdict):
     assert region_verdict(region, ["eu"], CORE) == verdict
 
 
+@pytest.mark.parametrize(
+    ("region", "verdict"),
+    [
+        ("USA, Milan", "unrecognised"),  # a known place beside an unknown one: neither passed nor set aside
+        ("Non-EU", "unrecognised"),
+        ("Worldwide except EU", "unrecognised"),
+        ("except EU", "unrecognised"),
+        ("Anywhere", "open"),
+        ("Anywhere in Spain", "open"),
+        ("Anywhere in USA", "restricted"),
+        ("New Mexico only", "restricted"),  # a US state, not Mexico
+        ("Mexico", "restricted"),
+    ],
+)
+def test_wording_around_places_for_an_eu_citizen(region, verdict):
+    assert region_verdict(region, ["eu"], CORE) == verdict
+
+
 def test_rights_are_blocs_or_countries():
     assert region_verdict("UK", ["it", "gb"], CORE) == "open"
     assert region_verdict("Germany", ["it"], CORE) == "restricted"
@@ -69,6 +87,8 @@ def test_your_coverage_replaces_wwfts_for_a_region():
         ("Americas (EST)", ("Americas", "EST")),
         ("UTC-3 to UTC+3", (None, "UTC-3 to UTC+3")),
         ("European time zones", (None, "European time zones")),
+        ("USA timezones", (None, "USA timezones")),
+        ("UTC+5.5", (None, "UTC+5.5")),
         ("Estonia", ("Estonia", None)),  # an abbreviation inside a word is not a zone
         ("USA Only", ("USA Only", None)),
         (None, (None, None)),

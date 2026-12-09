@@ -6,7 +6,7 @@ from support.fake_source import FAKE_INFO, BrokenSource, FakeSource, register_so
 
 import wwft
 import wwft.sources as sources
-from wwft.sources import Country, Installed, SearchQuery, SourceError, discover_sources
+from wwft.sources import Country, Installed, SearchQuery, SourceError, discover_sources, stated_region
 from wwft.sources.conformance import ConformanceError, check_adapter, metadata_problems
 
 
@@ -109,3 +109,22 @@ def test_contrib_adapters_know_their_origin():
 def test_scopes_are_the_countries_plus_remote():
     info = replace(FAKE_INFO, countries={"it": Country("EUR")}, remote=True)
     assert (info.scopes, FAKE_INFO.scopes, FAKE_INFO.hiring_regions) == (["it", "remote"], [], ())
+
+
+@pytest.mark.parametrize(
+    ("location", "region"),
+    [
+        ("Remote - UK", "Remote - UK"),
+        ("UK only", "UK only"),
+        ("Fully Remote - UK only", "Fully Remote - UK only"),
+        ("Remote", None),
+        ("Fully Remote", None),
+        ("100% Remote", None),
+        ("Remote / Hybrid", None),
+        ("Remote or London, United Kingdom", None),  # an office option, not a hiring region
+        ("London, United Kingdom", None),
+        (None, None),
+    ],
+)
+def test_only_a_location_naming_where_a_remote_hire_may_be_is_a_region(location, region):
+    assert stated_region(location) == region
