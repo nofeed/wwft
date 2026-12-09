@@ -1,4 +1,4 @@
-"""SQLite connection and numbered migrations (SQL files or Python modules) tracked in PRAGMA user_version."""
+"""SQLite connection and numbered migrations (SQL files or Python modules), recorded in schema_migrations."""
 
 import json
 import sqlite3
@@ -17,7 +17,8 @@ def now() -> str:
 
 
 # Migration numbers: core 1-99, then one block per lane. A lane creates its own tables or adds nullable
-# columns to `jobs`, and never edits another range's migration.
+# columns to `jobs`, and never edits another range's migration. Applied numbers are recorded, so a number
+# below the highest applied one still runs.
 MIGRATION_RANGES = {
     "core": range(1, 100),
     **{lane: range(start, start + 50) for lane, start in zip("ABCDEFGH", range(100, 500, 50), strict=True)},
@@ -64,22 +65,24 @@ def _backup(conn: sqlite3.Connection, version: int) -> None:
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    """Apply pending migrations under a write lock, so a second process waits and then finds none left."""
+    """Apply every migration not yet recorded, in numeric order, under a write lock."""
     conn.execute("BEGIN IMMEDIATE")
     with conn:  # commits, or rolls back every step on any error
-        current = conn.execute("PRAGMA user_version").fetchone()[0]
-        pending = [(number, step) for number, step in migrations() if number > current]
+        conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (number INTEGER PRIMARY KEY)")
+        done = {row[0] for row in conn.execute("SELECT number FROM schema_migrations")}
+        pending = [(number, step) for number, step in migrations() if number not in done]
         if not pending:
             return
-        if current:
-            _backup(conn, current)
-        for _, step in pending:
+        if done:
+            _backup(conn, max(done))
+        for number, step in pending:
             if isinstance(step, str):
                 for statement in _statements(step):
                     conn.execute(statement)
             else:
                 step(conn)
-        conn.execute(f"PRAGMA user_version = {pending[-1][0]}")
+            conn.execute("INSERT INTO schema_migrations VALUES (?)", (number,))
+        conn.execute(f"PRAGMA user_version = {max(done | {number for number, _ in pending})}")
 
 
 def inserted_id(cursor: sqlite3.Cursor) -> int:

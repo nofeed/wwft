@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class Candidate:
+    # A stage never clears another stage's set_aside, and only extends flags.
     job: dict[str, Any]
     flags: list[Message] = field(default_factory=list)
     set_aside: Message | None = None
@@ -44,15 +45,18 @@ async def pass_through(candidates: list[Candidate], ctx: PipelineContext) -> lis
     return candidates
 
 
+# To extend a core stage, wrap it: `STAGES[name] = wrapper(STAGES[name])`, after the core one is registered.
 STAGES: dict[str, Stage] = dict.fromkeys(STAGE_ORDER, pass_through)
 
 
 def stage(name: str) -> Callable[[Stage], Stage]:
-    """Register a function as the stage `name`, replacing the pass-through (or the earlier one)."""
+    """Register a function as the stage `name`, in place of its pass-through; a stage registers once."""
 
     def register(function: Stage) -> Stage:
         if name not in STAGES:
             raise KeyError(f"no pipeline stage {name!r}; the stages are {', '.join(STAGE_ORDER)}")
+        if STAGES[name] is not pass_through:
+            raise ValueError(f"pipeline stage {name!r} is already registered")
         STAGES[name] = function
         return function
 

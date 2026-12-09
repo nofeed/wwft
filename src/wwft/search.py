@@ -642,7 +642,10 @@ async def _normalise(_: list[Candidate], ctx: PipelineContext) -> list[Candidate
 @stage("filters")
 async def _filters(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
     for candidate in candidates:
-        candidate.set_aside, candidate.flags = ctx.judge.verdict(candidate.job)
+        if candidate.set_aside:  # an earlier stage's verdict stands
+            continue
+        candidate.set_aside, flags = ctx.judge.verdict(candidate.job)
+        candidate.flags.extend(flags)
     return candidates
 
 
@@ -651,6 +654,7 @@ async def _score(candidates: list[Candidate], ctx: PipelineContext) -> list[Cand
     passed = [c for c in candidates if not c.set_aside]
     wanted_ids = with_subfamilies(ctx.filters.role_families or [], ctx.families)
     wanted = [family for family in ctx.families if family.id in wanted_ids]
+    # A lane replacing or wrapping this stage must still set ctx.ranking and each passed Candidate.score.
     semantic, ctx.ranking = await _semantic(ctx.store, [c.job for c in passed], wanted)
     for c in passed:
         c.score = rank.score(
@@ -662,7 +666,7 @@ async def _score(candidates: list[Candidate], ctx: PipelineContext) -> list[Cand
 
 @stage("present")
 async def _present(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
-    for c in candidates:
+    for c in candidates:  # Candidate.row is what search_jobs returns, and only this stage builds it
         if not c.set_aside:
             c.row = ResultRow(**_row(c.job, c.flags, ctx.names), **c.score)
     return candidates
