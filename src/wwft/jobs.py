@@ -16,7 +16,7 @@ _SPLIT = re.compile(r"[,(/]")
 # Each listing's own values; the job's are recomputed from them on every save.
 MERGED = (
     "location", "country", "remote", "hiring_region", "stated_zone", "salary_min", "salary_max",
-    "currency", "employment_type",
+    "currency", "employment_type", "description",
 )  # fmt: skip
 CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
 EMPTY = (None, "", "unknown")
@@ -130,9 +130,15 @@ def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
     merged = merged_fields([json.loads(row["fields"]) for row in rows])
     # An older migration runs this before later ones add their columns: write the ones there are.
     columns = {column["name"] for column in conn.execute("PRAGMA table_info(jobs)")}
-    stored = {name: value for name, value in merged.items() if name in columns}
+    # A job whose listings predate stored descriptions keeps the one it has.
+    stored = {
+        name: value for name, value in merged.items() if name in columns and (name != "description" or value)
+    }
+    old = conn.execute("SELECT description FROM jobs WHERE id = ?", (job_id,)).fetchone()
     assignments = ", ".join(f"{name} = ?" for name in stored)
     conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*stored.values(), job_id))
+    if "description" in stored and stored["description"] != old["description"]:
+        conn.execute("DELETE FROM job_vectors WHERE job_id = ?", (job_id,))
     return merged
 
 
@@ -142,8 +148,7 @@ def _job_id(conn: sqlite3.Connection, job: Job, key: str, seen_at: str) -> int:
     if row:
         earliest = min(filter(None, (row["posted_at"], posted)), default=None)
         conn.execute(
-            "UPDATE jobs SET last_seen_at = ?, posted_at = ?, description = ? WHERE id = ?",
-            (seen_at, earliest, row["description"] or job.description, row["id"]),
+            "UPDATE jobs SET last_seen_at = ?, posted_at = ? WHERE id = ?", (seen_at, earliest, row["id"])
         )
         return int(row["id"])
     cursor = conn.execute(
