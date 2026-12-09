@@ -22,7 +22,7 @@ OFF = "off"
 # MiniLM reads 128 tokens, about 500 characters; longer text would be cut silently.
 CHUNK_CHARS = 500
 PREFIXES = {E5_SMALL: ("query: ", "passage: ")}
-MODEL_ERRORS = (OSError, ValueError, RuntimeError)
+MODEL_ERRORS = (ImportError, OSError, ValueError, RuntimeError)
 
 
 @cache
@@ -46,7 +46,7 @@ def supported_models() -> list[str]:
     from fastembed import TextEmbedding
 
     _register_e5_small()
-    return [OFF] + [item["model"] for item in TextEmbedding.list_supported_models()]
+    return [item["model"] for item in TextEmbedding.list_supported_models()]
 
 
 @cache

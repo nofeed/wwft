@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 
-from wwft import embeddings, esco
+from wwft import __version__, embeddings, esco
 from wwft.claims import Claim
 from wwft.extract import extract_claims
 from wwft.messages import t
@@ -166,8 +166,15 @@ def _print_change(change: Change) -> None:
         print(t("cli.retagged", "  {count} stored jobs now {mode}", count=count, mode=mode))
 
 
+def version_line() -> str:
+    """Odd minors (0.1, 0.3...) are experimental releases."""
+    experimental = int(__version__.split(".")[1]) % 2
+    return f"wwft {__version__}" + (" (experimental)" if experimental else "")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wwft", description="Will Work For Tokens: job-search MCP server.")
+    parser.add_argument("--version", action="version", version=version_line())
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("serve", help="run the MCP server over stdio (the default)")
     commands.add_parser("init", help="import your resume and set your preferences")

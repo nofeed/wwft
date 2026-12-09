@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
       - name: Ruff lint
         run: uv run ruff check src tests
@@ -36,7 +36,7 @@ jobs:
         python: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
@@ -61,17 +61,55 @@ jobs:
           echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
           tar -xzf gitleaks.tgz gitleaks
           ./gitleaks git --redact --verbose .
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Wheel and sdist hold no data, resumes or keys
+        run: |
+          uv build
+          mkdir unpacked && unzip -q dist/*.whl -d unpacked && tar -xzf dist/*.tar.gz -C unpacked
+          find unpacked -type f | tee contents.txt
+          ! grep -Ei '\.(db|sqlite|env|pdf|docx)$|config\.toml$' contents.txt
+          ./gitleaks dir --redact --verbose unpacked
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv build
+      - name: pip install in a clean Python 3.12
+        run: |
+          uv venv --python 3.12 --seed clean
+          bin=clean/bin; [ -d clean/Scripts ] && bin=clean/Scripts
+          "$bin/python" -m pip install dist/*.whl
+          "$bin/wwft" --version
+          "$bin/wwft" init --help
+          "$bin/python" -c "import wwft.search, wwft.server"
+      - name: uv tool install
+        run: |
+          uv tool install --python 3.12 dist/*.whl
+          "$(uv tool dir --bin)/wwft" --version
+          "$(uv tool dir --bin)/wwft" init --help
+      - name: uvx
+        run: uvx --python 3.12 --from "$(ls dist/*.whl)" wwft --version
 
   # Always reports, so branch protection can require this one job name.
   ci:
-    needs: [lint, test, secrets]
+    needs: [lint, test, secrets, install]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
       - name: CI
         run: |
           if [ "${{ needs.lint.result }}" != "success" ] || [ "${{ needs.test.result }}" != "success" ] \
-            || [ "${{ needs.secrets.result }}" != "success" ]; then
-            echo "lint=${{ needs.lint.result }} test=${{ needs.test.result }} secrets=${{ needs.secrets.result }}"
+            || [ "${{ needs.secrets.result }}" != "success" ] || [ "${{ needs.install.result }}" != "success" ]; then
+            echo "lint=${{ needs.lint.result }} test=${{ needs.test.result }} secrets=${{ needs.secrets.result }}" \
+              "install=${{ needs.install.result }}"
             exit 1
           fi

@@ -9,8 +9,27 @@ searches, job tracking and resume-based ranking come next.
 
 ## Install and set up
 
+0.1.x is experimental (odd minor versions are; `wwft --version` says so). Install it any of these
+ways, or run it without installing:
+
 ```sh
-uvx wwft init
+pip install wwft          # or: pipx install wwft
+uv tool install wwft
+uvx wwft init             # no install
+```
+
+Ranking by resume similarity uses a local embedding model and is off by default. To use it, install
+the extra and pick a model:
+
+```sh
+pip install 'wwft[embeddings]'    # or: uv tool install 'wwft[embeddings]'
+wwft set ranking.embedding_model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+```
+
+Then run setup:
+
+```sh
+wwft init
 ```
 
 `wwft init` asks for your resume (a PDF, DOCX, Markdown or text file, or a URL; LinkedIn URLs are

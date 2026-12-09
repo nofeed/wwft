@@ -1,3 +1,4 @@
+import sys
 from datetime import date, timedelta
 
 import pytest
@@ -34,7 +35,8 @@ JOBS = [
 def python_resume(in_italy):
     store = in_italy
     import_resume(store, str(RESUMES / "python.md"))
-    for name, value in {"role_families": ["backend"], "remote": "any"}.items():
+    settings = {"role_families": ["backend"], "remote": "any", "embedding_model": embeddings.DEFAULT_MODEL}
+    for name, value in settings.items():
         set_setting(store, name, value, "user")
     mark_setup_complete(store.conn)
     return store
@@ -150,6 +152,14 @@ def test_embedding_model_setting(store):
     assert set_setting(store, "embedding_model", embeddings.E5_SMALL, "user").value == embeddings.E5_SMALL
     with pytest.raises(SettingError, match="unknown model 'gpt'"):
         set_setting(store, "embedding_model", "gpt", "user")
+
+
+def test_ranking_is_off_by_default_and_a_model_needs_the_extra(store, monkeypatch):
+    assert current(store.conn, "ranking.embedding_model") == embeddings.OFF
+    monkeypatch.setitem(sys.modules, "fastembed", None)
+    assert set_setting(store, "embedding_model", "off", "user").value == "off"
+    with pytest.raises(SettingError, match=r"pip install 'wwft\[embeddings\]'"):
+        set_setting(store, "embedding_model", embeddings.DEFAULT_MODEL, "user")
 
 
 @pytest.mark.parametrize(("age", "expected"), [(0, 1.0), (14, 1.0), (67, 0.5), (120, 0.0), (400, 0.0)])
