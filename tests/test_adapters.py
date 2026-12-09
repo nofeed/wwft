@@ -12,6 +12,7 @@ from wwft.packs import Company, WorkModePhrases, italy
 from wwft.sources import (
     REMOTE_SCOPE,
     Job,
+    NormaliseContext,
     SearchQuery,
     SourceError,
     adzuna,
@@ -221,3 +222,13 @@ async def test_arbeitnow_stops_paging_when_the_budget_runs_out(store):
 def test_adapters_reach_the_network_only_through_their_client():
     for module in (adzuna, arbeitnow, lever, remotive):
         assert "httpx" not in inspect.getsource(module), module.__name__
+
+
+def test_a_lever_listing_keeps_its_lists_and_closing_text(source_client):
+    raw = fixture("lever_prima.json")[0] | {
+        "descriptionPlain": "Build things.",
+        "lists": [{"text": "What you'll do", "content": "<li>Ship <b>APIs</b></li><li>Review code</li>"}],
+        "additionalPlain": "We hire everyone.",
+    }
+    job = Lever({}, source_client).normalise(raw, NormaliseContext(SearchQuery(), company=PRIMA))
+    assert job.description == "Build things.\nWhat you'll do\n- Ship APIs\n- Review code\nWe hire everyone."

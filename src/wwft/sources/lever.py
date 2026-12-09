@@ -1,5 +1,6 @@
 """Lever postings API: one company's public career board per call, global or EU host."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 
@@ -12,6 +13,7 @@ from wwft.sources import (
     SourceError,
     SourceInfo,
     WorkMode,
+    html_to_text,
     stated_region,
 )
 
@@ -56,6 +58,16 @@ class Lever(SourceAdapter):
                 return postings
         raise SourceError(f"no Lever board named {query.company.slug!r}")
 
+    @staticmethod
+    def _page_text(raw: RawJob) -> str:
+        """What the hosted page shows: the body, each list (heading, then `- ` items), the closing text."""
+        parts = [raw.get("descriptionPlain") or ""]
+        for section in raw.get("lists") or []:
+            items = re.findall(r"<li[^>]*>(.*?)</li>", section.get("content") or "", flags=re.DOTALL)
+            parts += [section.get("text") or "", *(f"- {html_to_text(item)}" for item in items)]
+        parts.append(raw.get("additionalPlain") or "")
+        return "\n".join(part for part in parts if part)
+
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         categories = raw.get("categories") or {}
         # Only a yearly range compares with a yearly floor; hourly or monthly pay is left unstated.
@@ -78,5 +90,5 @@ class Lever(SourceAdapter):
             employment_type=categories.get("commitment"),
             posted_at=datetime.fromtimestamp(raw["createdAt"] / 1000, UTC).date(),
             raw=raw,
-            description=raw.get("descriptionPlain") or "",
+            description=self._page_text(raw),
         )
