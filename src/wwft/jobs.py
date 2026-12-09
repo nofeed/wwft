@@ -8,14 +8,15 @@ from typing import Any
 from wwft.claims import normalize
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
+from wwft.eligibility import split_zone
 from wwft.packs import WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode
 
 _SPLIT = re.compile(r"[,(/]")
 # Each listing's own values; the job's are recomputed from them on every save.
 MERGED = (
-    "location", "country", "remote", "hiring_region", "salary_min", "salary_max", "currency",
-    "employment_type",
+    "location", "country", "remote", "hiring_region", "stated_zone", "salary_min", "salary_max",
+    "currency", "employment_type",
 )  # fmt: skip
 CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
 EMPTY = (None, "", "unknown")
@@ -48,6 +49,12 @@ def tag_work_mode(job: Job, phrases: WorkModePhrases) -> Job:
         return job
     mode, evidence = phrase_work_mode(f"{job.title} {job.description}", phrases)
     return job.model_copy(update={"remote": mode, "remote_evidence": evidence or None})
+
+
+def with_stated_zone(job: Job) -> Job:
+    """A time zone in the stated region ("Europe, CET") moves to stated_zone: it never restricts."""
+    region, zone = split_zone(job.hiring_region)
+    return job.model_copy(update={"hiring_region": region, "stated_zone": zone})
 
 
 def retag(conn: sqlite3.Connection, phrases: WorkModePhrases) -> dict[str, int]:
@@ -121,8 +128,11 @@ def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
         "SELECT fields FROM job_sources WHERE job_id = ? ORDER BY ats DESC, first_seen_at, id", (job_id,)
     )
     merged = merged_fields([json.loads(row["fields"]) for row in rows])
-    assignments = ", ".join(f"{name} = ?" for name in merged)
-    conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*merged.values(), job_id))
+    # An older migration runs this before later ones add their columns: write the ones there are.
+    columns = {column["name"] for column in conn.execute("PRAGMA table_info(jobs)")}
+    stored = {name: value for name, value in merged.items() if name in columns}
+    assignments = ", ".join(f"{name} = ?" for name in stored)
+    conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*stored.values(), job_id))
     return merged
 
 

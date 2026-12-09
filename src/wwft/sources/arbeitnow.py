@@ -12,11 +12,11 @@ from wwft.sources import (
     SourceAdapter,
     SourceInfo,
     html_to_text,
+    stated_region,
 )
 
 API = "https://www.arbeitnow.com/api/job-board-api"
 MAX_PAGES = 3
-REGION_WORDS = ("remote", "homeoffice", "home office", "remote job")
 
 
 class Arbeitnow(SourceAdapter):
@@ -55,7 +55,6 @@ class Arbeitnow(SourceAdapter):
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         location = (raw.get("location") or "").strip() or None
         is_remote = raw.get("remote") is True
-        stated_region = location if location and location.lower() not in REGION_WORDS else None
         return Job(
             source=self.info.id,
             source_id=raw["slug"],
@@ -65,7 +64,7 @@ class Arbeitnow(SourceAdapter):
             location=location,
             country="DE",
             remote="remote" if is_remote else "unknown",
-            hiring_region=stated_region if is_remote else None,
+            hiring_region=stated_region(location) if is_remote else None,
             employment_type=", ".join(raw.get("job_types") or []) or None,
             posted_at=datetime.fromtimestamp(int(raw["created_at"]), UTC).date(),
             raw=raw,

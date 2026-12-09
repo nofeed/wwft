@@ -37,6 +37,22 @@ Filter = Literal["query", "role_families", "locations", "remote", "salary_min", 
 RawJob = dict[str, Any]
 
 _TAGS = re.compile(r"<[^>]+>")
+_REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
+_ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
+_FILLER = re.compile(r"\b(?:full|fully|hybrid|flexible|job|only|first)\b|\b100\s*%", re.IGNORECASE)
+_OFFICE_OPTION = re.compile(r"\bremote\s+or\b|\bor\s+remote\b", re.IGNORECASE)
+_HYBRID = re.compile(r"\bhybrid\b", re.IGNORECASE)
+_NOT_A_PLACE = re.compile(r"on-?site|office|worldwide|anywhere", re.IGNORECASE)
+
+
+def country_remote(country: str) -> str:
+    """The scope of one country's remote jobs, e.g. it:remote."""
+    return f"{country}:{REMOTE_SCOPE}"
+
+
+def market_of(scope: str) -> str:
+    """The country a scope searches: it for it and it:remote."""
+    return scope.removesuffix(f":{REMOTE_SCOPE}")
 
 
 @dataclass(frozen=True)
@@ -58,6 +74,8 @@ class SourceInfo:
     key_fields: tuple[str, ...] = ()
     countries: Mapping[str, Country] = field(default_factory=dict)
     remote: bool = False
+    # A country source that can also be asked for one country's remote jobs, with no place (it:remote).
+    remote_per_country: bool = False
     ats: str | None = None
     feed_interval: timedelta | None = None
     supported_filters: frozenset[Filter] = frozenset()
@@ -66,11 +84,12 @@ class SourceInfo:
 
     @property
     def scopes(self) -> list[str]:
-        """Countries it covers, plus the remote market when it carries remote jobs."""
-        return [*self.countries, *([REMOTE_SCOPE] if self.remote else [])]
+        """Countries it covers, plus the remote market or each country's remote jobs when it carries them."""
+        per_country = [country_remote(c) for c in self.countries] if self.remote_per_country else []
+        return [*self.countries, *([REMOTE_SCOPE] if self.remote else []), *per_country]
 
     def filters_for(self, scope: str) -> frozenset[Filter]:
-        country = self.countries.get(scope)
+        country = self.countries.get(market_of(scope))
         if country is None or country.supported_filters is None:
             return self.supported_filters
         return country.supported_filters
@@ -101,6 +120,8 @@ class SearchQuery(BaseModel):
     # Place names as the market pack spells them (Milano); a source that filters by place sends these.
     locations: list[str] = Field(default_factory=list)
     max_locations: int | None = Field(default=None, ge=1)
+    # Set for one country's remote jobs: words that find remote ads, sent with no place.
+    remote_words: list[str] = Field(default_factory=list)
     limit: int = Field(default=50, ge=1, le=200)
 
 
@@ -144,6 +165,7 @@ class Job(BaseModel):
     remote: WorkMode = "unknown"
     remote_evidence: list[str] | None = None  # the phrases that set remote, when wording did
     hiring_region: str | None = None
+    stated_zone: str | None = None  # a time zone the ad states, kept apart from the region
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
@@ -174,6 +196,29 @@ class Installed:
     adapter: type[SourceAdapter]
     origin: Origin
     version: str
+
+
+def stated_region(location: str | None) -> str | None:
+    """A location that says where a remote hire may be ("Remote - UK", "UK only"); an office location
+    ("London, United Kingdom"), an office option ("Remote or London") or filler ("Fully Remote",
+    "Remote / Hybrid") says nothing about it."""
+    text = (location or "").strip()
+    places = _FILLER.sub("", _REMOTE.sub("", text)).strip(" -,:/()")
+    if _OFFICE_OPTION.search(text):
+        return None
+    return text if places and (_REMOTE.search(text) or _ONLY.search(text)) else None
+
+
+def work_mode_note(location: str | None) -> str | None:
+    """What a remote location adds to the work mode: "hybrid" for "Remote / Hybrid", "office:<place>" for
+    "Remote or <place>"; a work-mode word after "or" ("Remote or Onsite") is no place."""
+    text = (location or "").strip()
+    if not _REMOTE.search(text):
+        return None
+    if _HYBRID.search(text):
+        return "hybrid"
+    place = _OFFICE_OPTION.sub("", text).strip(" -,:/()") if _OFFICE_OPTION.search(text) else ""
+    return None if _NOT_A_PLACE.fullmatch(place) or not place else f"office:{place}"
 
 
 def html_to_text(markup: str) -> str:

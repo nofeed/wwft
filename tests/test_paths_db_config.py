@@ -9,7 +9,7 @@ import pytest
 from wwft import config, db
 from wwft.budget import last_fetch
 from wwft.paths import resolve_paths
-from wwft.settings import current, unreported_changes
+from wwft.settings import current, mark_setup_complete, unreported_changes, write_preference
 
 
 def test_wwft_home_overrides_all_three_folders(wwft_home):
@@ -155,6 +155,52 @@ def test_upgrading_a_brief_1_database(monkeypatch):
     with closing(sqlite3.connect(paths.db_file.with_name("wwft.db.bak-4"))) as backup:
         assert backup.execute("PRAGMA user_version").fetchone()[0] == 4
     assert sorted(p.name for p in paths.data_dir.glob("wwft.db.bak-*")) == ["wwft.db.bak-4"]
+
+
+@pytest.mark.parametrize(("setup_done", "notices"), [(True, {"work_rights.unset": ["eu"]}), (False, {})])
+def test_an_existing_setup_is_told_once_that_work_rights_is_unset(monkeypatch, setup_done, notices):
+    paths = resolve_paths()
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] <= 8])
+    conn = db.open_db(paths)
+    write_preference(conn, "locations", ["Torino"], "user", None)
+    if setup_done:
+        mark_setup_complete(conn)
+    conn.close()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    conn = db.open_db(paths)
+    assert db.pop_notices(conn) == notices
+    conn.close()
+
+
+def test_upgrading_splits_stated_zones_and_lowercases_work_rights(monkeypatch):
+    paths = resolve_paths()
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] <= 9])
+    conn = db.open_db(paths)
+    with conn:
+        conn.execute("INSERT INTO preferences VALUES ('work_rights', '[\"EU\", \"ch\"]', 'user', NULL, 't')")
+        conn.execute(
+            "INSERT INTO jobs (dedupe_key, title, remote, hiring_region, description, first_seen_at, "
+            "last_seen_at) VALUES ('a', 'Dev', 'remote', 'Europe, CET', '', 't', 't')"
+        )
+        conn.execute(
+            "INSERT INTO job_sources (job_id, source, source_id, scope, url, raw, fields, first_seen_at, "
+            "last_seen_at) VALUES (1, 'remotive', '1', 'remote', 'https://r/1', '{}', "
+            '\'{"remote": "remote", "hiring_region": "Europe, CET"}\', \'t\', \'t\')'
+        )
+    conn.close()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    conn = db.open_db(paths)
+    assert current(conn, "work_rights") == ["eu", "ch"]
+    row = conn.execute("SELECT hiring_region, stated_zone FROM jobs").fetchone()
+    assert tuple(row) == ("Europe", "CET")
+    again = dict(every)[10]
+    with conn:
+        again(conn)  # idempotent: running it twice changes nothing
+    assert tuple(conn.execute("SELECT hiring_region, stated_zone FROM jobs").fetchone()) == ("Europe", "CET")
+    assert current(conn, "work_rights") == ["eu", "ch"]
+    conn.close()
 
 
 def test_a_second_process_waits_for_the_upgrade_and_finds_nothing_left(monkeypatch):

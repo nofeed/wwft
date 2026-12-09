@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from wwft.budget import Budget, record_fetch
-from wwft.jobs import current_job_ids, dedupe_key, load_jobs, merged_fields, save_listings
+from wwft.jobs import current_job_ids, dedupe_key, load_jobs, merged_fields, save_listings, with_stated_zone
 from wwft.sources import Job
 from wwft.sources.adzuna import Adzuna
 from wwft.sources.arbeitnow import Arbeitnow
@@ -109,3 +109,10 @@ def test_the_budget_frees_up_when_its_oldest_request_leaves_the_window(store):
     assert budget.left() == 0
     assert abs((budget.next_slot() - (now + timedelta(seconds=10))).total_seconds()) < 1
     assert Budget(store.conn, "a", 3).left() == 1
+
+
+def test_a_stated_time_zone_is_kept_apart_from_the_hiring_region(store):
+    job = with_stated_zone(_listing("remotive", remote="remote", hiring_region="Europe, CET +/- 3 hours"))
+    _save(store, Remotive.info, job)
+    stored = _job(store)
+    assert (stored["hiring_region"], stored["stated_zone"]) == ("Europe", "CET +/- 3 hours")
