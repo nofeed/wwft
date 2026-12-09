@@ -1,29 +1,143 @@
 import pytest
 
-from wwft.eligibility import eligibility
+from wwft.eligibility import hiring_places, region_verdict, rights_for, split_zone, work_right
+
+CORE = hiring_places([], {})
 
 
 @pytest.mark.parametrize(
-    ("region", "label"),
+    ("region", "verdict"),
     [
-        ("Worldwide", "eligible"),
-        ("Anywhere in the world", "eligible"),
-        ("Europe, EMEA, Germany, European timezones", "eligible"),
-        ("EU only", "eligible"),
-        ("Remote, Italy only", "eligible"),
-        ("Americas, Europe", "eligible"),
-        ("USA Only", "not_eligible"),
-        ("UK", "not_eligible"),
-        ("Canada, US", "not_eligible"),
-        ("LATAM", "not_eligible"),
-        ("Berlin", "unclear"),
-        ("", "unclear"),
-        (None, "unclear"),
+        ("Worldwide", "open"),
+        ("Worldwide (US preferred)", "open"),
+        ("Anywhere, US hours", "open"),
+        ("España", "open"),
+        ("Anywhere in the world", "open"),
+        ("Europe, EMEA, Germany", "open"),
+        ("EU only", "open"),
+        ("Remote, Italy only", "open"),
+        ("Remote - Spain only", "open"),
+        ("USA, Europe", "open"),
+        ("Unione Europea", "open"),  # core names places in the pack languages too
+        ("", "open"),
+        (None, "open"),
+        ("USA Only", "restricted"),
+        ("USA", "restricted"),
+        (" UK ", "restricted"),
+        ("Canada, US", "restricted"),
+        ("LATAM", "restricted"),
+        ("Colombia only", "restricted"),
+        ("Ukraine", "restricted"),
+        ("Africa", "restricted"),
+        ("Turkey", "restricted"),
+        ("China only", "restricted"),
+        ("Middle East", "restricted"),
+        ("Papua New Guinea", "restricted"),
+        ("Berlin", "unrecognised"),  # names no country or region wwft knows: flagged, not guessed
+        ("Remote - Narnia", "unrecognised"),
     ],
 )
-def test_labels_for_an_italian_user(region, label):
-    assert eligibility(region, {"it"}) == label
+def test_regions_for_an_eu_citizen(region, verdict):
+    assert region_verdict(region, ["eu"], CORE) == verdict
 
 
-def test_uk_is_eligible_for_a_uk_market():
-    assert eligibility("UK", {"gb"}) == "eligible"
+@pytest.mark.parametrize(
+    ("region", "verdict"),
+    [
+        ("USA, Milan", "unrecognised"),  # a known place beside an unknown one: neither passed nor set aside
+        ("Non-EU", "unrecognised"),
+        ("Worldwide except EU", "unrecognised"),
+        ("except EU", "unrecognised"),
+        ("Anywhere", "open"),
+        ("Anywhere in Spain", "open"),
+        ("Anywhere in USA", "restricted"),
+        ("New Mexico only", "restricted"),  # a US state, not Mexico
+        ("Mexico", "restricted"),
+        ("Anywhere in the US", "restricted"),
+        ("US residents only", "restricted"),
+        ("Solo Stati Uniti", "restricted"),
+        ("Stati Uniti e Canada", "restricted"),
+        ("Georgia", "unrecognised"),  # country or US state: never guessed
+        ("Georgia, USA", "restricted"),
+        ("GA", "restricted"),
+        ("Tbilisi", "restricted"),
+        ("Full remote", "open"),
+        ("Remote job", "open"),
+        ("100% remote", "open"),
+        ("Fully remote", "open"),
+        ("Remote only", "open"),
+        ("Remote-first", "open"),
+        ("Remote", "open"),  # filler states no region
+        ("Hybrid", "open"),
+    ],
+)
+def test_wording_around_places_for_an_eu_citizen(region, verdict):
+    assert region_verdict(region, ["eu"], CORE) == verdict
+
+
+def test_rights_are_blocs_or_countries():
+    assert region_verdict("UK", ["it", "gb"], CORE) == "open"
+    assert region_verdict("Germany", ["it"], CORE) == "restricted"
+    assert region_verdict("Norway", ["eea"], CORE) == "open"
+    assert region_verdict("España", ["gb"], CORE) == "restricted"
+
+
+@pytest.mark.parametrize(("rights", "verdict"), [(["eea"], "open"), (["ch"], "open"), (["gb"], "restricted")])
+def test_eea_and_swiss_rights_satisfy_eu_and_eea_ads(rights, verdict):
+    assert region_verdict("EU only", rights, CORE) == verdict
+    assert region_verdict("EEA", rights, CORE) == verdict
+    assert region_verdict("Europe", rights, CORE) == "open"
+
+
+def test_your_coverage_replaces_wwfts_for_a_region():
+    assert region_verdict("EU only", ["gb"], hiring_places([], {"eu": ["gb", "it"]})) == "open"
+    assert region_verdict("EU only", ["ch"], hiring_places([], {"eu": ["it"]})) == "restricted"
+
+
+@pytest.mark.parametrize(
+    ("stated", "split"),
+    [
+        ("CET +/- 3 hours", (None, "CET +/- 3 hours")),
+        ("Europe, CET", ("Europe", "CET")),
+        ("GMT+1", (None, "GMT+1")),
+        ("Americas (EST)", ("Americas", "EST")),
+        ("UTC-3 to UTC+3", (None, "UTC-3 to UTC+3")),
+        ("European time zones", (None, "European time zones")),
+        ("USA timezones", (None, "USA timezones")),
+        ("UTC+5.5", (None, "UTC+5.5")),
+        ("North America (EST/PST)", ("North America", "EST; PST")),
+        ("Estonia", ("Estonia", None)),  # an abbreviation inside a word is not a zone
+        ("USA Only", ("USA Only", None)),
+        (None, (None, None)),
+    ],
+)
+def test_a_time_zone_is_kept_apart_from_the_region(stated, split):
+    assert split_zone(stated) == split
+
+
+def test_a_pack_name_that_two_places_share_is_refused():
+    with pytest.raises(ValueError, match="names both"):
+        hiring_places([{"it": ["Italien"], "de": ["Italien"]}], {})
+
+
+def test_a_pack_adds_names_for_known_places():
+    assert region_verdict("Italien", ["it"], CORE) == "unrecognised"
+    assert region_verdict("Italien", ["it"], hiring_places([{"it": ["Italien"]}], {})) == "open"
+
+
+def test_setup_proposes_eu_eea_or_the_country():
+    assert rights_for(["it", "no", "ch", "it"]) == ["eu", "eea", "ch"]
+
+
+def test_work_rights_are_blocs_or_iso_countries():
+    assert [work_right(code) for code in (" eu", "IT", "eea", "uk", "Italia", "tr", "Côte d'Ivoire")] == [
+        "eu", "it", "eea", "gb", "it", "tr", "ci",
+    ]  # fmt: skip
+    for wrong in ("mars", "ITA", "iy", ""):
+        with pytest.raises(ValueError, match="unknown country or bloc"):
+            work_right(wrong)
+
+
+def test_a_us_state_names_a_hiring_region_but_is_not_a_work_right():
+    with pytest.raises(ValueError, match="unknown country or bloc"):
+        work_right("California")

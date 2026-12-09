@@ -23,6 +23,7 @@ from pydantic import (
 )
 
 from wwft.claims import normalize
+from wwft.eligibility import hiring_places, place_keys
 from wwft.messages import t
 from wwft.paths import resolve_paths
 
@@ -114,9 +115,20 @@ class MarketPack(BaseModel):
     agency_phrases: list[str] = Field(default_factory=list)
     agency_names: list[str] = Field(default_factory=list)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
+    # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
+    remote_search_words: list[NonEmpty] = Field(default_factory=list)
     places: list[Place] = Field(default_factory=list)
     salary: SalaryConvention | None = None
     places_source: str | None = None
+    # More names for core's countries and hiring regions (country code or region id -> names).
+    region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _names_known_places(self) -> "MarketPack":
+        unknown = sorted(set(self.region_names) - place_keys())
+        if unknown:
+            raise ValueError(f"region_names names no country or region wwft knows: {', '.join(unknown)}")
+        return self
 
     def family_ids(self) -> list[str]:
         return [family.id for family in self.role_families]
@@ -152,12 +164,19 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
         remote=_union(base.work_mode_phrases.remote, extra.work_mode_phrases.remote),
         hybrid=_union(base.work_mode_phrases.hybrid, extra.work_mode_phrases.hybrid),
     )
-    lists = ("country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places")
+    lists = (
+        "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
+        "remote_search_words",
+    )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {
         "role_families": list(families.values()),
         "work_mode_phrases": phrases,
         "companies": _boards(base.companies, extra.companies),
+        "region_names": {
+            key: _union(base.region_names.get(key, []), extra.region_names.get(key, []))
+            for key in base.region_names | extra.region_names
+        },
     }
     return base.model_copy(update=update)
 
@@ -210,7 +229,14 @@ def _with_esco(pack: MarketPack) -> MarketPack:
 
 
 def load_packs(markets: list[str]) -> list[MarketPack]:
-    return [load_pack(market) for market in markets]
+    packs = [load_pack(market) for market in markets]
+    try:
+        hiring_places((pack.region_names for pack in packs), {})
+    except ValueError as exc:  # a name two places share would silently overwrite the other
+        raise PackError(
+            t("pack.invalid_names", "market packs name places inconsistently: {reason}", reason=exc)
+        ) from exc
+    return packs
 
 
 def installed_packs() -> list[MarketPack]:

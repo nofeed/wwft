@@ -73,6 +73,16 @@ def last_fetch(conn: sqlite3.Connection, source: str, scope: str) -> str | None:
     return row["at"] if row else None
 
 
+def latest_fetch(conn: sqlite3.Connection, source: str, scope: str) -> dict[str, str] | None:
+    """The latest fetch attempt, complete or not: when it started and how it ended."""
+    row = conn.execute(
+        "SELECT at, status FROM source_fetches WHERE source = ? AND scope = ? AND kind = 'fetch' "
+        "ORDER BY at DESC LIMIT 1",
+        (source, scope),
+    ).fetchone()
+    return {"at": row["at"], "status": row["status"]} if row else None
+
+
 class RecordingClient:
     """An adapter's HTTP client: refuses a request over budget and logs every one it sends."""
 
