@@ -34,3 +34,6 @@ AGENTS.md
 CLAUDE.md
 CLAUDE.local.md
 .claude/
+
+# Private evaluation data (listing text not cleared for the public repo)
+tests/fixtures/labelled/private/

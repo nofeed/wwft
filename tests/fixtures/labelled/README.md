@@ -1,0 +1,23 @@
+# ML1 labelled set
+
+- Public set (`listings.jsonl`): real listings from Lever (Prima, Musixmatch), Greenhouse (ShopFully), Workable (Moneyfarm, Cleafy), Arbeitnow and Remotive, fetched through wwft's adapters or the ATS's documented public JSON API. One JSON object per line: `{id, source, url, language, tech, text, labels}`.
+- Private set (`private/adzuna.jsonl`, git-ignored, never committed): Adzuna Italy listings in the same schema. Adzuna's terms have not been checked for republishing, so the text stays local. Tests that read it skip when it is absent. Numbers from it are owner-reproducible only: rebuild with the adapter and your own Adzuna key.
+- The public set has only 5 Italian-language ads, all Prima (the seed boards publish almost nothing else in Italian). Italian evaluation relies on the private file.
+- `text` is what a reader of the page sees, plain text, bullets as `- ` lines. Per source:
+  - Lever: title, `descriptionPlain`, each list (heading line, then `- ` items), `Salary: <pay as the page words it>` from `salaryRange`, then the closing block (`additionalPlain`). Checked against the hosted pages.
+  - Greenhouse: title and the content (it already carries the pay range block). Workable: title and the description. Remotive and Arbeitnow: title and the API description (HTML stripped); Remotive adds `Salary: <salary field>` when set. Arbeitnow's feed appends a "Find more ... on Arbeitnow" sentence the page does not show; it is kept as fetched.
+  - Adzuna (private): title, the 500-character snippet (an API limit; the page is not scraped), then `Company:`, `Location:`, `Contract:` (raw `contract_type`, `contract_time`) and `Salary: <min> - <max>` lines (only when `salary_is_predicted` is not 1; raw numbers, currency and period stay null).
+- Redaction: names, emails and phone numbers of individuals and recruiters are replaced by `[name]`, `[email]`, `[phone]` in `text` and in every quote identically; company names stay. A test checks that no email or phone-like number remains.
+- Every label has an exact verbatim quote from `text`. A field the text does not state is `{"value": "unknown", "quote": null}`; nothing is guessed.
+- Fields (`{value, quote}` unless noted):
+  - `salary`: value `{min, max, currency, period, gross_net, ral}` (unstated parts null) plus `salary_doubtful` (true when the figure is implausible or has no stated unit, e.g. `32 - 37`, `12 - 9600`). RAL is gross. An annual-size range with no unit gets period year, except raw Adzuna values, which keep period and currency null. Description beats pay field when they disagree.
+  - `seniority_stated`: only an explicit level word (intern/stage/working student, junior, mid-senior, senior, lead). "Manager", "Director", "Chief", "Head of", "esperto" are not stated levels.
+  - `seniority_inferred` (`{value, quotes}`): from required years and responsibility wording, with the evidence quotes. Rough guide: 1 year junior, 2 to 4 mid, 5 or more or ownership/mentoring senior; ranges that span levels stay unknown. The scorer uses stated first, then inferred, and the explanation says when a value was inferred.
+  - `ad_language`: IT, EN or other (German, French, Spanish here); the quote is the first words of the description.
+  - `contract_type`: permanent, fixed-term, b2b, freelance, internship. Not labelled: "somministrazione" alone, "stagionale" alone, apprendistato, agent contracts, ads offering two types or contradicting themselves. `contract_time` (full/part time) is not a contract type.
+  - `employer`: the hiring company, only when the text names it. For an agency posting for an unnamed client it stays unknown. `agency_name`: the agency, when the text names it.
+  - `min_experience_years`: the minimum the ad requires; "preferred" experience is not counted; "2-4 years" is 2.
+  - `skills`: list of `{name, quote}` for tools and technologies the ad names (required or not). `spoken_languages`: list of `{language, level, required, quote}`; `level` is the ad's wording in English.
+  - `sources_disagree`: list of `{field, quotes}` where the pay field and the description disagree (both quotes).
+- Doubtful Adzuna numbers (private): 32 - 37, 39 - 49, 38 - 42 (probably thousands), 12 - 9600 (bad parse), 27000 - 33000 and 52000 - 62000 (yearly in size, no unit).
+- Labels were written by Claude and are unverified, except two listings the owner corrected (lever-f9f596ff-91f8-4185-8e2c-2f9a7d04049d, remotive-2091179). `SPOT_CHECK.md` lists 6 listings (seed 20261211) for the next owner check; nothing is confirmed yet.
