@@ -223,7 +223,7 @@ ALIASES = {
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
 # markets has no default: it comes from your locations or you, never assumed.
 DEFAULTS: dict[str, Any] = {
-    "ranking.embedding_model": embeddings.DEFAULT_MODEL,
+    "ranking.embedding_model": embeddings.OFF,
     "sources.enabled": [],
     "sources.disabled": [],
     "sources.rate_limits": {},
@@ -242,6 +242,19 @@ def setting(name: str) -> Setting:
     return SETTINGS[name]
 
 
+def _check_model(name: str) -> None:
+    try:
+        known = embeddings.supported_models()
+    except ImportError as exc:
+        raise SettingError(
+            "ranking models need the embeddings extra: pip install 'wwft[embeddings]'"
+        ) from exc
+    if name not in known:
+        raise SettingError(
+            f"unknown model {name!r}; use off, {embeddings.DEFAULT_MODEL} or {embeddings.E5_SMALL}"
+        )
+
+
 def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
     spec = setting(name)
     name = spec.name
@@ -251,10 +264,8 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
         raise SettingError(f"invalid value for {name}: {exc.errors()[0]['msg']}") from exc
     if name == "skills":
         clean = list(dict.fromkeys(skills.canonical(value) for value in clean))
-    if name == "ranking.embedding_model" and clean not in embeddings.supported_models():
-        raise SettingError(
-            f"unknown model {clean!r}; use off, {embeddings.DEFAULT_MODEL} or {embeddings.E5_SMALL}"
-        )
+    if name == "ranking.embedding_model" and clean != embeddings.OFF:
+        _check_model(clean)
     if name == "markets":
         try:
             load_packs(clean)
