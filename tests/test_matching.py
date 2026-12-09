@@ -8,7 +8,15 @@ from conftest import RESUMES
 from wwft import embeddings, rank
 from wwft.onboarding import import_resume
 from wwft.search import SearchFilters, search_jobs
-from wwft.settings import SettingError, current, mark_setup_complete, parse_text, preference_rows, set_setting
+from wwft.settings import (
+    SettingError,
+    current,
+    mark_setup_complete,
+    parse_text,
+    preference_rows,
+    set_setting,
+    undo_change,
+)
 from wwft.skills import canonical, required_section, required_stack
 
 TODAY = date.today().isoformat()
@@ -77,6 +85,24 @@ async def test_skills_are_prefilled_from_the_stored_resume(python_resume):
     row = preference_rows(python_resume.conn)["skills"]
     assert row["source"] == "resume"
     assert row["value"] == ["python", "postgresql", "redis", "docker", "aws"]
+
+
+async def test_the_skills_prefill_is_reported_once_and_never_rewritten(python_resume):
+    first = await _search(python_resume)
+    [change] = [c for c in first["changes"] if c["field"] == "skills"]
+    assert change["after"] == current(python_resume.conn, "skills")
+    assert (await _search(python_resume))["changes"] == []
+    set_setting(python_resume, "skills", None, "user")
+    again = await _search(python_resume)
+    assert current(python_resume.conn, "skills") is None
+    assert again["changes"] == []
+
+
+async def test_an_undone_skills_prefill_stays_undone(python_resume):
+    first = await _search(python_resume)
+    undo_change(python_resume, first["changes"][0]["change_id"])
+    await _search(python_resume)
+    assert current(python_resume.conn, "skills") is None
 
 
 async def test_own_skills_are_never_overwritten(python_resume):

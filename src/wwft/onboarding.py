@@ -5,6 +5,7 @@ from typing import Any
 
 from wwft import extract
 from wwft.claims import Claim, quotes_found
+from wwft.db import get_meta, now, set_meta
 from wwft.eligibility import hiring_places, rights_for
 from wwft.packs import MarketPack, PackError, all_families, esco_build, installed_packs, markets_for
 from wwft.resume import Resume, ResumeError, latest_resume_text, load_resume, store_resume
@@ -24,6 +25,7 @@ from wwft.settings import (
 
 # What a resume can state; the rest (sources, rate limits, ranking) only the user sets.
 RESUME_FIELDS = ("role_families", "skills", "locations", "remote", "salary_floor", "spoken_languages")
+SKILLS_PREFILLED_KEY = "skills_prefilled_at"
 USER_ERRORS = (ResumeError, SettingError, PackError)
 
 
@@ -67,13 +69,18 @@ def status(store: Store) -> dict[str, Any]:
 
 
 def prefill_skills(store: Store) -> None:
-    """For setups made before skills existed: take them from the stored resume, quote-checked like init."""
+    """Once per setup, for setups made before skills existed: skills from the stored resume, quote-checked."""
+    if get_meta(store.conn, SKILLS_PREFILLED_KEY) is not None:
+        return
+    set_meta(store.conn, SKILLS_PREFILLED_KEY, now())
     text = latest_resume_text(store)
     if current(store.conn, "skills") is not None or not text:
         return
     accepted, _ = check_claims([c for c in [extract.skills(text)] if c], text)
     for claim in accepted:
-        set_setting(store, claim.field, claim.value, "resume", claim.quotes)
+        change = set_setting(store, claim.field, claim.value, "resume", claim.quotes)
+        with store.conn:  # not the user's own change: the next search reports it
+            store.conn.execute("UPDATE preference_changes SET reported = 0 WHERE id = ?", (change.change_id,))
 
 
 def _from_locations(conn: sqlite3.Connection, field: str, packs: list[MarketPack]) -> dict[str, list[str]]:
