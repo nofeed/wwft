@@ -26,9 +26,8 @@ _EMPTY_PARENS = re.compile(r"\([\s/,;&+-]*\)")
 _ANYWHERE_IN = re.compile(
     r"\banywhere\s+(?:in|within)\s+(?!the world\b)"
 )  # "Anywhere in Spain" is Spain, not worldwide
-_NEGATION = re.compile(
-    r"\b(?:non|no|not|but|except|excluding|excluded|excl|without|outside)\b", re.IGNORECASE
-)
+_NEGATION = re.compile(r"\b(?:non|except|excluding|excl|outside)\b", re.IGNORECASE)
+_NEGATES_PLACE = re.compile(r"\b(?:no|not|but|excluded|without)\W*$")  # only when a place follows
 _GLUE = re.compile(
     r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|remote|full|fully|hybrid|flexible|job|first|100)\b|[\W_]+"
 )
@@ -96,6 +95,11 @@ class Places:
 
     def named(self, text: str) -> list[frozenset[str]]:
         return [self.by_name[name] for name in self.pattern.findall(_plain(text))]
+
+    def negated(self, text: str) -> bool:
+        """A place directly after "no", "not", "but", "excluded" or "without": "Europe (no UK)"."""
+        plain = _plain(text)
+        return any(_NEGATES_PLACE.search(plain[: found.start()]) for found in self.pattern.finditer(plain))
 
     def has_unnamed(self, text: str) -> bool:
         """Words left once the places and the glue between them are taken out: "Milan" in "USA, Milan"."""
@@ -165,7 +169,7 @@ def region_verdict(hiring_region: str | None, work_rights: list[str], known: Pla
         return "open"
     named = known.named(text)
     rights = {country for right in work_rights for country in blocs().get(right, {right})}
-    if _NEGATION.search(text):
+    if _NEGATION.search(text) or known.negated(text):
         return "unrecognised"
     if any(rights & covered for covered in named):
         return "open"

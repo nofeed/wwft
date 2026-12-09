@@ -133,7 +133,7 @@ def test_a_time_zone_is_kept_apart_from_the_region(stated, split):
 @pytest.mark.parametrize(
     ("region", "rights"),
     [("Not US", "us"), ("No US", "us"), ("Europe (no UK)", "gb"), ("Europe but UK", "gb"),
-     ("Europe excluded UK", "gb"), ("Europe without UK", "gb")],
+     ("Europe excluded UK", "gb"), ("Europe without UK", "gb"), ("Europe, but not UK", "gb")],
 )  # fmt: skip
 def test_no_and_not_are_negations(region, rights):
     assert region_verdict(region, [rights], CORE) == "unrecognised"
@@ -148,6 +148,15 @@ def test_a_long_list_without_a_time_zone_is_split_in_linear_time():
     start = time.perf_counter()
     split_zone("a, " * 20000)
     assert time.perf_counter() - start < 0.5
+
+
+@pytest.mark.parametrize(
+    "stated",
+    ["Remote - but must reside in Italy", "Italy (EU), no sponsorship", "Italia, but flexible",
+     "Italy, but US time zone", "Nordic, Italy", "Germany, Europe time zones"],
+)  # fmt: skip
+def test_no_or_but_before_a_word_that_is_not_a_place_is_not_a_negation(stated):
+    assert region_verdict(split_zone(stated)[0], ["it"], CORE) == "open"
 
 
 def test_nordic_italy_and_nottingham_are_not_negations():
