@@ -16,6 +16,13 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
+# Migration numbers: core 1-99, then one block per lane. A lane creates its own tables or adds nullable
+# columns to `jobs`, and never edits another range's migration.
+MIGRATION_RANGES = {
+    "core": range(1, 100),
+    **{lane: range(start, start + 50) for lane, start in zip("ABCDEFGH", range(100, 500, 50), strict=True)},
+}
+
 # SQL text, or a Python step `migrate(conn)` that must not commit: the runner runs every pending step in
 # one transaction.
 Migration = str | Callable[[sqlite3.Connection], None]

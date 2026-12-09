@@ -30,6 +30,7 @@ from wwft.sources import discover_sources
 Source = Literal["resume", "user", "migration", "undo"]
 UNKNOWN = "unknown"
 REDACTED = "<redacted>"
+NO_DEFAULT: Any = object()
 SETUP_DONE_KEY = "setup_completed_at"
 UNSEEN_SOURCES = ("migration",)
 
@@ -130,6 +131,7 @@ class Setting:
     secret: bool = False
     # Runs in the same transaction after the value is stored; returns the effect to report.
     after: Callable[[sqlite3.Connection], dict[str, Any]] | None = None
+    default: Any = NO_DEFAULT  # a setting with none is unknown until set: it comes from you, never assumed
 
     @property
     def source_and_field(self) -> tuple[str, str]:
@@ -142,111 +144,126 @@ def retag_jobs(conn: sqlite3.Connection) -> dict[str, Any]:
     return {"retagged": changed} if changed else {}
 
 
-SETTINGS: dict[str, Setting] = {
-    s.name: s
-    for s in (
-        Setting(
-            "markets",
-            "country packs, comma separated, e.g. it",
-            TypeAdapter(list[NonEmpty]),
-            _items,
-            after=retag_jobs,
-        ),  # fmt: skip
-        Setting("role_families", "role family ids, comma separated", TypeAdapter(list[NonEmpty]), _items),
-        Setting(
-            "skills",
-            "languages, frameworks and tools you know, comma separated",
-            TypeAdapter(list[NonEmpty]),
-            _items,
-        ),
-        Setting("locations", "cities or regions, comma separated", TypeAdapter(list[NonEmpty]), _items),
-        Setting("remote", "onsite, hybrid, remote or any", TypeAdapter(Remote), str.strip),
-        Setting(
-            "remote.respect_region_restrictions",
-            "set aside remote jobs whose stated region excludes your work rights: on or off",
-            TypeAdapter(bool),
-            str.strip,
-        ),
-        Setting(
-            "remote.region_coverage",
-            "countries a region in an ad covers, replacing wwft's own, e.g. eu: at, be, ch",
-            TypeAdapter(dict[RegionId, list[CountryCode]]),
-            _groups("write countries per region, e.g. eu: at, be, ch; europe: it, gb"),
-        ),
-        Setting(
-            "remote.timezone_overlap_check",
-            "flag remote jobs with little working-hour overlap: on or off (no flag yet)",
-            TypeAdapter(bool),
-            str.strip,
-        ),
-        Setting("salary_floor", "yearly gross, e.g. 60000 EUR", TypeAdapter(SalaryFloor), _salary),
-        Setting(
-            "spoken_languages",
-            "language and CEFR level or native, e.g. it native, english C1",
-            TypeAdapter(list[SpokenLanguage]),
-            _languages,
-        ),
-        Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
-        Setting(
-            "work_rights",
-            "where you can be hired without a permit: eu, eea or country codes, comma separated",
-            TypeAdapter(list[WorkRight]),
-            _items,
-        ),
-        Setting("ranking.embedding_model", "ranking model, or off", TypeAdapter(NonEmpty), str.strip),
-        Setting(
-            "sources.enabled",
-            "third-party sources to switch on, comma separated",
-            TypeAdapter(list[NonEmpty]),
-            _items,
-        ),
-        Setting(
-            "sources.disabled",
-            "sources to switch off, or for one country (adzuna:it) or its remote call (adzuna:it:remote)",
-            TypeAdapter(list[SourceRef]),
-            _items,
-        ),
-        Setting(
-            "sources.rate_limits",
-            "HTTP requests per minute per source, e.g. adzuna=30",
-            TypeAdapter(dict[NonEmpty, Annotated[float, Field(gt=0)]]),
-            _rates,
-        ),
-        Setting(
-            "sources.max_wait_seconds",
-            "longest a search waits for a source's rate limit before skipping it",
-            TypeAdapter(Annotated[float, Field(ge=0)]),
-            float,
-        ),
-        Setting(
-            "sources.adzuna.max_locations_per_search",
-            "Adzuna calls per search, one per location; the rest are filtered locally",
-            TypeAdapter(Annotated[int, Field(ge=1)]),
-            int,
-        ),
-        Setting(
-            "search.page_cache_minutes",
-            "how long later pages of a search stay available",
-            TypeAdapter(Annotated[int, Field(ge=1)]),
-            int,
-        ),
-        Setting(
-            "work_mode.phrases",
-            "wording that marks a job remote or hybrid, replacing the market packs' lists",
-            TypeAdapter(WorkModePhrases),
-            _groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
-            after=retag_jobs,
-        ),
-        Setting(
-            "sources.companies",
-            "extra company boards as ats:slug, comma separated",
-            TypeAdapter(list[CompanyRef]),
-            _items,
-        ),
-        Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
-        Setting("sources.adzuna.app_key", "Adzuna app key", TypeAdapter(NonEmpty), str.strip, secret=True),
-    )
-}
+DECLARED: tuple[Setting, ...] = (
+    Setting(
+        "markets",
+        "country packs, comma separated, e.g. it",
+        TypeAdapter(list[NonEmpty]),
+        _items,
+        after=retag_jobs,
+    ),  # fmt: skip
+    Setting("role_families", "role family ids, comma separated", TypeAdapter(list[NonEmpty]), _items),
+    Setting(
+        "skills",
+        "languages, frameworks and tools you know, comma separated",
+        TypeAdapter(list[NonEmpty]),
+        _items,
+    ),
+    Setting("locations", "cities or regions, comma separated", TypeAdapter(list[NonEmpty]), _items),
+    Setting("remote", "onsite, hybrid, remote or any", TypeAdapter(Remote), str.strip),
+    Setting(
+        "remote.respect_region_restrictions",
+        "set aside remote jobs whose stated region excludes your work rights: on or off",
+        TypeAdapter(bool),
+        str.strip,
+        default=True,
+    ),
+    Setting(
+        "remote.region_coverage",
+        "countries a region in an ad covers, replacing wwft's own, e.g. eu: at, be, ch",
+        TypeAdapter(dict[RegionId, list[CountryCode]]),
+        _groups("write countries per region, e.g. eu: at, be, ch; europe: it, gb"),
+        default={},
+    ),
+    Setting(
+        "remote.timezone_overlap_check",
+        "flag remote jobs with little working-hour overlap: on or off (no flag yet)",
+        TypeAdapter(bool),
+        str.strip,
+        default=False,
+    ),
+    Setting("salary_floor", "yearly gross, e.g. 60000 EUR", TypeAdapter(SalaryFloor), _salary),
+    Setting(
+        "spoken_languages",
+        "language and CEFR level or native, e.g. it native, english C1",
+        TypeAdapter(list[SpokenLanguage]),
+        _languages,
+    ),
+    Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
+    Setting(
+        "work_rights",
+        "where you can be hired without a permit: eu, eea or country codes, comma separated",
+        TypeAdapter(list[WorkRight]),
+        _items,
+    ),
+    Setting(
+        "ranking.embedding_model",
+        "ranking model, or off",
+        TypeAdapter(NonEmpty),
+        str.strip,
+        default=embeddings.OFF,
+    ),
+    Setting(
+        "sources.enabled",
+        "third-party sources to switch on, comma separated",
+        TypeAdapter(list[NonEmpty]),
+        _items,
+        default=[],
+    ),
+    Setting(
+        "sources.disabled",
+        "sources to switch off, or for one country (adzuna:it) or its remote call (adzuna:it:remote)",
+        TypeAdapter(list[SourceRef]),
+        _items,
+        default=[],
+    ),
+    Setting(
+        "sources.rate_limits",
+        "HTTP requests per minute per source, e.g. adzuna=30",
+        TypeAdapter(dict[NonEmpty, Annotated[float, Field(gt=0)]]),
+        _rates,
+        default={},
+    ),
+    Setting(
+        "sources.max_wait_seconds",
+        "longest a search waits for a source's rate limit before skipping it",
+        TypeAdapter(Annotated[float, Field(ge=0)]),
+        float,
+        default=2.0,
+    ),
+    Setting(
+        "sources.adzuna.max_locations_per_search",
+        "Adzuna calls per search, one per location; the rest are filtered locally",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        int,
+        default=5,
+    ),
+    Setting(
+        "search.page_cache_minutes",
+        "how long later pages of a search stay available",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        int,
+        default=30,
+    ),
+    Setting(
+        "work_mode.phrases",
+        "wording that marks a job remote or hybrid, replacing the market packs' lists",
+        TypeAdapter(WorkModePhrases),
+        _groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
+        after=retag_jobs,
+        default=None,
+    ),
+    Setting(
+        "sources.companies",
+        "extra company boards as ats:slug, comma separated",
+        TypeAdapter(list[CompanyRef]),
+        _items,
+        default=[],
+    ),
+    Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
+    Setting("sources.adzuna.app_key", "Adzuna app key", TypeAdapter(NonEmpty), str.strip, secret=True),
+)
+SETTINGS: dict[str, Setting] = {s.name: s for s in DECLARED}
 # The flat names from before setting names were dotted; they keep working until C1.
 ALIASES = {
     "embedding_model": "ranking.embedding_model",
@@ -257,21 +274,6 @@ ALIASES = {
     "companies": "sources.companies",
 }
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
-# markets has no default: it comes from your locations or you, never assumed.
-DEFAULTS: dict[str, Any] = {
-    "ranking.embedding_model": embeddings.OFF,
-    "sources.enabled": [],
-    "sources.disabled": [],
-    "sources.rate_limits": {},
-    "sources.max_wait_seconds": 2.0,
-    "sources.adzuna.max_locations_per_search": 5,
-    "remote.region_coverage": {},
-    "search.page_cache_minutes": 30,
-    "remote.respect_region_restrictions": True,
-    "remote.timezone_overlap_check": False,
-    "work_mode.phrases": None,
-    "sources.companies": [],
-}
 
 
 def setting(name: str) -> Setting:
@@ -369,7 +371,8 @@ def current(conn: sqlite3.Connection, name: str) -> Any:
     name = ALIASES.get(name, name)
     row = conn.execute("SELECT value FROM preferences WHERE field = ?", (name,)).fetchone()
     if row is None or row["value"] is None:
-        return DEFAULTS.get(name)
+        default = setting(name).default
+        return None if default is NO_DEFAULT else default
     return json.loads(row["value"])
 
 
@@ -380,8 +383,8 @@ def preference_rows(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
         row = rows.get(spec.name)
         if row is not None and row["value"] is not None:
             view[spec.name] = {"value": json.loads(row["value"]), "source": row["source"]}
-        elif spec.name in DEFAULTS:
-            view[spec.name] = {"value": DEFAULTS[spec.name], "source": "default"}
+        elif spec.default is not NO_DEFAULT:
+            view[spec.name] = {"value": spec.default, "source": "default"}
         else:
             view[spec.name] = {"value": None, "source": UNKNOWN}
     return view

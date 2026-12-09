@@ -11,12 +11,12 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, get_args
 
 import httpx
-from pydantic import BaseModel, Field
 
-from wwft import __version__, config, embeddings, jobs, rank
+from wwft import __version__, config, embeddings, jobs, pipeline, rank
 from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
+from wwft.contracts import ResultRow, SearchFilters
 from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
 from wwft.messages import Message, t
@@ -35,10 +35,10 @@ from wwft.packs import (
     place_names,
     with_subfamilies,
 )
+from wwft.pipeline import Candidate, PipelineContext, set_aside_counts, stage
 from wwft.resume import latest_resume_text
 from wwft.settings import (
     SETTINGS,
-    Remote,
     SettingError,
     Store,
     active_packs,
@@ -70,19 +70,6 @@ COMPANY_BOARDS = "company boards"
 NO_COVERAGE = "no coverage declared"
 FILTER_FIELDS: tuple[Filter, ...] = get_args(Filter)
 log = logging.getLogger(__name__)
-
-
-class SearchFilters(BaseModel):
-    query: str = ""
-    role_families: list[str] | None = None
-    locations: list[str] | None = None
-    remote: Remote | None = None
-    salary_min: int | None = Field(default=None, gt=0)
-    currency: str = "EUR"
-    posted_within_days: int | None = Field(default=None, ge=1)
-    sources: list[str] | None = None
-    limit: int = Field(default=20, ge=1, le=100)
-    cursor: str | None = None
 
 
 @dataclass(frozen=True)
@@ -432,7 +419,7 @@ class Judge:
         if self.filters.salary_min is None or top is None or job["currency"] != self.filters.currency:
             return None
         below = top < self.filters.salary_min
-        return Message.of("job.below_floor", "below your salary floor") if below else None
+        return Message.of("job.below_salary_floor", "below your salary floor") if below else None
 
     def _age(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         days = self.filters.posted_within_days
@@ -646,6 +633,41 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack]) -> Jud
     )
 
 
+@stage("normalise")
+async def _normalise(_: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
+    loaded = sorted(jobs.load_jobs(ctx.store.conn, ctx.ids), key=lambda j: j["posted_at"] or "", reverse=True)
+    return [Candidate(job) for job in loaded]
+
+
+@stage("filters")
+async def _filters(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
+    for candidate in candidates:
+        candidate.set_aside, candidate.flags = ctx.judge.verdict(candidate.job)
+    return candidates
+
+
+@stage("score")
+async def _score(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
+    passed = [c for c in candidates if not c.set_aside]
+    wanted_ids = with_subfamilies(ctx.filters.role_families or [], ctx.families)
+    wanted = [family for family in ctx.families if family.id in wanted_ids]
+    semantic, ctx.ranking = await _semantic(ctx.store, [c.job for c in passed], wanted)
+    for c in passed:
+        c.score = rank.score(
+            c.job, ctx.judge.skills, semantic.get(c.job["id"], rank.NEUTRAL), ctx.judge.today
+        )
+    passed.sort(key=lambda c: c.score["score"], reverse=True)  # stable: newest first among equal scores
+    return passed + [c for c in candidates if c.set_aside]
+
+
+@stage("present")
+async def _present(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
+    for c in candidates:
+        if not c.set_aside:
+            c.row = ResultRow(**_row(c.job, c.flags, ctx.names), **c.score)
+    return candidates
+
+
 async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
     if requested.cursor:
         search_id, start, body = _load_page(store, requested.cursor)
@@ -658,29 +680,20 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
     reports = await _fetch(store, filters, packs, families)
     served = [(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "cached", "partial")]
     ids = {job_id for source, scope in served for job_id in jobs.current_job_ids(store.conn, source, scope)}
-    candidates = sorted(jobs.load_jobs(store.conn, ids), key=lambda j: j["posted_at"] or "", reverse=True)
-    judge = _judge(store, filters, packs)
-    names = {name: found.adapter.info.name for name, found in discover_sources().items()}
-    passed, set_aside = [], Counter[Message]()
-    for job in candidates:
-        reason, flags = judge.verdict(job)
-        if reason:
-            set_aside[reason] += 1
-        else:
-            passed.append((job, flags))
-    wanted_ids = with_subfamilies(filters.role_families or [], families)
-    wanted = [family for family in families if family.id in wanted_ids]
-    semantic, ranking = await _semantic(store, [job for job, _ in passed], wanted)
-    kept = [
-        _row(job, flags, names)
-        | rank.score(job, judge.skills, semantic.get(job["id"], rank.NEUTRAL), judge.today)
-        for job, flags in passed
-    ]
-    kept.sort(key=lambda row: row["score"], reverse=True)  # stable: newest first among equal scores
+    ctx = PipelineContext(
+        store,
+        filters,
+        ids,
+        _judge(store, filters, packs),
+        families,
+        {name: found.adapter.info.name for name, found in discover_sources().items()},
+    )
+    candidates = await pipeline.run(ctx)
+    kept = [c.row.output() for c in candidates if c.row]
     body = {
         "jobs": kept,
-        "set_aside": _summary(set_aside),
-        "ranking": ranking,
+        "set_aside": _summary(set_aside_counts(candidates)),
+        "ranking": ctx.ranking,
         "sources": reports,
         "applied_preferences": applied,
         "approximate_filters": sorted({f for report in reports for f in report.get("approximate", [])}),

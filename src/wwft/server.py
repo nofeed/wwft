@@ -11,6 +11,7 @@ from mcp.types import CallToolResult, TextContent
 
 from wwft import __version__, jobs
 from wwft.claims import Claim
+from wwft.contracts import SearchFilters
 from wwft.onboarding import (
     USER_ERRORS,
     check_claims,
@@ -20,7 +21,7 @@ from wwft.onboarding import (
     status,
     work_rights_from_locations,
 )
-from wwft.search import SearchFilters, plan
+from wwft.search import plan
 from wwft.search import search_jobs as run_search
 from wwft.settings import (
     SettingError,

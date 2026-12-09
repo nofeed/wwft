@@ -3,9 +3,13 @@
 from dataclasses import dataclass
 from typing import Any
 
+# locale -> code -> text; a code a catalog lacks falls back to the call site's English default.
+CATALOGS: dict[str, dict[str, str]] = {"en": {}}
+LOCALE = "en"
+
 
 def t(code: str, default: str, **values: Any) -> str:
-    return default.format(**values)
+    return CATALOGS.get(LOCALE, {}).get(code, default).format(**values)
 
 
 @dataclass(frozen=True)
