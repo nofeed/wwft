@@ -18,13 +18,15 @@ _ONE_ZONE = (
 )
 _ZONE = re.compile(
     rf"{_ONE_ZONE}(?:\s*(?:to|-|–)\s*{_ONE_ZONE})?(?:\s*(?i:time\s*zones?|timezones?)\b)?"
-    r"|(?i:\b(?:\w+\s+)?time\s*zones?\b|\bfusi\s+orari(?:\s+europei)?\b)"
+    r"|(?i:\b(?:\w+\s*(?:&|,|/|and)\s*)*(?:\w+\s+)?time\s*zones?\b|\bfusi\s+orari(?:\s+europei)?\b)"
 )
 _EMPTY_PARENS = re.compile(r"\([\s/,;&+-]*\)")
 _ANYWHERE_IN = re.compile(
     r"\banywhere\s+(?:in|within)\s+(?!the world\b)"
 )  # "Anywhere in Spain" is Spain, not worldwide
-_NEGATION = re.compile(r"\b(?:non|except|excluding|excl|outside)\b", re.IGNORECASE)
+_NEGATION = re.compile(
+    r"\b(?:non|no|not|but|except|excluding|excluded|excl|without|outside)\b", re.IGNORECASE
+)
 _GLUE = re.compile(
     r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|remote|full|fully|hybrid|flexible|job|first|100)\b|[\W_]+"
 )

@@ -104,6 +104,10 @@ def test_your_coverage_replaces_wwfts_for_a_region():
         ("UTC-3 to UTC+3", (None, "UTC-3 to UTC+3")),
         ("European time zones", (None, "European time zones")),
         ("USA timezones", (None, "USA timezones")),
+        ("Americas & Europe time zones", (None, "Americas & Europe time zones")),
+        ("Americas, Europe time zones", (None, "Americas, Europe time zones")),
+        ("Americas and Europe time zones", (None, "Americas and Europe time zones")),
+        ("North America, CET", ("North America", "CET")),
         ("UTC+5.5", (None, "UTC+5.5")),
         ("North America (EST/PST)", ("North America", "EST; PST")),
         ("Estonia", ("Estonia", None)),  # an abbreviation inside a word is not a zone
@@ -113,6 +117,19 @@ def test_your_coverage_replaces_wwfts_for_a_region():
 )
 def test_a_time_zone_is_kept_apart_from_the_region(stated, split):
     assert split_zone(stated) == split
+
+
+@pytest.mark.parametrize(
+    ("region", "rights"),
+    [("Not US", "us"), ("No US", "us"), ("Europe (no UK)", "gb"), ("Europe but UK", "gb"),
+     ("Europe excluded UK", "gb"), ("Europe without UK", "gb")],
+)  # fmt: skip
+def test_no_and_not_are_negations(region, rights):
+    assert region_verdict(region, [rights], CORE) == "unrecognised"
+
+
+def test_a_time_zone_list_never_restricts():
+    assert region_verdict(split_zone("Americas & Europe time zones")[0], ["eu"], CORE) == "open"
 
 
 def test_a_pack_name_that_two_places_share_is_refused():
