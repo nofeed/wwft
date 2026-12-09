@@ -347,8 +347,11 @@ class Judge:
     def _region(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if job["remote"] != "remote" or not self.work_rights:
             return None
-        # Open when any listing is open to the user; each listing's own region stays as evidence.
-        regions = [(listing["fields"].get("hiring_region") or "").strip() for listing in job["listings"]]
+        # Open when any listing that states a region is open to the user; each listing's region stays as evidence.
+        stated = (listing["fields"].get("hiring_region") for listing in job["listings"])
+        regions = [region.strip() for region in stated if region and region.strip()]
+        if not regions:  # a listing that states no region never outvotes one that restricts
+            return None
         verdicts = {region_verdict(r, self.work_rights, self.places): r for r in reversed(regions)}
         if "open" in verdicts:
             return None

@@ -39,7 +39,7 @@ RawJob = dict[str, Any]
 _TAGS = re.compile(r"<[^>]+>")
 _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
-_FILLER = re.compile(r"\b(?:fully|hybrid|flexible)\b|\b100\s*%", re.IGNORECASE)
+_FILLER = re.compile(r"\b(?:full|fully|hybrid|flexible|job|only|first)\b|\b100\s*%", re.IGNORECASE)
 _OFFICE_OPTION = re.compile(r"\bremote\s+or\b|\bor\s+remote\b", re.IGNORECASE)
 
 

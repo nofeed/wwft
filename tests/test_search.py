@@ -552,6 +552,13 @@ def test_a_job_is_open_when_any_listing_is_open_to_you():
     assert _judged(judge, only_us) == ('region restricted: "US only"', [])
 
 
+def test_a_listing_with_no_region_does_not_outvote_one_that_restricts():
+    judge = _judge(SearchFilters(), ["eu"])
+    job = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": r}} for r in (None, "US only")]}
+    assert _judged(judge, job) == ('region restricted: "US only"', [])
+    assert _judged(judge, _remote_job(None) | {"listings": [{"fields": {}}]}) == (None, [])
+
+
 def test_the_setting_off_sets_nothing_aside_but_still_flags():
     judge = _judge(SearchFilters(), ["eu"])
     judge.respect_regions = False
@@ -697,3 +704,19 @@ async def test_each_market_gets_one_remote_call_with_its_own_row(ready):
     set_setting(ready, "remote", "onsite", "user")
     _, groups = _plan(ready)
     assert groups["it:remote"][0]["status"] == "remote market is off: set remote to anything but onsite"
+
+
+@respx.mock
+async def test_an_adzuna_remote_listing_with_no_region_is_included_with_no_flag(ready):
+    routes = mock_sources(respx.mock)
+    body = fixture("adzuna_it.json")
+    remote = body["results"][0] | {
+        "id": "901",
+        "title": "Backend Engineer Remoto",
+        "company": {"display_name": "RemoCo"},
+        "description": "Posizione full remote per sviluppatori backend.",
+    }
+    routes["adzuna"].respond(json=body | {"results": [*body["results"], remote]})
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    job = _by_title(result)[("Backend Engineer Remoto", "RemoCo")]
+    assert (job["flags"], job["remote"]) == ([], "remote")

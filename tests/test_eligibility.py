@@ -57,6 +57,12 @@ def test_regions_for_an_eu_citizen(region, verdict):
         ("US residents only", "restricted"),
         ("Solo Stati Uniti", "restricted"),
         ("Stati Uniti e Canada", "restricted"),
+        ("Georgia", "unrecognised"),  # country or US state: never guessed
+        ("Georgia, USA", "restricted"),
+        ("GA", "restricted"),
+        ("Tbilisi", "restricted"),
+        ("Remote only", "open"),
+        ("Remote-first", "open"),
         ("Remote", "open"),  # filler states no region
         ("Hybrid", "open"),
     ],
@@ -103,6 +109,11 @@ def test_your_coverage_replaces_wwfts_for_a_region():
 )
 def test_a_time_zone_is_kept_apart_from_the_region(stated, split):
     assert split_zone(stated) == split
+
+
+def test_a_pack_name_that_two_places_share_is_refused():
+    with pytest.raises(ValueError, match="names both"):
+        hiring_places([{"it": ["Italien"], "de": ["Italien"]}], {})
 
 
 def test_a_pack_adds_names_for_known_places():

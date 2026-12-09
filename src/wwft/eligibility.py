@@ -26,7 +26,7 @@ _ANYWHERE_IN = re.compile(
 )  # "Anywhere in Spain" is Spain, not worldwide
 _NEGATION = re.compile(r"\b(?:non|except|excluding|excl|outside)\b", re.IGNORECASE)
 _GLUE = re.compile(
-    r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|remote|fully|hybrid|flexible)\b|[\W_]+"
+    r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|remote|full|fully|hybrid|flexible|job|first)\b|[\W_]+"
 )
 
 
@@ -109,9 +109,14 @@ def hiring_places(extra: Iterable[Mapping[str, list[str]]], coverage: Mapping[st
         {key: region["names"] for key, region in data["regions"].items()},
         *extra,
     ]
-    by_name = {
-        normalize(name): covers[key] for added in names for key, found in added.items() for name in found
-    }
+    by_name: dict[str, frozenset[str]] = {}
+    owner: dict[str, str] = {}
+    for added in names:
+        for key, found in added.items():
+            for name in found:
+                if owner.setdefault(normalize(name), key) != key:
+                    raise ValueError(f"{name!r} names both {owner[normalize(name)]!r} and {key!r}")
+                by_name[normalize(name)] = covers[key]
     words = "|".join(re.escape(name) for name in sorted(by_name, key=len, reverse=True))
     return Places(by_name, re.compile(rf"(?<![a-z0-9])(?:{words})(?![a-z0-9])"))
 
