@@ -44,7 +44,7 @@ Ti piacerebbe")
 - seniority_inferred: "senior" (quotes: ["Minimum 5 years' hands-on experience in DevOps"])
 - ad_language: "EN" (quote: "DVT is a leading software development")
 - contract_type: "fixed-term" (quote: "Duration: 3 to 6 months")
-- employer: "unknown"
+- employer: "DVT" (quote: "DVT")
 - agency_name: "unknown"
 - min_experience_years: 5 (quote: "Minimum 5 years' hands-on experience in DevOps")
 - skills: [{"name": "SQL", "quote": "SQL"}, {"name": "Python", "quote": "Python"}, {"name": "React", "quote": "React"}, {"name": "Terraform", "quote": "Terraform"}, {"name": "PostgreSQL", "quote": "PostgreSQL"}, {"name": "CI/CD", "quote": "CI/CD"}, {"name": "Google Cloud", "quote": "Google Cloud"}]
@@ -60,7 +60,7 @@ Ti piacerebbe")
 - seniority_inferred: "junior" (quotes: ["Sales: 1 year (Required)"])
 - ad_language: "EN" (quote: "About Us We are a financial")
 - contract_type: "freelance" (quote: "Inside Sales Contractor")
-- employer: "credit" (quote: "credit")
+- employer: "Credit Wellness, LLC" (quote: "Credit Wellness, LLC")
 - agency_name: "unknown"
 - min_experience_years: 1 (quote: "Sales: 1 year (Required)")
 - skills: [{"name": "CRM", "quote": "CRM"}]
