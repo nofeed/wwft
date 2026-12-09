@@ -1,6 +1,6 @@
 # Spot check: 6 listings
 
-Drawn with `random.Random(20261211)` from the listings added or relabelled in the public rebuild (rejection-sampled until at least 1 Italian, 1 non-tech, 1 with a salary and 1 with seniority_inferred). Labels were written by Claude and are not yet confirmed by the owner.
+Drawn with `random.Random(20261211)` from the listings added or relabelled in the public rebuild (rejection-sampled until at least 1 Italian, 1 non-tech, 1 with a salary and 1 with seniority_inferred). Checked and corrected by the owner on 9 Dec.
 
 ## lever-69f53091-2c7c-4ec1-9d4b-4e0e3cd5fd1a
 - url: https://jobs.eu.lever.co/prima/69f53091-2c7c-4ec1-9d4b-4e0e3cd5fd1a
@@ -47,7 +47,7 @@ Ti piacerebbe")
 - employer: "DVT" (quote: "DVT")
 - agency_name: "unknown"
 - min_experience_years: 5 (quote: "Minimum 5 years' hands-on experience in DevOps")
-- skills: [{"name": "SQL", "quote": "SQL"}, {"name": "Python", "quote": "Python"}, {"name": "React", "quote": "React"}, {"name": "Terraform", "quote": "Terraform"}, {"name": "PostgreSQL", "quote": "PostgreSQL"}, {"name": "CI/CD", "quote": "CI/CD"}, {"name": "Google Cloud", "quote": "Google Cloud"}]
+- skills: [{"name": "SQL", "quote": "SQL", "requirement": "unknown"}, {"name": "Python", "quote": "Python", "requirement": "unknown"}, {"name": "React", "quote": "React", "requirement": "unknown"}, {"name": "Terraform", "quote": "Terraform", "requirement": "unknown"}, {"name": "PostgreSQL", "quote": "PostgreSQL", "requirement": "unknown"}, {"name": "CI/CD", "quote": "CI/CD", "requirement": "unknown"}, {"name": "Google Cloud", "quote": "Google Cloud", "requirement": "unknown"}]
 - spoken_languages: []
 - sources_disagree: []
 
@@ -63,7 +63,7 @@ Ti piacerebbe")
 - employer: "Credit Wellness, LLC" (quote: "Credit Wellness, LLC")
 - agency_name: "unknown"
 - min_experience_years: 1 (quote: "Sales: 1 year (Required)")
-- skills: [{"name": "CRM", "quote": "CRM"}]
+- skills: [{"name": "CRM", "quote": "CRM", "requirement": "example"}]
 - spoken_languages: []
 - sources_disagree: []
 
@@ -79,7 +79,7 @@ Ti piacerebbe")
 - employer: "Makersite" (quote: "Makersite")
 - agency_name: "unknown"
 - min_experience_years: 5 (quote: "5+ years of professional backend engineering experience")
-- skills: [{"name": "SQL", "quote": "SQL"}, {"name": "Python", "quote": "Python"}, {"name": "Redis", "quote": "Redis"}, {"name": "Elasticsearch", "quote": "Elasticsearch"}, {"name": "Linux", "quote": "Linux"}]
+- skills: [{"name": "SQL", "quote": "SQL", "requirement": "required"}, {"name": "Python", "quote": "Python", "requirement": "unknown"}, {"name": "Redis", "quote": "Redis", "requirement": "example"}, {"name": "Elasticsearch", "quote": "Elasticsearch", "requirement": "example"}, {"name": "Search technologies and APIs", "quote": "Experience with search technologies and APIs, such as Elasticsearch, Apache Solr or similar", "requirement": "required"}, {"name": "Linux", "quote": "Linux", "requirement": "required"}]
 - spoken_languages: []
 - sources_disagree: []
 
@@ -95,6 +95,6 @@ Ti piacerebbe")
 - employer: "VertiGIS" (quote: "VertiGIS")
 - agency_name: "unknown"
 - min_experience_years: "unknown"
-- skills: [{"name": "Python", "quote": "Python"}, {"name": "Java", "quote": "Java"}, {"name": "C#", "quote": "C#"}, {"name": "Git", "quote": "Git"}]
+- skills: [{"name": "Python", "quote": "Python", "requirement": "example"}, {"name": "Java", "quote": "Java", "requirement": "example"}, {"name": "C#", "quote": "C#", "requirement": "example"}, {"name": "Git", "quote": "Git", "requirement": "required"}]
 - spoken_languages: []
 - sources_disagree: []

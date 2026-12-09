@@ -65,11 +65,19 @@ def test_no_email_or_phone_in_public_set() -> None:
     assert not PHONE.search(raw)
 
 
+def test_no_personal_name_in_public_urls(records: list[dict]) -> None:
+    for record in records:
+        if "Company: [name]" in record["text"]:
+            assert "/companies/" not in record["url"], record["id"]
+
+
 def test_schema(any_records: list[dict]) -> None:
     for record in any_records:
         labels = record["labels"]
         assert set(labels) == FIELDS, record["id"]
-        assert all(set(item) == {"name", "quote"} for item in labels["skills"]), record["id"]
+        for skill in labels["skills"]:
+            assert set(skill) == {"name", "quote", "requirement"}, record["id"]
+            assert skill["requirement"] in {"required", "desirable", "example", "unknown"}, record["id"]
         for item in labels["spoken_languages"]:
             assert set(item) == {"language", "level", "required", "quote"}, record["id"]
             assert item["required"] in {"required", "optional", "unknown"}, record["id"]
