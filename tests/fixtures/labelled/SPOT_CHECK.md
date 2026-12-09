@@ -32,7 +32,7 @@ Ti piacerebbe")
 - agency_name: "unknown"
 - min_experience_years: 3 (quote: "3+ years of experience in pre-sales, sales engineering")
 - skills: []
-- spoken_languages: [{"language": "English", "level": "fluent", "required": true, "quote": "Fluency in English and Spanish, Portuguese is a plus"}, {"language": "Spanish", "level": "fluent", "required": true, "quote": "Fluency in English and Spanish, Portuguese is a plus"}, {"language": "Portuguese", "level": null, "required": false, "quote": "Portuguese is a plus"}]
+- spoken_languages: [{"language": "English", "level": null, "required": "required", "quote": "Fluency in English and Spanish, Portuguese is a plus"}, {"language": "Spanish", "level": null, "required": "required", "quote": "Fluency in English and Spanish, Portuguese is a plus"}, {"language": "Portuguese", "level": null, "required": "optional", "quote": "Portuguese is a plus"}]
 - sources_disagree: []
 
 ## arbeitnow-senior-devops-engineer-google-cloud-part

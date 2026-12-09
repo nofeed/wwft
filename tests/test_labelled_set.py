@@ -17,6 +17,7 @@ SCALAR = {
     "min_experience_years",
 }
 FIELDS = SCALAR | {"seniority_inferred", "skills", "spoken_languages", "sources_disagree"}
+CEFR = {"A1", "A2", "B1", "B2", "C1", "C2"}
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"\+\d[\d ()./-]{7,}\d|(?<![\w-])\d{3,}[ ./]\d{3,}[ ./]\d{3,}(?![\w-])")
 
@@ -69,9 +70,10 @@ def test_schema(any_records: list[dict]) -> None:
         labels = record["labels"]
         assert set(labels) == FIELDS, record["id"]
         assert all(set(item) == {"name", "quote"} for item in labels["skills"]), record["id"]
-        assert all(
-            set(item) == {"language", "level", "required", "quote"} for item in labels["spoken_languages"]
-        ), record["id"]
+        for item in labels["spoken_languages"]:
+            assert set(item) == {"language", "level", "required", "quote"}, record["id"]
+            assert item["required"] in {"required", "optional", "unknown"}, record["id"]
+            assert item["level"] is None or item["level"] in CEFR, record["id"]
         assert all(set(item) == {"field", "quotes"} for item in labels["sources_disagree"]), record["id"]
         assert set(labels["seniority_inferred"]) == {"value", "quotes"}, record["id"]
         salary = labels["salary"]
