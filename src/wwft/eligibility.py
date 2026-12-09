@@ -20,12 +20,14 @@ _ZONE = re.compile(
     rf"{_ONE_ZONE}(?:\s*(?:to|-|–)\s*{_ONE_ZONE})?(?:\s*(?i:time\s*zones?|timezones?)\b)?"
     r"|(?i:\b(?:\w+\s+)?time\s*zones?\b|\bfusi\s+orari(?:\s+europei)?\b)"
 )
-_EMPTY_PARENS = re.compile(r"\(\s*\)")
+_EMPTY_PARENS = re.compile(r"\([\s/,;&+-]*\)")
 _ANYWHERE_IN = re.compile(
     r"\banywhere\s+(?:in|within)\s+(?!the world\b)"
 )  # "Anywhere in Spain" is Spain, not worldwide
 _NEGATION = re.compile(r"\b(?:non|except|excluding|excl|outside)\b", re.IGNORECASE)
-_GLUE = re.compile(r"\b(?:only|or|and|in|within|based|from|remote|fully|hybrid|flexible)\b|[\W_]+")
+_GLUE = re.compile(
+    r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|remote|fully|hybrid|flexible)\b|[\W_]+"
+)
 
 
 class _Region(TypedDict):
@@ -37,6 +39,7 @@ class _Data(TypedDict):
     version: int
     source: str
     blocs: dict[str, list[str]]
+    states: dict[str, list[str]]
     countries: dict[str, list[str]]
     regions: dict[str, _Region]
 
@@ -76,6 +79,10 @@ def blocs() -> dict[str, set[str]]:
     return {bloc: set(codes) for bloc, codes in _data()["blocs"].items()}
 
 
+def _plain(text: str) -> str:
+    return _ANYWHERE_IN.sub("", normalize(text))
+
+
 @dataclass(frozen=True)
 class Places:
     """Every name a stated hiring region can use, and the countries each one covers."""
@@ -84,11 +91,11 @@ class Places:
     pattern: re.Pattern[str]
 
     def named(self, text: str) -> list[frozenset[str]]:
-        return [self.by_name[name] for name in self.pattern.findall(_ANYWHERE_IN.sub("", normalize(text)))]
+        return [self.by_name[name] for name in self.pattern.findall(_plain(text))]
 
     def has_unnamed(self, text: str) -> bool:
         """Words left once the places and the glue between them are taken out: "Milan" in "USA, Milan"."""
-        return bool(_GLUE.sub("", self.pattern.sub(" ", _ANYWHERE_IN.sub("", normalize(text)))))
+        return bool(_GLUE.sub("", self.pattern.sub(" ", _plain(text))))
 
 
 def hiring_places(extra: Iterable[Mapping[str, list[str]]], coverage: Mapping[str, list[str]]) -> Places:
@@ -96,7 +103,12 @@ def hiring_places(extra: Iterable[Mapping[str, list[str]]], coverage: Mapping[st
     countries core gives a region (the user's `remote.region_coverage`)."""
     data = _data()
     covers = _covers() | {key: frozenset(codes) for key, codes in coverage.items()}
-    names = [data["countries"], {key: region["names"] for key, region in data["regions"].items()}, *extra]
+    names = [
+        data["countries"],
+        data["states"],
+        {key: region["names"] for key, region in data["regions"].items()},
+        *extra,
+    ]
     by_name = {
         normalize(name): covers[key] for added in names for key, found in added.items() for name in found
     }
@@ -148,5 +160,6 @@ def region_verdict(hiring_region: str | None, work_rights: list[str], known: Pla
         return "unrecognised"
     if any(rights & covered for covered in named):
         return "open"
-    unsure = not named or known.has_unnamed(text)
-    return "unrecognised" if unsure else "restricted"
+    if known.has_unnamed(text):
+        return "unrecognised"
+    return "restricted" if named else "open"  # nothing but glue ("Remote", "Hybrid") states no region

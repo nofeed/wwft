@@ -100,11 +100,13 @@ def work_rights_from_locations(conn: sqlite3.Connection) -> tuple[list[str], lis
     A location counts through a pack's place or a country's own name ("Germany"). Only proposed:
     nationality and permits aren't on a resume, so the user confirms it.
     """
+    if current(conn, "work_rights") is not None:
+        return [], []
     packs = installed_packs()
     found = _from_locations(conn, "work_rights", packs)
     countries = [pack.country.lower() for pack in packs if pack.id in found]
     named = hiring_places((pack.region_names for pack in packs), {})
-    for where in (current(conn, "locations") or []) if current(conn, "work_rights") is None else []:
+    for where in current(conn, "locations") or []:
         for covered in named.named(where):
             if len(covered) == 1:
                 countries += covered

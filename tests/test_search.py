@@ -544,6 +544,10 @@ def test_a_job_is_open_when_any_listing_is_open_to_you():
     judge = _judge(SearchFilters(), ["eu"])
     job = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": r}} for r in ("US only", "EU")]}
     assert _judged(judge, job) == (None, [])
+    mixed = _remote_job("US only") | {
+        "listings": [{"fields": {"hiring_region": r}} for r in ("US only", "Narnia")]
+    }
+    assert _judged(judge, mixed) == (None, ['hiring region not recognised: "Narnia"'])
     only_us = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": "US only"}}] * 2}
     assert _judged(judge, only_us) == ('region restricted: "US only"', [])
 

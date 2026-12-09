@@ -1,6 +1,7 @@
 {
   "version": 2,
   "source": "Countries: Unicode CLDR via Babel 2.19.0, English and Italian names, plus common short names. Continents from each country's IANA time zones, checked by hand; regions and their coverage written by wwft.",
+  "states": {"us": ["Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "Florida", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming"]},
   "blocs": {"eu": ["at", "be", "bg", "hr", "cy", "cz", "dk", "ee", "fi", "fr", "de", "gr", "hu", "ie", "it", "lv", "lt", "lu", "mt", "nl", "pl", "pt", "ro", "sk", "si", "es", "se"], "eea": ["at", "be", "bg", "hr", "cy", "cz", "dk", "ee", "fi", "fr", "de", "gr", "hu", "ie", "it", "lv", "lt", "lu", "mt", "nl", "pl", "pt", "ro", "sk", "si", "es", "se", "no", "is", "li"]},
   "countries": {
     "ad": ["Andorra"],
@@ -234,7 +235,7 @@
     "ua": ["Ukraine", "Ucraina"],
     "ug": ["Uganda"],
     "um": ["U.S. Outlying Islands", "Isole Minori Esterne degli Stati Uniti"],
-    "us": ["United States", "Stati Uniti", "US", "USA", "U.S.", "U.S.A.", "United States of America", "Stati Uniti d'America", "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "Florida", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming"],
+    "us": ["United States", "Stati Uniti", "US", "USA", "U.S.", "U.S.A.", "United States of America", "Stati Uniti d'America"],
     "uy": ["Uruguay"],
     "uz": ["Uzbekistan"],
     "va": ["Vatican City", "Città del Vaticano", "Vatican"],

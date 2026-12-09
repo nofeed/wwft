@@ -53,6 +53,12 @@ def test_regions_for_an_eu_citizen(region, verdict):
         ("Anywhere in USA", "restricted"),
         ("New Mexico only", "restricted"),  # a US state, not Mexico
         ("Mexico", "restricted"),
+        ("Anywhere in the US", "restricted"),
+        ("US residents only", "restricted"),
+        ("Solo Stati Uniti", "restricted"),
+        ("Stati Uniti e Canada", "restricted"),
+        ("Remote", "open"),  # filler states no region
+        ("Hybrid", "open"),
     ],
 )
 def test_wording_around_places_for_an_eu_citizen(region, verdict):
@@ -89,6 +95,7 @@ def test_your_coverage_replaces_wwfts_for_a_region():
         ("European time zones", (None, "European time zones")),
         ("USA timezones", (None, "USA timezones")),
         ("UTC+5.5", (None, "UTC+5.5")),
+        ("North America (EST/PST)", ("North America", "EST; PST")),
         ("Estonia", ("Estonia", None)),  # an abbreviation inside a word is not a zone
         ("USA Only", ("USA Only", None)),
         (None, (None, None)),
@@ -114,3 +121,8 @@ def test_work_rights_are_blocs_or_iso_countries():
     for wrong in ("mars", "ITA", "iy", ""):
         with pytest.raises(ValueError, match="unknown country or bloc"):
             work_right(wrong)
+
+
+def test_a_us_state_names_a_hiring_region_but_is_not_a_work_right():
+    with pytest.raises(ValueError, match="unknown country or bloc"):
+        work_right("California")
