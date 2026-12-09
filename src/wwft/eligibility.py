@@ -16,9 +16,11 @@ _ONE_ZONE = (
     r"\b(?:CET|CEST|EET|EEST|WET|WEST|BST|GMT|UTC|PST|PDT|EST|EDT|CST|CDT|MST|MDT)\b"
     r"(?:\s*(?:\+/-|[+±-])\s*\d{1,2}(?:[:.]\d+)?(?:\s*(?:h|hrs?|hours?)\b)?)?"
 )
+_PLACE = r"(?:\w+\s+){0,2}\w+"  # one to three words: "Europe", "North America", "United States"
+_JOIN = r"(?:\s*[&,/]\s*|\s+and\s+)"
 _ZONE = re.compile(
     rf"{_ONE_ZONE}(?:\s*(?:to|-|–)\s*{_ONE_ZONE})?(?:\s*(?i:time\s*zones?|timezones?)\b)?"
-    r"|(?i:\b(?:\w+\s*(?:&|,|/|and)\s*)*(?:\w+\s+)?time\s*zones?\b|\bfusi\s+orari(?:\s+europei)?\b)"
+    rf"|(?i:\b(?:(?:{_PLACE}{_JOIN}){{1,8}}(?:\w+\s+){{0,2}}|(?:\w+\s+)?)time\s*zones?\b|\bfusi\s+orari(?:\s+europei)?\b)"
 )
 _EMPTY_PARENS = re.compile(r"\([\s/,;&+-]*\)")
 _ANYWHERE_IN = re.compile(
