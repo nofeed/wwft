@@ -41,6 +41,7 @@ _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _FILLER = re.compile(r"\b(?:full|fully|hybrid|flexible|job|only|first)\b|\b100\s*%", re.IGNORECASE)
 _OFFICE_OPTION = re.compile(r"\bremote\s+or\b|\bor\s+remote\b", re.IGNORECASE)
+_HYBRID = re.compile(r"\bhybrid\b", re.IGNORECASE)
 
 
 def country_remote(country: str) -> str:
@@ -164,6 +165,7 @@ class Job(BaseModel):
     remote_evidence: list[str] | None = None  # the phrases that set remote, when wording did
     hiring_region: str | None = None
     stated_zone: str | None = None  # a time zone the ad states, kept apart from the region
+    work_mode_note: str | None = None  # "hybrid", or "office:<place>" for "Remote or <place>"
     salary_min: float | None = None
     salary_max: float | None = None
     currency: str | None = None
@@ -205,6 +207,16 @@ def stated_region(location: str | None) -> str | None:
     if _OFFICE_OPTION.search(text):
         return None
     return text if places and (_REMOTE.search(text) or _ONLY.search(text)) else None
+
+
+def work_mode_note(location: str | None) -> str | None:
+    """What a remote job's location adds to its work mode: "Remote / Hybrid" is hybrid, "Remote or
+    London, UK" is an office option (the place)."""
+    text = (location or "").strip()
+    if _OFFICE_OPTION.search(text):
+        place = _OFFICE_OPTION.sub("", text).strip(" -,:/()")
+        return f"office:{place}" if place else None
+    return "hybrid" if _REMOTE.search(text) and _HYBRID.search(text) else None
 
 
 def html_to_text(markup: str) -> str:

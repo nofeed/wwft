@@ -6,7 +6,15 @@ from support.fake_source import FAKE_INFO, BrokenSource, FakeSource, register_so
 
 import wwft
 import wwft.sources as sources
-from wwft.sources import Country, Installed, SearchQuery, SourceError, discover_sources, stated_region
+from wwft.sources import (
+    Country,
+    Installed,
+    SearchQuery,
+    SourceError,
+    discover_sources,
+    stated_region,
+    work_mode_note,
+)
 from wwft.sources.conformance import ConformanceError, check_adapter, metadata_problems
 
 
@@ -132,3 +140,18 @@ def test_scopes_are_the_countries_plus_remote():
 )
 def test_only_a_location_naming_where_a_remote_hire_may_be_is_a_region(location, region):
     assert stated_region(location) == region
+
+
+@pytest.mark.parametrize(
+    ("location", "note"),
+    [
+        ("Remote / Hybrid", "hybrid"),
+        ("Remote or London, United Kingdom", "office:London, United Kingdom"),
+        ("London or Remote", "office:London"),
+        ("Remote - UK", None),
+        ("Hybrid", None),  # no remote option to note
+        (None, None),
+    ],
+)
+def test_a_remote_location_can_add_a_work_mode_note(location, note):
+    assert work_mode_note(location) == note

@@ -61,6 +61,10 @@ def test_regions_for_an_eu_citizen(region, verdict):
         ("Georgia, USA", "restricted"),
         ("GA", "restricted"),
         ("Tbilisi", "restricted"),
+        ("Full remote", "open"),
+        ("Remote job", "open"),
+        ("100% remote", "open"),
+        ("Fully remote", "open"),
         ("Remote only", "open"),
         ("Remote-first", "open"),
         ("Remote", "open"),  # filler states no region

@@ -330,6 +330,7 @@ class Judge:
             flags.append(Message.of("job.sources_disagree", "sources disagree: {fields}", fields=fields))
         checks = (
             self._region,
+            self._note,
             self._query,
             self._family,
             self._stack,
@@ -352,19 +353,30 @@ class Judge:
         regions = [region.strip() for region in stated if region and region.strip()]
         if not regions:  # a listing that states no region never outvotes one that restricts
             return None
-        verdicts = {region_verdict(r, self.work_rights, self.places): r for r in reversed(regions)}
+        verdicts: dict[str, list[str]] = {}
+        for region in regions:
+            verdicts.setdefault(region_verdict(region, self.work_rights, self.places), []).append(region)
         if "open" in verdicts:
             return None
         if "unrecognised" in verdicts:
-            flags.append(
-                Message.of(
-                    "job.region_unrecognised", "hiring region not recognised", verdicts["unrecognised"]
-                )
-            )
+            quote = "; ".join(dict.fromkeys(verdicts["unrecognised"]))
+            flags.append(Message.of("job.region_unrecognised", "hiring region not recognised", quote))
             return None
         if not self.respect_regions:
             return None
-        return Message.of("job.region_restricted", "region restricted", verdicts["restricted"])
+        return Message.of(
+            "job.region_restricted", "region restricted", "; ".join(dict.fromkeys(verdicts["restricted"]))
+        )
+
+    def _note(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        note = job["work_mode_note"]
+        if note == "hybrid":
+            flags.append(Message.of("job.hybrid_option", "remote, hybrid option"))
+        elif note:
+            flags.append(
+                Message.of("job.office_option", "office option: {place}", place=note.removeprefix("office:"))
+            )
+        return None
 
     def _query(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if self.query_ids is None or job["id"] in self.query_ids:

@@ -145,3 +145,13 @@ def test_a_plugin_must_return_the_pack_it_registers(monkeypatch):
 def test_missing_pack():
     with pytest.raises(PackError, match="no market pack 'zz'"):
         load_pack("zz")
+
+
+def shared_name_pack():
+    return PLUGIN | {"region_names": {"eu": ["Europa"]}}
+
+
+def test_a_pack_name_that_two_places_share_is_a_pack_error(monkeypatch):
+    _entry_points(monkeypatch, EntryPoint("it", "test_packs:shared_name_pack", packs.GROUP))
+    with pytest.raises(PackError, match="'Europa' names both"):
+        packs.load_packs(["it"])

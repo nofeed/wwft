@@ -15,8 +15,8 @@ from wwft.sources import Job, SourceInfo, WorkMode
 _SPLIT = re.compile(r"[,(/]")
 # Each listing's own values; the job's are recomputed from them on every save.
 MERGED = (
-    "location", "country", "remote", "hiring_region", "stated_zone", "salary_min", "salary_max",
-    "currency", "employment_type",
+    "location", "country", "remote", "hiring_region", "stated_zone", "work_mode_note", "salary_min",
+    "salary_max", "currency", "employment_type",
 )  # fmt: skip
 CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
 EMPTY = (None, "", "unknown")

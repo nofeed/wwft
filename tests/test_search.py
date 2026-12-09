@@ -317,7 +317,8 @@ def test_age_and_work_mode_checks():
     today = date.today().isoformat()
     old = (date.today() - timedelta(days=30)).isoformat()
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,
-           "salary_max": None, "currency": None, "hiring_region": None, "disagree": []}  # fmt: skip
+           "salary_max": None, "currency": None, "hiring_region": None, "disagree": [],
+           "work_mode_note": None}  # fmt: skip
     assert _judged(judge, job | {"posted_at": today}) == ("not hybrid or remote", [])
     assert _judged(judge, job | {"posted_at": old, "remote": "remote"}) == ("posted more than 7 days ago", [])
     assert _judged(judge, job | {"posted_at": None, "remote": "unknown", "location": None}) == (
@@ -431,7 +432,8 @@ async def test_an_unknown_role_family_filter_is_refused(ready):
 def test_place_names_match_whole_words_only():
     judge = _judge(SearchFilters(locations=["rome", "roma"]))
     job = {"id": 1, "title": "x", "remote": "onsite", "salary_min": None, "salary_max": None,
-           "currency": None, "hiring_region": None, "posted_at": None, "disagree": []}  # fmt: skip
+           "currency": None, "hiring_region": None, "posted_at": None, "disagree": [],
+           "work_mode_note": None}  # fmt: skip
     assert _judged(judge, job | {"location": "Bologna, Emilia-Romagna"})[0] == "outside your locations"
     assert _judged(judge, job | {"location": "Roma, Lazio"})[0] is None
 
@@ -520,7 +522,8 @@ async def test_a_stale_saved_role_family_is_skipped(ready):
 def _remote_job(region):
     return {"id": 1, "title": "x", "remote": "remote", "location": None, "salary_min": None,
             "salary_max": None, "currency": None, "hiring_region": region, "posted_at": None,
-            "disagree": [], "listings": [{"fields": {"hiring_region": region}}]}  # fmt: skip
+            "disagree": [], "work_mode_note": None,
+            "listings": [{"fields": {"hiring_region": region}}]}  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -550,6 +553,23 @@ def test_a_job_is_open_when_any_listing_is_open_to_you():
     assert _judged(judge, mixed) == (None, ['hiring region not recognised: "Narnia"'])
     only_us = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": "US only"}}] * 2}
     assert _judged(judge, only_us) == ('region restricted: "US only"', [])
+
+
+def test_every_stated_restriction_is_quoted():
+    judge = _judge(SearchFilters(), ["eu"])
+    job = _remote_job("US only") | {
+        "listings": [{"fields": {"hiring_region": r}} for r in ("US only", "Canada only")]
+    }
+    assert _judged(judge, job) == ('region restricted: "US only; Canada only"', [])
+
+
+@pytest.mark.parametrize(
+    ("note", "flag"),
+    [("hybrid", "remote, hybrid option"), ("office:London", "office option: London"), (None, None)],
+)
+def test_a_work_mode_note_is_shown_as_a_flag(note, flag):
+    job = _remote_job(None) | {"work_mode_note": note}
+    assert _judged(_judge(SearchFilters(), ["eu"]), job) == (None, [flag] if flag else [])
 
 
 def test_a_listing_with_no_region_does_not_outvote_one_that_restricts():
@@ -720,3 +740,5 @@ async def test_an_adzuna_remote_listing_with_no_region_is_included_with_no_flag(
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
     job = _by_title(result)[("Backend Engineer Remoto", "RemoCo")]
     assert (job["flags"], job["remote"]) == ([], "remote")
+    stored = ready.conn.execute("SELECT hiring_region FROM jobs WHERE title = 'Backend Engineer Remoto'")
+    assert stored.fetchone()["hiring_region"] is None

@@ -26,7 +26,7 @@ _ANYWHERE_IN = re.compile(
 )  # "Anywhere in Spain" is Spain, not worldwide
 _NEGATION = re.compile(r"\b(?:non|except|excluding|excl|outside)\b", re.IGNORECASE)
 _GLUE = re.compile(
-    r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|remote|full|fully|hybrid|flexible|job|first)\b|[\W_]+"
+    r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|remote|full|fully|hybrid|flexible|job|first|100)\b|[\W_]+"
 )
 
 

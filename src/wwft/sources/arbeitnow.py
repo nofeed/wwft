@@ -13,6 +13,7 @@ from wwft.sources import (
     SourceInfo,
     html_to_text,
     stated_region,
+    work_mode_note,
 )
 
 API = "https://www.arbeitnow.com/api/job-board-api"
@@ -65,6 +66,7 @@ class Arbeitnow(SourceAdapter):
             country="DE",
             remote="remote" if is_remote else "unknown",
             hiring_region=stated_region(location) if is_remote else None,
+            work_mode_note=work_mode_note(location) if is_remote else None,
             employment_type=", ".join(raw.get("job_types") or []) or None,
             posted_at=datetime.fromtimestamp(int(raw["created_at"]), UTC).date(),
             raw=raw,

@@ -23,7 +23,7 @@ from pydantic import (
 )
 
 from wwft.claims import normalize
-from wwft.eligibility import place_keys
+from wwft.eligibility import hiring_places, place_keys
 from wwft.messages import t
 from wwft.paths import resolve_paths
 
@@ -229,7 +229,14 @@ def _with_esco(pack: MarketPack) -> MarketPack:
 
 
 def load_packs(markets: list[str]) -> list[MarketPack]:
-    return [load_pack(market) for market in markets]
+    packs = [load_pack(market) for market in markets]
+    try:
+        hiring_places((pack.region_names for pack in packs), {})
+    except ValueError as exc:  # a name two places share would silently overwrite the other
+        raise PackError(
+            t("pack.invalid_names", "market packs name places inconsistently: {reason}", reason=exc)
+        ) from exc
+    return packs
 
 
 def installed_packs() -> list[MarketPack]:
