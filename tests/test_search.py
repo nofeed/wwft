@@ -883,3 +883,22 @@ async def test_a_cursor_with_a_superscript_digit_is_expired(ready):
     first = await search_jobs(ready, SearchFilters(limit=1))
     with pytest.raises(SettingError, match="run the search again"):
         await search_jobs(ready, SearchFilters(cursor=f"{first['next_cursor'].split(':')[0]}:\u00b2"))
+
+
+@pytest.mark.parametrize(
+    ("location", "shown", "where"),
+    [
+        ("Milano", 3, "Milano"),
+        ("Milano, Italia", 3, "Milano"),
+        ("Milano (MI)", 3, "Milano"),
+        ("Lombardia", 3, "Lombardia"),
+        ("Italia", 4, None),
+    ],
+)
+@respx.mock
+async def test_location_resolves_like_the_markets(ready, location, shown, where):
+    routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=[location]))
+    assert len(result["jobs"]) == shown
+    assert routes["adzuna"].calls.last.request.url.params.get("where") == where

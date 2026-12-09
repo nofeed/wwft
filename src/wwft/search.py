@@ -532,7 +532,7 @@ async def _fetch(
         query=filters.query,
         keywords=_keywords(families, filters),
         posted_within_days=filters.posted_within_days,
-        locations=list(dict.fromkeys(pack_place_name(where, packs) for where in filters.locations or [])),
+        locations=list(dict.fromkeys(n for w in filters.locations or [] if (n := pack_place_name(w, packs)))),
     )
     headers = {"User-Agent": f"wwft/{__version__}"}
     async with httpx.AsyncClient(

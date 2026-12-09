@@ -254,11 +254,15 @@ def _place(name: str, pack: MarketPack) -> Place | None:
     return next((p for p in pack.places if wanted in {normalize(n) for n in p.names()}), None)
 
 
+def _country_names(pack: MarketPack) -> set[str]:
+    return {normalize(name) for name in pack.country_names}
+
+
 def markets_for(locations: list[str], packs: list[MarketPack]) -> dict[str, list[str]]:
     """Pack id -> the locations that are wholly its places ("Venice, CA" is not Venezia)."""
     found: dict[str, list[str]] = {}
     for pack in packs:
-        country = {normalize(name) for name in pack.country_names}
+        country = _country_names(pack)
         matched = [
             where
             for where in locations
@@ -269,18 +273,31 @@ def markets_for(locations: list[str], packs: list[MarketPack]) -> dict[str, list
     return found
 
 
+def _is_country(location: str, packs: list[MarketPack]) -> bool:
+    parts = _parts(location)
+    return bool(parts) and any(set(parts) <= _country_names(pack) for pack in packs)
+
+
+def _resolved(location: str, packs: list[MarketPack]) -> list[tuple[MarketPack, Place]]:
+    return [(pack, place) for pack in packs for part in _parts(location) if (place := _place(part, pack))]
+
+
 def place_names(location: str, packs: list[MarketPack]) -> set[str]:
-    """The location plus every other name of the place it names (Milan -> milano)."""
+    """The location plus other names of its places and a region's places; none for a whole country."""
+    if _is_country(location, packs):
+        return set()
     names = {normalize(location)}
-    for pack in packs:
-        place = _place(location, pack)
-        names |= {normalize(name) for name in place.names()} if place else set()
+    for pack, place in _resolved(location, packs):
+        covered = [place] if place.region else [place, *(p for p in pack.places if p.region == place.name)]
+        names |= {normalize(name) for p in covered for name in p.names()}
     return names
 
 
-def pack_place_name(location: str, packs: list[MarketPack]) -> str:
-    """The place's name as its pack spells it (Milan -> Milano), or the location as given."""
-    return next((place.name for pack in packs if (place := _place(location, pack))), location)
+def pack_place_name(location: str, packs: list[MarketPack]) -> str | None:
+    """The place as its pack spells it (Milan -> Milano), the location as given, None for a whole country."""
+    if _is_country(location, packs):
+        return None
+    return next((place.name for _, place in _resolved(location, packs)), location)
 
 
 def all_families(packs: list[MarketPack]) -> list[RoleFamily]:
