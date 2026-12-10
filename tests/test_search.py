@@ -19,6 +19,7 @@ from wwft.eligibility import hiring_places
 from wwft.jobs import save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
+from wwft.packs import all_families, load_packs
 from wwft.search import NO_COVERAGE, Judge, SearchFilters, plan, search_jobs
 from wwft.server import build_server
 from wwft.settings import (
@@ -883,3 +884,36 @@ async def test_a_cursor_with_a_superscript_digit_is_expired(ready):
     first = await search_jobs(ready, SearchFilters(limit=1))
     with pytest.raises(SettingError, match="run the search again"):
         await search_jobs(ready, SearchFilters(cursor=f"{first['next_cursor'].split(':')[0]}:\u00b2"))
+
+
+@pytest.mark.parametrize(
+    ("title", "company", "needs"),
+    [
+        ("Barista - Java Cafe", "Java Cafe", None),
+        ("Receptionist - The Swift Group", "The Swift Group", None),
+        ("Assistente di direzione - Phoenix Srl", "Phoenix Srl", None),
+        ("Rust removal technician", "Acme", None),
+        ("Node manager", "Acme", None),
+        ("Commessa Flask Bar", "Acme", None),
+        ("Senior Java Developer", "Acme", "needs Java, not on your resume"),
+        ("Sviluppatore Python", "Acme", "needs Python, not on your resume"),
+        ("Backend (Go)", "Acme", "needs Go, not on your resume"),
+        ("Senior Java Platform Engineer", "Acme", "needs Java, not on your resume"),
+        ("Developer - Java Cafe", "Java Cafe", None),
+    ],
+)
+def test_a_stack_word_in_a_title_is_a_requirement_only_for_it_roles(title, company, needs):
+    families = all_families(load_packs(["it"]))
+    judge = Judge(SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today())
+    job = {"title": title, "company": company, "description": ""}
+    reason = judge._stack(job, [])
+    assert (reason.render() if reason else None) == needs
+
+
+def test_a_bare_developer_title_is_not_an_other_family_for_a_marketing_search():
+    families = all_families(load_packs(["it"]))
+    filters = SearchFilters(role_families=["marketing"])
+    judge = Judge(filters, families, [], hiring_places([], {}), None, set(), date.today())
+    flags: list[Message] = []
+    assert judge._family({"title": "Real estate developer"}, flags) is None
+    assert [f.render() for f in flags] == ["role family unclear"]

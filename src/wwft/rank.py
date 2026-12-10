@@ -18,15 +18,17 @@ def recency(posted_at: str | None, today: date) -> float:
     return min(1.0, max(0.0, (STALE_DAYS - age) / (STALE_DAYS - FRESH_DAYS)))
 
 
+def without_company(text: str, company: str | None) -> str:
+    return re.sub(re.escape(company), " ", text, flags=re.IGNORECASE) if company else text
+
+
 def keyword_match(job: dict[str, Any], mine: set[str]) -> tuple[float, list[str], list[str]]:
     """Share of the skills the job names that you have, smoothed so naming one skill proves little.
 
     The company's name is left out ("GitLab" is not a Git requirement), and so are skills nearly every
     job lists. (matched + 1) / (named + 2) is neutral when the job names none.
     """
-    text = f"{job['title']}\n{job['description']}"
-    if job["company"]:
-        text = re.sub(re.escape(job["company"]), " ", text, flags=re.IGNORECASE)
+    text = without_company(f"{job['title']}\n{job['description']}", job["company"])
     named = {s for s in skills.find_skills(text) if skills.taxonomy()[s].scored}
     matched, missing = sorted(named & mine), sorted(named - mine)
     return (len(matched) + 1) / (len(named) + 2), matched, missing

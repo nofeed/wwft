@@ -63,3 +63,8 @@ def test_extracted_quotes_verify_against_their_resume():
     for name in ("en", "it"):
         text = resume_text(name)
         assert all(quotes_found(claim, text) for claim in extract_claims(text, italy().role_families))
+
+
+def test_a_bare_developer_word_does_not_add_the_it_family():
+    claims = {c.field: c.value for c in extract_claims("Real estate developer, Milan", italy().role_families)}
+    assert "it" not in claims.get("role_families", [])

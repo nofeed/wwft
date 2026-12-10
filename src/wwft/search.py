@@ -46,7 +46,7 @@ from wwft.settings import (
     unreported_changes,
     work_mode_phrases,
 )
-from wwft.skills import display, required_stack
+from wwft.skills import display, has_role_word, required_stack
 from wwft.sources import (
     REMOTE_SCOPE,
     SOURCE_ERRORS,
@@ -386,7 +386,13 @@ class Judge:
         return Message.of("job.other_family", "other role family")
 
     def _stack(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
-        needed = required_stack(job["title"], job["description"]) if self.skills else set()
+        if not self.skills:
+            return None
+        title = rank.without_company(job["title"], job["company"])
+        it_ids = with_subfamilies(["it"], self.families)
+        in_it = any(family_id in it_ids for _, family_id, _ in family_hits(title, self.families))
+        is_tech = has_role_word(title) or in_it
+        needed = required_stack(title if is_tech else "", job["description"])
         if not needed or needed & self.skills:
             return None
         stack = " or ".join(sorted(display(s) for s in needed))
