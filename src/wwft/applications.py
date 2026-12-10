@@ -3,6 +3,7 @@
 import re
 import sqlite3
 from datetime import date
+from functools import cache
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
@@ -39,8 +40,14 @@ class TrackApplication(BaseModel):
     note: str | None = None  # about this status change, kept in its history
 
 
-def _title_words(title: str) -> set[str]:
-    return set(SINGLE_LETTERS.sub(" ", re.sub(r"[^\w\s]", " ", normalize(title))).split())
+@cache
+def _title_words(title: str) -> frozenset[str]:
+    return frozenset(SINGLE_LETTERS.sub(" ", re.sub(r"[^\w\s]", " ", normalize(title))).split())
+
+
+def similar_titles(first: str, second: str) -> bool:
+    words, other = _title_words(first), _title_words(second)
+    return bool(words | other) and len(words & other) / len(words | other) >= TITLE_MATCH
 
 
 def same_job(first: tuple[str | None, str], second: tuple[str | None, str], forms: frozenset[str]) -> bool:
@@ -52,8 +59,7 @@ def same_job(first: tuple[str | None, str], second: tuple[str | None, str], form
         and normalize_company(company, forms) != normalize_company(other_company, forms)
     ):
         return False
-    words, other = _title_words(title), _title_words(other_title)
-    return bool(words | other) and len(words & other) / len(words | other) >= TITLE_MATCH
+    return similar_titles(title, other_title)
 
 
 def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -68,49 +74,52 @@ def _day(applied_at: str | None) -> str:
     return f"{day.day} {day:%b}"
 
 
-def history_message(
-    job: dict[str, Any], history: list[dict[str, Any]], forms: frozenset[str], names: dict[str, str]
-) -> Message | None:
-    """Why a job is set aside because you applied to it (or it, or its repost, turned you down)."""
-    found = next(
-        (
-            app
-            for app in history
-            if app["job_id"] == job["id"]
-            or same_job((job["company"], job["title"]), (app["company"], app["title"]), forms)
-        ),
-        None,
-    )
-    if found is None:
-        return None
-    via = names.get(found["via"] or "", found["via"]) or t("applied.via_history", "your history")
-    when = {"date": _day(found["applied_at"]), "via": via}
-    if found["current_status"] == "rejected":
-        return Message.of("job.already_rejected", "already applied on {date} via {via} and rejected", **when)
-    return Message.of("job.already_applied", "already applied on {date} via {via}", **when)
+class History:
+    """Applications indexed by employer, so each job is compared with its own employer's only."""
+
+    def __init__(self, applications: list[dict[str, Any]], forms: frozenset[str]) -> None:
+        self.forms = forms
+        self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
+        self.by_employer: dict[str, list[dict[str, Any]]] = {}
+        for app in applications:
+            self.by_employer.setdefault(normalize_company(app["company"] or "", forms), []).append(app)
+
+    def _candidates(self, company: str | None) -> list[dict[str, Any]]:
+        if not company:
+            return [app for group in self.by_employer.values() for app in group]
+        return self.by_employer.get(normalize_company(company, self.forms), []) + self.by_employer.get("", [])
+
+    def message(self, job: dict[str, Any]) -> Message | None:
+        """Why a job is set aside because you applied to it (or it, or its repost, turned you down)."""
+        found = self.by_job.get(job["id"]) or next(
+            (app for app in self._candidates(job["company"]) if similar_titles(job["title"], app["title"])),
+            None,
+        )
+        if found is None:
+            return None
+        via = found["via"] or t("applied.via_history", "your history")
+        when = {"date": _day(found["applied_at"]), "via": via}
+        if found["current_status"] == "rejected":
+            return Message.of(
+                "job.already_rejected", "already applied on {date} via {via} and rejected", **when
+            )
+        return Message.of("job.already_applied", "already applied on {date} via {via}", **when)
 
 
 def set_aside_duplicates(candidates: list[Candidate], forms: frozenset[str]) -> None:
     """Of listings with the same employer, city and nearly the same title, the first stays."""
-    kept: list[dict[str, Any]] = []
+    kept: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for candidate in candidates:
         job = candidate.job
         if candidate.set_aside or not job["company"]:
             continue
-        twin = next(
-            (
-                other
-                for other in kept
-                if jobs.city(other["location"]) == jobs.city(job["location"])
-                and same_job((other["company"], other["title"]), (job["company"], job["title"]), forms)
-            ),
-            None,
-        )
+        group = kept.setdefault((normalize_company(job["company"], forms), jobs.city(job["location"])), [])
+        twin = next((other for other in group if similar_titles(other["title"], job["title"])), None)
         if twin:
             message = "duplicate of job {id}: {title}"
             candidate.set_aside = Message.of("job.duplicate", message, id=twin["id"], title=twin["title"])
         else:
-            kept.append(job)
+            group.append(job)
 
 
 def require_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
@@ -126,12 +135,18 @@ def _source_name(job: dict[str, Any]) -> str:
     return found.adapter.info.name if found else source
 
 
-def _event(conn: sqlite3.Connection, application_id: int, status: str, note: str | None) -> None:
+def _event(
+    conn: sqlite3.Connection, application_id: int, status: str, note: str | None, on: str | None = None
+) -> None:
     conn.execute(
         "INSERT INTO application_events (application_id, status, date, note, source) "
         "VALUES (?, ?, ?, ?, 'user')",
-        (application_id, status, date.today().isoformat(), note),
+        (application_id, status, on or date.today().isoformat(), note),
     )
+
+
+def application_key(company: str | None, title: str) -> tuple[str, str]:
+    return normalize(title), normalize(company or "")
 
 
 def find_application(
@@ -140,13 +155,15 @@ def find_application(
     if job_id is not None:
         row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
         return row["id"] if row else None
-    same = (normalize(title), normalize(company or ""))
-    found = (
-        app
-        for app in load_applications(conn)
-        if (normalize(app["title"]), normalize(app["company"] or "")) == same
+    key = application_key(company, title)
+    return next(
+        (
+            app["id"]
+            for app in load_applications(conn)
+            if application_key(app["company"], app["title"]) == key
+        ),
+        None,
     )
-    return next((app["id"] for app in found), None)
 
 
 def get_application(conn: sqlite3.Connection, application_id: int) -> dict[str, Any]:
@@ -162,7 +179,7 @@ def create_application(conn: sqlite3.Connection, row: dict[str, Any], note: str 
     marks = ", ".join("?" * len(row))
     cursor = conn.execute(f"INSERT INTO applications ({', '.join(row)}) VALUES ({marks})", list(row.values()))
     application_id = inserted_id(cursor)
-    _event(conn, application_id, row["current_status"], note)
+    _event(conn, application_id, row["current_status"], note, row.get("applied_at"))
     return application_id
 
 
@@ -170,9 +187,12 @@ def _update(
     conn: sqlite3.Connection, application_id: int, given: dict[str, Any], update: TrackApplication
 ) -> None:
     row = conn.execute("SELECT current_status FROM applications WHERE id = ?", (application_id,)).fetchone()
-    if update.status and update.status != row["current_status"]:
-        given["current_status"] = update.status
-        _event(conn, application_id, update.status, update.note)
+    status = update.status or row["current_status"]
+    changed = status != row["current_status"]
+    if changed:
+        given["current_status"] = status
+    if changed or update.note:
+        _event(conn, application_id, status, update.note)
     if given:
         assignments = ", ".join(f"{name} = ?" for name in given)
         conn.execute(f"UPDATE applications SET {assignments} WHERE id = ?", (*given.values(), application_id))

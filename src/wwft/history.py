@@ -3,9 +3,15 @@
 import csv
 import re
 from datetime import date
-from typing import Any
+from typing import Any, get_args
 
-from wwft.applications import STATUSES, create_application, find_application
+from wwft.applications import (
+    STATUSES,
+    Channel,
+    application_key,
+    create_application,
+    load_applications,
+)
 from wwft.claims import normalize
 from wwft.settings import Store
 
@@ -20,32 +26,39 @@ COLUMNS = {
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 BULLET = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 TITLE_AT_COMPANY = re.compile(r"^(?P<title>.+?)\s+(?:at|presso)\s+(?P<company>.+)$", re.IGNORECASE)
-COMPANY_DASH_TITLE = re.compile(r"^(?P<company>.+?)\s+[-–—:]\s+(?P<title>.+)$")
+STRAY = re.compile(r"^[,;:|]|[,;:|]$|\|")  # punctuation a tidy company or title never has
+HEADER_LINES = 5  # a table may follow a few lines of title
+COMPANY_DASH_TITLE = re.compile(r"^(?P<company>.+?)(?:\s+[-–—]\s+|:\s+)(?P<title>.+)$")
 
 
-def _cells(line: str) -> list[str]:
-    if "|" in line:
+def _delimiter(line: str) -> str:
+    return "|" if "|" in line else max("\t;,", key=line.count)
+
+
+def _cells(line: str, delimiter: str) -> list[str]:
+    if delimiter == "|":
         return [cell.strip() for cell in line.strip().strip("|").split("|")]
-    return next(csv.reader([line], delimiter="\t" if "\t" in line else ","))
+    return next(csv.reader([line], delimiter=delimiter))
 
 
-def _header(line: str) -> list[str | None] | None:
-    names = [normalize(cell) for cell in _cells(line)]
+def _header(line: str, delimiter: str) -> list[str | None] | None:
+    names = [normalize(cell) for cell in _cells(line, delimiter)]
     columns = [next((key for key, aliases in COLUMNS.items() if name in aliases), None) for name in names]
     return columns if {"company", "title"} <= set(columns) else None
 
 
 def _entry(fields: dict[str, str] | None) -> dict[str, Any]:
-    """One application's columns, or ValueError for a date or status it can't read."""
+    """One application's columns, or ValueError for a date, status or channel it can't read."""
     if not fields or not (fields.get("company") and fields.get("title")):
         raise ValueError("company and title are needed")
     entry: dict[str, Any] = {key: value.strip() or None for key, value in fields.items()}
     if entry.get("applied_at"):
         entry["applied_at"] = date.fromisoformat(entry["applied_at"]).isoformat()
     status = normalize(entry.get("current_status") or "applied").replace(" ", "_")
-    if status not in STATUSES:
-        raise ValueError(status)
-    return entry | {"current_status": status}
+    channel = normalize(entry["channel"]).replace(" ", "_") if entry.get("channel") else None
+    if status not in STATUSES or channel not in (None, *get_args(Channel)):
+        raise ValueError(f"{status} {channel}")
+    return entry | {"current_status": status, "channel": channel}
 
 
 def _separator(row: dict[str, str]) -> bool:
@@ -53,30 +66,46 @@ def _separator(row: dict[str, str]) -> bool:
 
 
 def _text_row(line: str) -> dict[str, str] | None:
+    """Company and title from one line; None when it fits no single pattern, or leaves stray punctuation."""
     line = BULLET.sub("", line)
     found = ISO_DATE.search(line)
-    line = (line.replace(found.group(), "") if found else line).strip(" ,;()-")
-    match = TITLE_AT_COMPANY.match(line) or COMPANY_DASH_TITLE.match(line)
-    if match is None:
+    line = (line.replace(found.group(), "") if found else line).replace("()", "").strip(" -–—")
+    matches = [m for m in (TITLE_AT_COMPANY.match(line), COMPANY_DASH_TITLE.match(line)) if m]
+    if len(matches) != 1 or any(STRAY.search(part) for part in matches[0].groupdict().values()):
         return None
-    return match.groupdict() | ({"applied_at": found.group()} if found else {})
+    return matches[0].groupdict() | ({"applied_at": found.group()} if found else {})
 
 
-def _rows(lines: list[str]) -> list[tuple[str, dict[str, str] | None]]:
-    columns = _header(lines[0]) if lines else None
-    if columns is None:
-        return [(line, _text_row(line)) for line in lines]
+def _table_rows(
+    raw: list[str], index: int, delimiter: str, columns: list[str | None]
+) -> list[tuple[str, dict[str, str] | None]]:
+    if delimiter == "|":
+        lines = [line for line in raw[index + 1 :] if line.strip()]
+        cells = [(line, _cells(line, delimiter)) for line in lines]
+    else:  # csv.reader reads quoted cells that span lines
+        cells = [
+            (delimiter.join(row), row) for row in csv.reader(raw[index + 1 :], delimiter=delimiter) if row
+        ]
     rows = [
-        (line, {key: cell for key, cell in zip(columns, _cells(line), strict=False) if key})
-        for line in lines[1:]
+        (line, {key: cell for key, cell in zip(columns, row, strict=False) if key}) for line, row in cells
     ]
     return [(line, row) for line, row in rows if not _separator(row)]
+
+
+def _rows(content: str) -> list[tuple[str, dict[str, str] | None]]:
+    raw = content.lstrip("\ufeff").splitlines(keepends=True)
+    blocks = [(index, line) for index, line in enumerate(raw) if line.strip()]
+    for index, line in blocks[:HEADER_LINES]:
+        delimiter = _delimiter(line)
+        if not line.startswith("#") and (columns := _header(line, delimiter)):
+            return _table_rows(raw, index, delimiter, columns)
+    return [(line.strip(), _text_row(line.strip())) for _, line in blocks]
 
 
 def parse_history(content: str) -> tuple[list[dict[str, Any]], list[str]]:
     """The applications written in `content`, and the lines that could not be read."""
     entries, unreadable = [], []
-    for line, row in _rows([line for line in content.splitlines() if line.strip()]):
+    for line, row in _rows(content):
         try:
             entries.append(_entry(row))
         except ValueError:
@@ -87,10 +116,13 @@ def parse_history(content: str) -> tuple[list[dict[str, Any]], list[str]]:
 def import_history(store: Store, content: str) -> dict[str, Any]:
     """Fill applications from `content`; one already there (same company and title) is skipped."""
     entries, unreadable = parse_history(content)
+    known = {application_key(app["company"], app["title"]) for app in load_applications(store.conn)}
     added = 0
     with store.conn:
         for entry in entries:
-            if find_application(store.conn, None, entry.get("company"), entry["title"]) is None:
+            key = application_key(entry["company"], entry["title"])
+            if key not in known:
+                known.add(key)
                 create_application(store.conn, {"applied_at": None} | entry, None)
                 added += 1
     return {"imported": added, "skipped": len(entries) - added, "unreadable": unreadable}

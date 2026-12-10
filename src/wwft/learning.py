@@ -31,7 +31,8 @@ class Refusal(BaseModel):
 def _floor_above(conn: sqlite3.Connection, job: dict[str, Any]) -> dict[str, Any] | None:
     floor, pay = current(conn, "salary_floor"), job["salary_max"] or job["salary_min"]
     if floor and pay and job["currency"] == floor["currency"] and pay >= floor["amount"]:
-        return {"setting": "salary_floor", "value": {"amount": int(pay) + 1, "currency": floor["currency"]}}
+        value = {"amount": int(pay) + 1, "currency": floor["currency"]}
+        return {"setting": "salary_floor", "value": value, "was": floor}
     return None
 
 
@@ -151,6 +152,11 @@ def confirm_learning(store: Store, rule_id: int) -> dict[str, Any]:
     if row["kind"] == "list_entry":
         change = lists.update_list(store, lists.ListChange(**payload), "learned")
     else:
+        if current(store.conn, payload["setting"]) != payload["was"]:
+            message = (
+                "{setting} has changed since this was proposed: give the feedback again for a new proposal"
+            )
+            raise SettingError(t("learned.stale", message, setting=payload["setting"]))
         change = set_setting(store, payload["setting"], payload["value"], "learned", evidence)
     with store.conn:
         store.conn.execute(
@@ -169,17 +175,22 @@ def list_learned(conn: sqlite3.Connection, since: str | None, kind: str | None) 
 
 
 def revert_learning(store: Store, target: int | Literal["all"]) -> list[dict[str, Any]]:
-    """Undo one applied item, or every applied item, newest first."""
+    """Undo one applied item, or every applied item, latest change first."""
     ids = (
-        [r["id"] for r in reversed(list_learned(store.conn, None, None)) if r["status"] == "active"]
+        [
+            row["id"]
+            for row in store.conn.execute(
+                "SELECT r.id FROM learned_rules r JOIN preference_changes c ON c.id = r.change_id "
+                "WHERE c.undone = 0 ORDER BY r.change_id DESC"
+            )
+        ]
         if target == "all"
         else [target]
     )
     for rule_id in ids:
         row = _rule(store.conn, rule_id)
         if row["change_id"] is None:
-            raise SettingError(
-                t("learned.not_applied", "learned item {rule_id} was never applied", rule_id=rule_id)
-            )
+            message = "learned item {rule_id} was never applied"
+            raise SettingError(t("learned.not_applied", message, rule_id=rule_id))
         undo_change(store, row["change_id"])
     return [_report(store.conn, _rule(store.conn, rule_id)) for rule_id in ids]

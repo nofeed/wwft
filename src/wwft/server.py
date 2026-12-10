@@ -1,7 +1,8 @@
 """The wwft MCP server over stdio. Every tool except the setup ones refuses until setup is done."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import date
 from typing import Any, Literal
@@ -68,53 +69,56 @@ def setup(
     again with `claims` for what the resume states and `answers` for what the user said. Settings left
     out stay "unknown"; the result lists them so you can ask the user.
     """
+    with user_store() as store:
+        text = import_resume(store, resume).text
+        if claims is None:
+            return {"resume_text": text, **setup_guide(store), "instructions": CLAIM_INSTRUCTIONS}
+        accepted, rejected = check_claims(claims, text)
+        for claim in accepted:
+            try:
+                set_setting(store, claim.field, claim.value, "resume", claim.quotes)
+            except SettingError:
+                rejected.append(claim.field)
+        rejected_answers = {}
+        for name, value in (answers or {}).items():
+            try:
+                set_setting(store, name, value, "user")
+            except SettingError as exc:
+                rejected_answers[name] = str(exc)
+        derived = derive_markets(store)
+        rights, places = work_rights_from_locations(store.conn)
+        mark_setup_complete(store.conn)
+        confirm = {
+            "confirm_markets": f"Set from your locations: {', '.join(derived)}. Ask the user to confirm."
+        }
+        propose = {
+            "propose_work_rights": (
+                f"Your locations ({', '.join(places)}) suggest work_rights {', '.join(rights)}. Ask the "
+                "user, then set it with update_preferences; it is never set without them."
+            )
+        }
+        return {
+            **status(store),
+            "rejected_claims": rejected,
+            "rejected_answers": rejected_answers,
+            **(confirm if derived else {}),
+            **(propose if rights else {}),
+        }
+
+
+@contextmanager
+def user_store() -> Iterator[Store]:
+    """The open store; an error the user can act on becomes a tool error."""
     try:
         with open_store() as store:
-            text = import_resume(store, resume).text
-            if claims is None:
-                return {"resume_text": text, **setup_guide(store), "instructions": CLAIM_INSTRUCTIONS}
-            accepted, rejected = check_claims(claims, text)
-            for claim in accepted:
-                try:
-                    set_setting(store, claim.field, claim.value, "resume", claim.quotes)
-                except SettingError:
-                    rejected.append(claim.field)
-            rejected_answers = {}
-            for name, value in (answers or {}).items():
-                try:
-                    set_setting(store, name, value, "user")
-                except SettingError as exc:
-                    rejected_answers[name] = str(exc)
-            derived = derive_markets(store)
-            rights, places = work_rights_from_locations(store.conn)
-            mark_setup_complete(store.conn)
-            confirm = {
-                "confirm_markets": f"Set from your locations: {', '.join(derived)}. Ask the user to confirm."
-            }
-            propose = {
-                "propose_work_rights": (
-                    f"Your locations ({', '.join(places)}) suggest work_rights {', '.join(rights)}. Ask the "
-                    "user, then set it with update_preferences; it is never set without them."
-                )
-            }
-            return {
-                **status(store),
-                "rejected_claims": rejected,
-                "rejected_answers": rejected_answers,
-                **(confirm if derived else {}),
-                **(propose if rights else {}),
-            }
+            yield store
     except USER_ERRORS as exc:
         raise ToolError(str(exc)) from exc
 
 
 def in_store[T](work: Callable[[Store], T]) -> T:
-    """Run `work` on the open store; an error the user can act on becomes a tool error."""
-    try:
-        with open_store() as store:
-            return work(store)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    with user_store() as store:
+        return work(store)
 
 
 def update_preferences(field: str, value: Any, layer: str = GLOBAL) -> dict[str, Any]:
@@ -143,21 +147,14 @@ async def search_jobs(filters: SearchFilters | None = None) -> dict[str, Any]:
     Returns compact rows (use get_job for the full description), how many jobs were set aside and why,
     which preferences were applied, and the status of every source (fetched, cached or failed).
     """
-    try:
-        with open_store() as store:
-            return await run_search(store, filters or SearchFilters())
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    with user_store() as store:
+        return await run_search(store, filters or SearchFilters())
 
 
 def save_search(name: str, filters: SearchFilters | None = None) -> dict[str, Any]:
     """Store a named search (the same filters as search_jobs; `profile` names the profile it runs under).
     Saving an existing name replaces its filters and keeps its run history."""
-    try:
-        with open_store() as store:
-            return saved.save_search(store, name, filters or SearchFilters())
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.save_search(store, name, filters or SearchFilters()))
 
 
 def list_saved_searches() -> dict[str, Any]:
@@ -168,31 +165,20 @@ def list_saved_searches() -> dict[str, Any]:
 
 def delete_saved_search(name: str) -> dict[str, Any]:
     """Delete a saved search, its run history and its settings overrides."""
-    try:
-        with open_store() as store:
-            return saved.delete_saved_search(store, name)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.delete_saved_search(store, name))
 
 
 async def run_saved_search(name: str, only_new: bool = False) -> dict[str, Any]:
     """Run a saved search under its search and profile settings. With only_new, jobs that any earlier run
     of it showed are left out (`already_seen` counts them). Only the jobs on the page returned count as shown:
     jobs on later pages (next_cursor) are not marked, so a later run may show them again."""
-    try:
-        with open_store() as store:
-            return await saved.run_saved_search(store, name, only_new)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    with user_store() as store:
+        return await saved.run_saved_search(store, name, only_new)
 
 
 def create_profile(name: str) -> dict[str, Any]:
     """Create a named profile, empty until update_preferences sets overrides with layer=profile:<name>."""
-    try:
-        with open_store() as store:
-            return saved.create_profile(store, name)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.create_profile(store, name))
 
 
 def list_profiles() -> dict[str, Any]:
@@ -203,21 +189,13 @@ def list_profiles() -> dict[str, Any]:
 
 def set_active_profile(name: str) -> dict[str, Any]:
     """Make a profile the one every search without its own `profile` runs under."""
-    try:
-        with open_store() as store:
-            return saved.set_active_profile(store, name)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.set_active_profile(store, name))
 
 
 def get_config(profile: str | None = None, search: str | None = None) -> dict[str, Any]:
     """Every setting's effective value and the layer it comes from (default, global, profile:<name> or
     search:<name>), for the active profile or the one named, and optionally under a saved search."""
-    try:
-        with open_store() as store:
-            return saved.get_config(store.conn, profile, search)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.get_config(store.conn, profile, search))
 
 
 def get_job(job_id: int) -> dict[str, Any]:

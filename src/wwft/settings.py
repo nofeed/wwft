@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
 
@@ -78,12 +78,20 @@ class SalaryFloor(BaseModel):
 
 
 ListKind = Literal["company", "agency", "keyword", "platform"]
-LIST_KINDS: tuple[str, ...] = get_args(ListKind)
+
+
+def _has_word_characters(text: str) -> str:
+    if not re.search(r"\w", text):
+        raise ValueError("needs letters or digits")
+    return text
+
+
+ListValue = Annotated[NonEmpty, AfterValidator(_has_word_characters)]
 
 
 class ListEntry(BaseModel):
     kind: ListKind
-    value: NonEmpty
+    value: ListValue
     reason: str | None = None
     added_at: str
     source: Literal["user", "learned"] = "user"
