@@ -291,16 +291,20 @@ def html_to_text(markup: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def retry_until(response: httpx.Response) -> datetime:
+    """When a 429 lets requests resume: its Retry-After seconds from now, kept between 1 s and 1 h."""
+    wait = response.headers.get("Retry-After", "")
+    try:
+        seconds = int(wait) if wait.isascii() and wait.isdecimal() else DEFAULT_BACKOFF_SECONDS
+    except ValueError:  # more digits than int() reads
+        seconds = DEFAULT_BACKOFF_SECONDS
+    return datetime.now(UTC) + timedelta(seconds=min(max(seconds, 1), MAX_BACKOFF_SECONDS))
+
+
 def checked(response: httpx.Response) -> httpx.Response:
-    """The response, or RateLimited (until the Retry-After seconds pass) on a 429, or its HTTP error."""
+    """The response, or RateLimited on a 429, or its HTTP error."""
     if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
-        wait = response.headers.get("Retry-After", "")
-        try:
-            seconds = int(wait) if wait.isascii() and wait.isdecimal() else DEFAULT_BACKOFF_SECONDS
-        except ValueError:  # more digits than int() reads
-            seconds = DEFAULT_BACKOFF_SECONDS
-        seconds = min(max(seconds, 1), MAX_BACKOFF_SECONDS)
-        raise RateLimited((datetime.now(UTC) + timedelta(seconds=seconds)).isoformat(timespec="seconds"))
+        raise RateLimited(retry_until(response).isoformat(timespec="seconds"))
     return response.raise_for_status()
 
 

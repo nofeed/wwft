@@ -1,6 +1,6 @@
 import asyncio
 import inspect
-from datetime import date
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
@@ -288,9 +288,14 @@ async def test_a_timed_out_request_raises_timeout_error_and_marks_the_client_sto
 
 
 @respx.mock
-async def test_a_429_marks_the_client_stopped_short(store):
-    respx.get("https://example.test/").respond(429)
+async def test_a_429_marks_the_client_stopped_short_and_blocks_the_budget(store):
+    respx.get("https://example.test/").respond(429, headers={"Retry-After": "300"})
+    budget = Budget(store.conn, "test", 60)
     async with httpx.AsyncClient() as http:
-        client = RecordingClient(http, Budget(store.conn, "test", 60), "test", 10, 20)
+        client = RecordingClient(http, budget, "test", 10, 20)
         await client.get("https://example.test/")
-    assert client.stopped_short
+        assert client.stopped_short and budget.left() == 0
+        assert 295 < (budget.next_slot() - datetime.now(UTC)).total_seconds() <= 300
+        with pytest.raises(RateLimited):
+            await client.get("https://example.test/")
+    assert Budget(store.conn, "other", 60).left() == 60

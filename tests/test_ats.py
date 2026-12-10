@@ -1,8 +1,11 @@
+from datetime import UTC, datetime, timedelta
+
 import httpx
 import pytest
 import respx
 from support.source_mocks import fixture, mock_sources
 
+from wwft import budget, search, sources
 from wwft.budget import Budget, RecordingClient
 from wwft.packs import Company, italy
 from wwft.search import SearchFilters, search_jobs
@@ -115,6 +118,10 @@ async def test_workable_backs_off_on_a_429(source_client):
     respx.get(WORKABLE).respond(429)
     with pytest.raises(RateLimited):
         await Workable({}, source_client).search(SearchQuery(company=MONEYFARM))
+
+
+@respx.mock
+async def test_workable_board_missing(source_client):
     respx.get(WORKABLE).respond(404)
     with pytest.raises(SourceError, match="no Workable board"):
         await Workable({}, source_client).search(SearchQuery(company=MONEYFARM))
@@ -297,3 +304,34 @@ async def test_liveness_is_unknown_when_the_board_cannot_say(source_client, answ
     assert await Greenhouse({}, source_client).is_live(job, ctx) is None
     respx.get(WORKABLE).respond(404)
     assert await Workable({}, source_client).is_live(job, _ctx(MONEYFARM)) is None
+
+
+class _Clock(datetime):
+    moment = datetime.now(UTC)
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.moment
+
+
+@respx.mock
+async def test_a_429_blocks_the_source_until_its_retry_after_ends(ready, monkeypatch):
+    _Clock.moment = datetime.now(UTC)
+    for module in (budget, sources, search):
+        monkeypatch.setattr(module, "datetime", _Clock)
+    routes = mock_sources(respx.mock)
+    routes["workable_moneyfarm"].respond(429, headers={"Retry-After": "120"})
+    first = await search_jobs(ready, SearchFilters(sources=["workable"]))
+    calls = routes["workable"].call_count + routes["workable_moneyfarm"].call_count
+    assert calls >= 1 and {"rate_limited"} <= {s["status"] for s in first["sources"]}
+
+    second = await search_jobs(ready, SearchFilters(sources=["workable"]))
+    assert routes["workable"].call_count + routes["workable_moneyfarm"].call_count == calls
+    assert {s["status"] for s in second["sources"]} == {"rate_limited"}
+    until = (_Clock.moment + timedelta(seconds=120)).isoformat(timespec="seconds")
+    assert {s["until"] for s in second["sources"]} == {until}
+
+    _Clock.moment += timedelta(seconds=121)
+    routes["workable_moneyfarm"].respond(json=fixture("workable_moneyfarm.json"))
+    third = await search_jobs(ready, SearchFilters(sources=["workable"]))
+    assert {s["status"] for s in third["sources"]} == {"fetched"}

@@ -15,7 +15,9 @@ from typing import Any
 import httpx
 
 from wwft.db import inserted_id, now
-from wwft.sources import RateLimited
+from wwft.sources import RateLimited, retry_until
+
+BLOCKED = "blocked:"
 
 
 def _window(per_minute: float) -> tuple[timedelta, int]:
@@ -41,12 +43,24 @@ class Budget:
         )
         return [datetime.fromisoformat(row["at"]) for row in rows]
 
+    def _blocked_until(self) -> datetime | None:
+        """The end of a back-off a 429 logged (a request row with status blocked:<time>), if running."""
+        row = self.conn.execute(
+            "SELECT max(status) AS until FROM source_fetches "
+            "WHERE source = ? AND kind = 'request' AND status LIKE 'blocked:%'",
+            (self.source,),
+        ).fetchone()
+        until = datetime.fromisoformat(row["until"].removeprefix(BLOCKED)) if row["until"] else None
+        return until if until and until > datetime.now(UTC) else None
+
     def left(self) -> int:
         _, allowed = _window(self.per_minute)
-        return max(allowed - len(self._recent()), 0)
+        return 0 if self._blocked_until() else max(allowed - len(self._recent()), 0)
 
     def next_slot(self) -> datetime:
         """When the next request is allowed: now if the budget has room."""
+        if blocked := self._blocked_until():
+            return blocked
         recent = self._recent()
         span, allowed = _window(self.per_minute)
         if len(recent) < allowed:
@@ -130,6 +144,12 @@ class RecordingClient:
                 "UPDATE source_fetches SET status = ? WHERE id = ?", (status, request_id)
             )
 
+    def _block(self, response: httpx.Response) -> None:
+        """Log the back-off a 429 asks for; Budget refuses requests until it ends."""
+        until = BLOCKED + retry_until(response).isoformat()
+        with self._budget.conn:
+            _log(self._budget.conn, self._budget.source, self._scope, "request", until, now())
+
     async def get(self, url: str, params: Mapping[str, Any] | None = None) -> httpx.Response:
         request_id = self._claim()
         try:
@@ -142,5 +162,7 @@ class RecordingClient:
                 raise TimeoutError(url) from exc
             raise
         self._set_status(request_id, str(response.status_code))
-        self.stopped_short = self.stopped_short or response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+        if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+            self.stopped_short = True
+            self._block(response)
         return response
