@@ -152,6 +152,38 @@ async def test_a_slow_source_times_out(ready, monkeypatch):
 
 
 @respx.mock
+async def test_a_source_out_of_time_keeps_the_pages_it_fetched(ready, monkeypatch):
+    routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")
+    set_setting(ready, "sources.adzuna.max_locations_per_search", 5, "user")
+    monkeypatch.setattr(search, "SOURCE_TOTAL_SECONDS", 0.12)
+
+    async def slow(request):
+        await asyncio.sleep(0.05)
+        return httpx.Response(200, json=fixture("adzuna_it.json"))
+
+    routes["adzuna"].mock(side_effect=slow)
+    where = ["Milano", "Torino", "Roma", "Napoli", "Bologna"]
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=where))
+    (adzuna,) = result["sources"]
+    assert (adzuna["status"], adzuna["count"]) == ("partial", 6)
+    assert 0 < routes["adzuna"].call_count < 5
+    assert result["jobs"]
+
+
+@respx.mock
+async def test_a_request_that_times_out_does_not_use_up_the_budget(ready, monkeypatch):
+    routes = mock_sources(respx.mock)
+    monkeypatch.setattr(search, "SOURCE_TIMEOUT_SECONDS", 0.05)
+    routes["remotive"].mock(side_effect=httpx.ReadTimeout("slow"))
+    first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    assert first["sources"][0]["status"] == "failed"
+    routes["remotive"].respond(json=fixture("remotive.json"))
+    again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    assert again["sources"][0]["status"] == "fetched"
+
+
+@respx.mock
 async def test_explicit_filters_win_over_preferences(ready):
     mock_sources(respx.mock)
     result = await search_jobs(ready, SearchFilters(query="python", remote="remote", locations=[]))
