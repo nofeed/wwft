@@ -619,14 +619,14 @@ def _summary(reasons: Counter[Message]) -> dict[str, int]:
     return {f"{r} ({', '.join(quotes[r])})" if quotes[r] else r: n for r, n in counts.items()}
 
 
-def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack]) -> Judge:
+def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], queried: set[int]) -> Judge:
     places = [name for where in filters.locations or [] for name in place_names(where, packs)]
     return Judge(
         filters.model_copy(update={"locations": places}),
         all_families(packs),
         current(store.conn, "work_rights") or [],
         hiring_places((pack.region_names for pack in packs), current(store.conn, "remote.region_coverage")),
-        jobs.matching_ids(store.conn, filters.query) if filters.query.strip() else None,
+        jobs.matching_ids(store.conn, filters.query) | queried if filters.query.strip() else None,
         set(current(store.conn, "skills") or []),
         date.today(),
         current(store.conn, "remote.respect_region_restrictions"),
@@ -683,14 +683,18 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
     filters, applied = _apply_preferences(store, requested)
     reports = await _fetch(store, filters, packs, families)
     served = [(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "cached", "partial")]
-    ids = {job_id for source, scope in served for job_id in jobs.current_job_ids(store.conn, source, scope)}
+    found = discover_sources()
+    by_scope = {key: jobs.current_job_ids(store.conn, *key) for key in served}
+    ids = set().union(*by_scope.values())
+    searched = {key: found[key[0]].adapter.info.filters_for(key[1]) for key in served}
+    queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
     ctx = PipelineContext(
         store,
         filters,
         ids,
-        _judge(store, filters, packs),
+        _judge(store, filters, packs, queried),
         families,
-        {name: found.adapter.info.name for name, found in discover_sources().items()},
+        {name: installed.adapter.info.name for name, installed in found.items()},
     )
     candidates = await pipeline.run(ctx)
     kept = [c.row.output() for c in candidates if c.row]
