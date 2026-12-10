@@ -11,6 +11,7 @@ from wwft.messages import t
 
 GLOBAL = "global"
 ACTIVE_PROFILE_KEY = "profile.active"
+BAD_KEY = "give the layer as global, profile:<name> or search:<name>, and the setting without a /"
 LAYER_TABLES = {"profile": "profiles", "search": "saved_searches"}
 # Layers a search runs under, most specific first; settings resolve through them before global.
 ACTIVE: ContextVar[tuple[str, ...]] = ContextVar("wwft_layers", default=())
@@ -21,11 +22,15 @@ class LayerError(Exception):
 
 
 def field_key(layer: str, name: str) -> str:
+    if not layer or "/" in name:
+        raise LayerError(t("layer.bad_key", BAD_KEY))
     return name if layer == GLOBAL else f"{layer}/{name}"
 
 
 def split_key(field: str) -> tuple[str, str]:
-    layer, _, name = field.rpartition("/")
+    layer, sep, name = field.rpartition("/")
+    if sep and not layer:
+        raise LayerError(t("layer.bad_key", BAD_KEY))
     return layer or GLOBAL, name
 
 

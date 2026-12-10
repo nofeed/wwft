@@ -170,7 +170,8 @@ def delete_saved_search(name: str) -> dict[str, Any]:
 
 async def run_saved_search(name: str, only_new: bool = False) -> dict[str, Any]:
     """Run a saved search under its search and profile settings. With only_new, jobs that any earlier run
-    of it returned are left out (`already_seen` counts them)."""
+    of it showed are left out (`already_seen` counts them). Only the jobs on the page returned count as shown:
+    jobs on later pages (next_cursor) are not marked, so a later run may show them again."""
     try:
         with open_store() as store:
             return await saved.run_saved_search(store, name, only_new)

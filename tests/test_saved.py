@@ -167,3 +167,63 @@ async def test_the_tools_work_end_to_end_and_are_gated(ready):
         assert listed == {"profiles": ["eu"], "active": None}
         bad = await client.call_tool("get_config", {"profile": "nope"})
         assert bad.is_error and "no such layer" in bad.content[0].text
+
+
+def test_deleting_a_search_keeps_names_with_wildcards_apart_and_blocks_its_undo(ready):
+    for name in ("a_b", "axb"):
+        save_search(ready, name, SearchFilters())
+    gone = set_setting(ready, "search:a_b/remote", "hybrid", "user")
+    kept = set_setting(ready, "search:axb/remote", "onsite", "user")
+    delete_saved_search(ready, "a_b")
+    assert get_config(ready.conn, None, "axb")["remote"] == {"value": "onsite", "layer": "search:axb"}
+    with pytest.raises(SettingError, match="already undone"):
+        undo_change(ready, gone.change_id)
+    undo_change(ready, kept.change_id)
+
+
+@pytest.mark.parametrize(
+    ("field", "layer"),
+    [
+        ("remote", ""),
+        ("profile:eu/remote", "global"),
+        ("profile:eu/remote", "profile:eu"),
+        ("a/remote", "profile:eu"),
+    ],
+)
+async def test_a_layer_is_required_and_agrees_with_the_field(ready, field, layer):
+    create_profile(ready, "eu")
+    async with Client(build_server()) as client:
+        result = await client.call_tool(
+            "update_preferences", {"field": field, "value": "any", "layer": layer}
+        )
+    assert result.is_error and "without a /" in result.content[0].text
+    assert ready.conn.execute("SELECT count(*) FROM preferences WHERE field LIKE '%/%'").fetchone()[0] == 0
+    with pytest.raises(LayerError, match="without a /"):
+        set_setting(ready, "/remote", "any", "user")
+
+
+@respx.mock
+async def test_only_new_records_just_the_page_served(ready):
+    mock_sources(respx.mock)
+    save_search(ready, "daily", SearchFilters(sources=["adzuna"], limit=1))
+    shown = []
+    for _ in range(3):
+        page = await run_saved_search(ready, "daily", only_new=True)
+        assert len(page["jobs"]) == 1 and page["total"] == 3 - len(shown)
+        shown.append(page["jobs"][0]["id"])
+    assert len(set(shown)) == 3
+    assert (await run_saved_search(ready, "daily", only_new=True))["jobs"] == []
+
+
+def test_saving_a_name_again_replaces_the_filters_and_keeps_the_runs(ready):
+    save_search(ready, "daily", SearchFilters(query="a"))
+    ready.conn.execute("INSERT INTO search_runs (search, ran_at, job_ids) VALUES ('daily', 'now', '[1]')")
+    assert save_search(ready, "daily", SearchFilters(query="b"))["filters"]["query"] == "b"
+    assert list_saved_searches(ready.conn)["saved_searches"][0]["filters"]["query"] == "b"
+    assert ready.conn.execute("SELECT count(*) FROM search_runs").fetchone()[0] == 1
+
+
+def test_a_layer_write_retags_against_global_markets(ready):
+    create_profile(ready, "eu")
+    change = set_setting(ready, "profile:eu/markets", ["it"], "user")
+    assert change.field == "profile:eu/markets" and change.effect == {}

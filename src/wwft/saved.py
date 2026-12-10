@@ -54,7 +54,7 @@ def save_search(store: Store, name: str, filters: SearchFilters) -> dict[str, An
             "ON CONFLICT(name) DO UPDATE SET filters = excluded.filters",
             (_checked_name(name), filters.model_dump_json(exclude={"cursor"}), now()),
         )
-    return {"saved_search": name, "filters": json.loads(filters.model_dump_json(exclude={"cursor"}))}
+    return {"saved_search": name, "filters": filters.model_dump(mode="json", exclude={"cursor"})}
 
 
 def list_saved_searches(conn: sqlite3.Connection) -> dict[str, Any]:
@@ -64,8 +64,12 @@ def list_saved_searches(conn: sqlite3.Connection) -> dict[str, Any]:
 
 def delete_saved_search(store: Store, name: str) -> dict[str, Any]:
     check_layer(store.conn, f"search:{name}")
+    prefix = f"search:{name}/"
     with store.conn:
-        store.conn.execute("DELETE FROM preferences WHERE field LIKE ? ESCAPE '\\'", (f"search:{name}/%",))
+        store.conn.execute("DELETE FROM preferences WHERE substr(field, 1, ?) = ?", (len(prefix), prefix))
+        store.conn.execute(
+            "UPDATE preference_changes SET undone = 1 WHERE substr(field, 1, ?) = ?", (len(prefix), prefix)
+        )
         store.conn.execute("DELETE FROM saved_searches WHERE name = ?", (name,))
     return {"deleted": name}
 
@@ -81,17 +85,17 @@ async def run_saved_search(store: Store, name: str, only_new: bool) -> dict[str,
     requested = SearchFilters.model_validate_json(saved["filters"])
     with using(layers_for(store.conn, requested.profile, name)):
         filters, body = await run_search(store, requested)
-        returned = [job["id"] for job in body["jobs"]]
         if only_new:
             seen = _seen(store.conn, name)
-            body = body | {"jobs": [job for job in body["jobs"] if job["id"] not in seen]}
-            body["already_seen"] = len(returned) - len(body["jobs"])
+            unseen = [job for job in body["jobs"] if job["id"] not in seen]
+            body = body | {"jobs": unseen, "already_seen": len(body["jobs"]) - len(unseen)}
+        page = first_page(store, filters, body)
         with store.conn:
             store.conn.execute(
                 "INSERT INTO search_runs (search, ran_at, job_ids) VALUES (?, ?, ?)",
-                (name, now(), json.dumps(returned)),
+                (name, now(), json.dumps([job["id"] for job in page["jobs"]])),
             )
-        return first_page(store, filters, body)
+        return page
 
 
 def get_config(conn: sqlite3.Connection, profile: str | None, search: str | None) -> dict[str, Any]:
