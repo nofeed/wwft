@@ -20,7 +20,7 @@ from wwft.jobs import save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
 from wwft.packs import all_families, load_packs
-from wwft.search import NO_COVERAGE, Judge, SearchFilters, plan, search_jobs
+from wwft.search import AD_TEXT_UNAVAILABLE, NO_COVERAGE, Judge, SearchFilters, plan, search_jobs
 from wwft.server import build_server
 from wwft.settings import (
     SettingError,
@@ -59,7 +59,6 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     assert result["set_aside"] == {
         "other role family": 1,
         "outside your locations": 1,
-        "below your salary floor": 1,
         'region restricted ("USA Only")': 1,
     }
     assert result["applied_preferences"] == {
@@ -69,14 +68,19 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
         "salary_floor": {"amount": 45000, "currency": "EUR"},
     }
     jobs = _by_title(result)
-    assert result["total"] == len(jobs) == 7
+    assert result["total"] == len(jobs) == 8
     scores = [job["score"] for job in result["jobs"]]
     assert scores == sorted(scores, reverse=True)
     assert result["ranking"] == {"model": embeddings.OFF, "semantic": "off"}
     merged = jobs[("Senior Backend Engineer", "Prima Assicurazioni")]
     assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever career pages"]
     assert merged["posted_at"] == "2025-11-24"
-    assert jobs[("Software Engineer", "Epsilon")]["flags"] == ["role family unclear"]
+    assert jobs[("Software Engineer", "Epsilon")]["flags"] == [AD_TEXT_UNAVAILABLE, "role family unclear"]
+    assert AD_TEXT_UNAVAILABLE not in merged["flags"]  # the Lever copy brings the ad text
+    pointer = jobs[
+        ("Sviluppatore Backend", "Delta Srl")
+    ]  # Adzuna pay below the floor is shown, never compared
+    assert pointer["salary"] == "Pay on Adzuna: 25000 - 30000 (unit not stated, open the ad to check)"
     assert jobs[("Platform Engineer", "Nowhere Inc")]["flags"] == []  # no region stated: shown as is
     assert jobs[("Backend Developer", "Berlin GmbH")]["flags"] == []
     assert jobs[("Backend Engineer", "RemoteCo")]["flags"] == []
@@ -96,7 +100,7 @@ async def test_feeds_are_served_from_the_cache_on_the_next_search(ready):
     assert statuses[("adzuna", "it:remote")] == "fetched"  # the remote call is never cached
     assert routes["remotive"].call_count == 1
     assert routes["adzuna"].call_count == 4
-    assert again["total"] == 7
+    assert again["total"] == 8
 
 
 @respx.mock
@@ -190,7 +194,7 @@ async def test_a_query_the_source_applied_is_not_applied_again(ready):
     mock_sources(respx.mock)
     result = await search_jobs(ready, SearchFilters(query="ruby kubernetes"))
     shown = _by_title(result)
-    assert ("Senior Backend Engineer", "Acme Italia") in shown
+    assert ("Senior Backend Engineer, ibrido", "Acme Italia") in shown
     assert ("Software Engineer", "Epsilon") in shown
     assert ("Backend Engineer", "RemoteCo") not in shown  # Remotive gets no query: still matched here
     assert result["set_aside"]["does not match the query"] >= 1
@@ -250,9 +254,9 @@ async def test_paging_reads_the_stored_results(ready):
     second = await search_jobs(ready, SearchFilters(limit=5, cursor=first["next_cursor"]))
     assert (len(first["jobs"]), len(second["jobs"]), second["next_cursor"], second["total"]) == (
         5,
-        2,
+        3,
         None,
-        7,
+        8,
     )
     assert {j["id"] for j in first["jobs"]}.isdisjoint({j["id"] for j in second["jobs"]})
     assert routes["adzuna"].call_count == calls
@@ -405,7 +409,7 @@ def test_age_and_work_mode_checks():
     today = date.today().isoformat()
     old = (date.today() - timedelta(days=30)).isoformat()
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,
-           "salary_max": None, "currency": None, "hiring_region": None, "disagree": [],
+           "salary_max": None, "currency": None, "hiring_region": None, "disagree": [], "description": "x",
            "listings": []}  # fmt: skip
     assert _judged(judge, job | {"posted_at": today}) == ("not hybrid or remote", [])
     assert _judged(judge, job | {"posted_at": old, "remote": "remote"}) == ("posted more than 7 days ago", [])
@@ -429,7 +433,7 @@ def test_age_and_work_mode_checks():
 )
 def test_work_mode_filter_per_setting(wanted, mode, verdict):
     job = {"id": 1, "title": "x", "remote": mode, "location": None, "salary_min": None,
-           "salary_max": None, "currency": None, "hiring_region": None, "disagree": [],
+           "salary_max": None, "currency": None, "hiring_region": None, "disagree": [], "description": "x",
            "listings": [], "posted_at": None}  # fmt: skip
     assert _judged(_judge(SearchFilters(remote=wanted)), job) == verdict
 
@@ -520,14 +524,14 @@ async def test_changes_nobody_made_are_listed_once_in_the_next_search(ready):
 async def test_rows_show_disagreement_and_whole_salaries(ready):
     mock_sources(respx.mock)
     await search_jobs(ready, SearchFilters(sources=["adzuna"]))
-    paid = ready.conn.execute("SELECT dedupe_key, salary_min FROM jobs WHERE salary_min > 0").fetchone()
+    paid = ready.conn.execute("SELECT id, dedupe_key, salary_min FROM jobs WHERE salary_min > 0").fetchone()
     other = Job(source="remotive", source_id="x", url="https://r.example/x", title="Dev",
                 salary_min=paid["salary_min"] + 1000, currency="EUR")  # fmt: skip
     save_listings(
         ready.conn, Remotive.info, [(paid["dedupe_key"], other)], "remote", "2026-12-04T00:00:00+00:00"
     )
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
-    row = next(job for job in result["jobs"] if job["salary"])
+    row = next(job for job in result["jobs"] if job["id"] == paid["id"])
     assert "sources disagree: salary_min" in row["flags"]
     assert ".0" not in row["salary"] and "e+" not in row["salary"]
 
@@ -540,7 +544,7 @@ async def test_an_unknown_role_family_filter_is_refused(ready):
 def test_place_names_match_whole_words_only():
     judge = _judge(SearchFilters(locations=["rome", "roma"]))
     job = {"id": 1, "title": "x", "remote": "onsite", "salary_min": None, "salary_max": None,
-           "currency": None, "hiring_region": None, "posted_at": None, "disagree": [],
+           "currency": None, "hiring_region": None, "posted_at": None, "disagree": [], "description": "x",
            "listings": []}  # fmt: skip
     assert _judged(judge, job | {"location": "Bologna, Emilia-Romagna"})[0] == "outside your locations"
     assert _judged(judge, job | {"location": "Roma, Lazio"})[0] is None
@@ -638,7 +642,7 @@ async def test_a_stale_saved_role_family_is_skipped(ready):
 def _remote_job(region):
     return {"id": 1, "title": "x", "remote": "remote", "location": None, "salary_min": None,
             "salary_max": None, "currency": None, "hiring_region": region, "posted_at": None,
-            "disagree": [],
+            "disagree": [], "description": "x",
             "listings": [{"fields": {"hiring_region": region}}]}  # fmt: skip
 
 
@@ -853,15 +857,17 @@ async def test_an_adzuna_remote_listing_with_no_region_is_included_with_no_flag(
     body = fixture("adzuna_it.json")
     remote = body["results"][0] | {
         "id": "901",
-        "title": "Backend Engineer Remoto",
+        "title": "Backend Engineer Remoto, full remote",
         "company": {"display_name": "RemoCo"},
         "description": "Posizione full remote per sviluppatori backend.",
     }
     routes["adzuna"].respond(json=body | {"results": [*body["results"], remote]})
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
-    job = _by_title(result)[("Backend Engineer Remoto", "RemoCo")]
-    assert (job["flags"], job["remote"]) == ([], "remote")
-    stored = ready.conn.execute("SELECT hiring_region FROM jobs WHERE title = 'Backend Engineer Remoto'")
+    job = _by_title(result)[("Backend Engineer Remoto, full remote", "RemoCo")]
+    assert (job["flags"], job["remote"]) == ([AD_TEXT_UNAVAILABLE], "remote")
+    stored = ready.conn.execute(
+        "SELECT hiring_region FROM jobs WHERE title = 'Backend Engineer Remoto, full remote'"
+    )
     assert stored.fetchone()["hiring_region"] is None
 
 
@@ -871,14 +877,17 @@ async def test_a_hybrid_option_in_a_remote_location_is_flagged_for_any_source(re
     body = fixture("adzuna_it.json")
     hybrid = body["results"][0] | {
         "id": "902",
-        "title": "Backend Engineer Flex",
+        "title": "Backend Engineer Flex, full remote",
         "company": {"display_name": "HybridCo"},
         "location": {"display_name": "Remote / Hybrid"},
         "description": "Posizione full remote per sviluppatori backend.",
     }
     routes["adzuna"].respond(json=body | {"results": [*body["results"], hybrid]})
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
-    assert "remote, hybrid option" in _by_title(result)[("Backend Engineer Flex", "HybridCo")]["flags"]
+    assert (
+        "remote, hybrid option"
+        in _by_title(result)[("Backend Engineer Flex, full remote", "HybridCo")]["flags"]
+    )
 
 
 async def test_a_cursor_with_a_superscript_digit_is_expired(ready):
@@ -936,17 +945,17 @@ def test_a_bare_developer_title_is_not_an_other_family_for_a_marketing_search():
 @pytest.mark.parametrize(
     ("locations", "shown", "where"),
     [
-        (["Milano"], 3, ["Milano"]),
-        (["Milano, Italia"], 3, ["Milano"]),
-        (["Milano (MI)"], 3, ["Milano"]),
-        (["Milan", "ITALIA"], 4, [None]),
-        (["Italia", "Milano"], 4, [None]),
-        (["Lombardy"], 3, ["Lombardia"]),
-        (["Milano", "Roma"], 4, ["Milano", "Roma"]),
-        (["Torino/Milano"], 3, ["Torino", "Milano"]),
+        (["Milano"], 4, ["Milano"]),
+        (["Milano, Italia"], 4, ["Milano"]),
+        (["Milano (MI)"], 4, ["Milano"]),
+        (["Milan", "ITALIA"], 5, [None]),
+        (["Italia", "Milano"], 5, [None]),
+        (["Lombardy"], 4, ["Lombardia"]),
+        (["Milano", "Roma"], 5, ["Milano", "Roma"]),
+        (["Torino/Milano"], 4, ["Torino", "Milano"]),
         (["Venice, CA"], 0, ["Venice, CA"]),
-        (["Milano", " "], 3, ["Milano"]),
-        ([" "], 4, [None]),
+        (["Milano", " "], 4, ["Milano"]),
+        ([" "], 5, [None]),
     ],
 )
 @respx.mock

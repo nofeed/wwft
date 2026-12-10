@@ -89,6 +89,12 @@ the next search result with its undo.
 | [Arbeitnow](https://www.arbeitnow.com) | Remote jobs from its mostly German board; cached 6 hours | None |
 | Lever career pages | The Italian companies seeded in the `it` pack, plus your `companies` | None |
 
+Adzuna rows are pointers: Adzuna shares only a summary of each ad, so wwft keeps no ad text, labels
+every row "Adzuna" linked to adzuna.it, and flags it as not checked for spoken languages, experience,
+stack and seniority (title and structured fields are still checked). Its pay is shown raw, with no
+unit, and never compared with your salary floor. When the same job is found on a company board, that
+copy's text is used and the flag clears. wwft never opens Adzuna ad pages.
+
 Adzuna is asked once per location (Milan is sent as Milano), up to
 `sources.adzuna.max_locations_per_search`; past that, wwft filters by place itself. Every HTTP request is
 logged, so a source's rate limit holds across searches and processes: a source over its limit is

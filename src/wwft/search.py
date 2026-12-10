@@ -301,6 +301,12 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
     return filters.model_copy(update=update), applied
 
 
+AD_TEXT_UNAVAILABLE = (
+    "Not checked: Adzuna shares only a summary of this ad, so spoken languages, experience, stack and "
+    "seniority were not checked. Open the ad to check."
+)
+
+
 @dataclass
 class Judge:
     filters: SearchFilters
@@ -318,6 +324,8 @@ class Judge:
         if job["disagree"]:
             fields = ", ".join(job["disagree"])
             flags.append(Message.of("job.sources_disagree", "sources disagree: {fields}", fields=fields))
+        if not job["description"]:
+            flags.append(Message.of("job.ad_text_unavailable", AD_TEXT_UNAVAILABLE))
         checks = (
             self._region,
             self._note,
@@ -424,7 +432,13 @@ class Judge:
 
     def _salary(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         top = job["salary_max"] or job["salary_min"]
-        if self.filters.salary_min is None or top is None or job["currency"] != self.filters.currency:
+        # Pay with no ad text around it has no stated unit: shown raw, never compared.
+        if (
+            not job["description"]
+            or self.filters.salary_min is None
+            or top is None
+            or job["currency"] != self.filters.currency
+        ):
             return None
         below = top < self.filters.salary_min
         return Message.of("job.below_salary_floor", "below your salary floor") if below else None
@@ -443,6 +457,13 @@ def _row(job: dict[str, Any], flags: list[Message], names: dict[str, str]) -> di
     if job["salary_min"] or job["salary_max"]:
         low, high = (f"{amount:.0f}" if amount else "?" for amount in (job["salary_min"], job["salary_max"]))
         salary = f"{low}-{high} {job['currency'] or ''}".strip()
+        if not job["description"]:
+            salary = t(
+                "search.pay_unchecked",
+                "Pay on Adzuna: {low} - {high} (unit not stated, open the ad to check)",
+                low=low,
+                high=high,
+            )
     return {
         "id": job["id"],
         "title": job["title"],

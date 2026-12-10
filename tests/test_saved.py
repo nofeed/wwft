@@ -207,11 +207,11 @@ async def test_only_new_records_just_the_page_served(ready):
     mock_sources(respx.mock)
     save_search(ready, "daily", SearchFilters(sources=["adzuna"], limit=1))
     shown = []
-    for _ in range(3):
+    for _ in range(4):
         page = await run_saved_search(ready, "daily", only_new=True)
-        assert len(page["jobs"]) == 1 and page["total"] == 3 - len(shown)
+        assert len(page["jobs"]) == 1 and page["total"] == 4 - len(shown)
         shown.append(page["jobs"][0]["id"])
-    assert len(set(shown)) == 3
+    assert len(set(shown)) == 4
     assert (await run_saved_search(ready, "daily", only_new=True))["jobs"] == []
 
 
