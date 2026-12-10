@@ -35,23 +35,6 @@ from wwft.sources import Country, Job
 from wwft.sources.remotive import Remotive
 
 
-@pytest.fixture
-def ready(in_italy):
-    store = in_italy
-    for name, value in {
-        "role_families": ["backend", "platform"],
-        "locations": ["Milano"],
-        "remote": "any",
-        "work_rights": ["EU"],
-        "salary_floor": {"amount": 45000, "currency": "EUR"},
-        "sources.adzuna.app_id": "test-id",
-        "sources.adzuna.app_key": "test-key",
-    }.items():
-        set_setting(store, name, value, "user")
-    mark_setup_complete(store.conn)
-    return store
-
-
 def _plan(store):
     return plan(store, active_packs(store.conn))
 

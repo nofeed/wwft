@@ -147,6 +147,7 @@ def test_declared_defaults_are_the_ones_from_before_c0():
         "sources.adzuna.max_locations_per_search": 5, "remote.region_coverage": {},
         "search.page_cache_minutes": 30, "remote.respect_region_restrictions": True,
         "remote.timezone_overlap_check": False, "work_mode.phrases": None, "sources.companies": [],
+        "lists.blacklist": [], "lists.whitelist": [],
     }  # fmt: skip
     assert {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT} == before
     assert SETTINGS["sources.max_wait_seconds"].default == 2.0

@@ -1,0 +1,178 @@
+import pytest
+import respx
+from mcp import Client
+from support.source_mocks import mock_sources
+
+from wwft import applications, history, learning, lists
+from wwft.applications import TrackApplication
+from wwft.learning import Refusal
+from wwft.lists import ListChange
+from wwft.search import SearchFilters, search_jobs
+from wwft.server import build_server
+from wwft.settings import SettingError, current, undo_change
+
+ACME = ListChange(which="blacklist", action="add", kind="company", value="Epsilon S.r.l.", reason="spam")
+
+
+async def _search(store):
+    with respx.mock:
+        mock_sources(respx.mock)
+        return await search_jobs(store, SearchFilters(limit=100))
+
+
+def _titles(result):
+    return {job["title"] for job in result["jobs"]}
+
+
+async def test_a_blacklisted_company_is_set_aside_with_its_explanation_and_the_edit_undoes(ready):
+    assert "Software Engineer" in _titles(await _search(ready))
+    change = lists.update_list(ready, ACME, "user")
+    result = await _search(ready)
+    assert "Software Engineer" not in _titles(result)
+    assert (
+        result["set_aside"][
+            "blacklisted: company Epsilon S.r.l. (spam). Remove it with update_list to see this job"
+        ]
+        == 1
+    )
+    undo_change(ready, change.change_id)
+    assert "Software Engineer" in _titles(await _search(ready))
+
+
+async def test_a_whitelisted_match_is_flagged_and_never_hidden_by_the_blacklist(ready):
+    lists.update_list(ready, ACME, "user")
+    lists.update_list(ready, ACME.model_copy(update={"which": "whitelist"}), "user")
+    result = await _search(ready)
+    (job,) = [j for j in result["jobs"] if j["company"] == "Epsilon"]
+    assert job["flags"][0].startswith("whitelisted: company")
+
+
+def test_list_edits_refuse_duplicates_and_unknown_entries(store):
+    lists.update_list(store, ACME, "user")
+    with pytest.raises(SettingError, match="already on your blacklist"):
+        lists.update_list(store, ACME, "user")
+    with pytest.raises(SettingError, match="not on your whitelist"):
+        lists.update_list(store, ACME.model_copy(update={"which": "whitelist", "action": "remove"}), "user")
+    lists.update_list(store, ACME.model_copy(update={"action": "remove"}), "user")
+    assert lists.get_lists(store.conn)["blacklist"] == []
+
+
+async def test_keyword_agency_and_platform_entries_match(ready):
+    for kind, value in (
+        ("keyword", "Platform Engineer"),
+        ("platform", "remotive"),
+        ("agency", "Berlin GmbH"),
+    ):
+        lists.update_list(ready, ListChange(which="blacklist", action="add", kind=kind, value=value), "user")
+    result = await _search(ready)
+    assert not any(j["title"] == "Platform Engineer" for j in result["jobs"])
+    assert not any(j["company"] == "Berlin GmbH" for j in result["jobs"])
+    assert not any(s["name"] == "Remotive" for j in result["jobs"] for s in j["sources"])
+
+
+async def test_a_repost_of_an_applied_job_is_set_aside_as_already_applied(ready):
+    first = await _search(ready)
+    prima = next(j for j in first["jobs"] if j["company"] == "Prima Assicurazioni")
+    applications.track(ready, TrackApplication(job_id=prima["id"]))
+    retitled = TrackApplication(company="Epsilon Srl", title="Software Engineer (m/f/d)", status="applied")
+    applications.track(ready, retitled)
+    result = await _search(ready)
+    assert not any(j["company"] in ("Prima Assicurazioni", "Epsilon") for j in result["jobs"])
+    assert any(k.startswith("already applied on ") and "via Adzuna" in k for k in result["set_aside"])
+    applications.track(
+        ready, TrackApplication(company="Epsilon Srl", title="Software Engineer", status="rejected")
+    )
+    assert any("and rejected" in k for k in (await _search(ready))["set_aside"])
+
+
+def test_tracking_keeps_a_status_history_and_filters(ready):
+    row = applications.track(ready, TrackApplication(company="Acme", title="Dev", channel="referral"))
+    applications.track(
+        ready, TrackApplication(company="Acme", title="Dev", status="interviewing", note="call")
+    )
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", status="interviewing"))
+    (app,) = applications.list_applications(ready.conn, "interviewing", None, "acme")
+    assert app["id"] == row["id"] and app["channel"] == "referral"
+    assert [e["status"] for e in app["history"]] == ["applied", "interviewing"]
+    assert applications.list_applications(ready.conn, "offer", None, None) == []
+    with pytest.raises(SettingError, match="no job with id 99"):
+        applications.track(ready, TrackApplication(job_id=99))
+    with pytest.raises(SettingError, match="give a job_id"):
+        applications.track(ready, TrackApplication(company="Acme"))
+
+
+async def test_an_imported_history_sets_past_applications_aside(ready):
+    table = (
+        "| Company | Role | Date | Status |\n|---|---|---|---|\n"
+        "| Epsilon | Software Engineer | 2026-11-03 | applied |\n"
+    )
+    text = "- Backend Developer at Berlin GmbH\nnot a job line\nAcme - Dev 2026-13-45"
+    assert history.import_history(ready, table) == {"imported": 1, "skipped": 0, "unreadable": []}
+    assert history.import_history(ready, table)["skipped"] == 1
+    done = history.import_history(ready, text)
+    assert done["imported"] == 1 and len(done["unreadable"]) == 2
+    csv_rows = "company,title,status\nOther,Thing,bogus\n"
+    assert history.import_history(ready, csv_rows)["unreadable"] == ["Other,Thing,bogus"]
+    result = await _search(ready)
+    assert not any(j["company"] in ("Epsilon", "Berlin GmbH") for j in result["jobs"])
+    assert any("already applied on 3 Nov via your history" in k for k in result["set_aside"])
+
+
+async def test_a_refusal_proposes_confirmed_changes_that_appear_in_list_learned_and_undo_in_one_step(ready):
+    result = await _search(ready)
+    job = next(j for j in result["jobs"] if j["company"] == "Epsilon")
+    refusal = Refusal(job_id=job["id"], reasons=["company", "sector", "wrong_stack"], text="gambling")
+    done = learning.record_refusal(ready, refusal)
+    assert [p["proposal"] for p in done["proposals"]] == [
+        "add company Epsilon to your blacklist",
+        "add keyword gambling to your blacklist",
+    ]
+    assert lists.get_lists(ready.conn)["blacklist"] == []  # nothing applied yet
+    assert learning.record_refusal(ready, refusal)["proposals"] == []  # already proposed
+    assert [r["status"] for r in learning.list_learned(ready.conn, None, None)] == ["proposed"] * 2
+    report = learning.confirm_learning(ready, done["proposals"][0]["id"])
+    assert report["status"] == "active" and report["diff"]["after"][0]["value"] == "Epsilon"
+    assert report["diff"]["after"][0]["source"] == "learned"
+    assert "Software Engineer" not in _titles(await _search(ready))
+    with pytest.raises(SettingError, match="already applied"):
+        learning.confirm_learning(ready, report["id"])
+    (reverted,) = learning.revert_learning(ready, report["id"])
+    assert reverted["status"] == "reverted" and "undo" not in reverted
+    assert lists.get_lists(ready.conn)["blacklist"] == []
+    with pytest.raises(SettingError, match="never applied"):
+        learning.revert_learning(ready, done["proposals"][1]["id"])
+    assert learning.list_learned(ready.conn, "2999-01-01", None) == []
+    assert len(learning.list_learned(ready.conn, None, "setting")) == 0
+
+
+def test_a_salary_refusal_proposes_a_floor_just_above_the_pay_and_revert_all_resets(ready):
+    ready.conn.execute(
+        "INSERT INTO jobs (dedupe_key, title, company, remote, description, first_seen_at, "
+        "last_seen_at, salary_max, currency) VALUES ('k', 'Dev', 'Acme', 'remote', 'd', 'x', 'x', 5e4, 'EUR')"
+    )
+    ready.conn.commit()
+    done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["salary_too_low", "company"]))
+    ids = [p["id"] for p in done["proposals"]]
+    for rule_id in ids:
+        learning.confirm_learning(ready, rule_id)
+    assert current(ready.conn, "salary_floor") == {"amount": 50001, "currency": "EUR"}
+    assert all(r["status"] == "reverted" for r in learning.revert_learning(ready, "all"))
+    assert current(ready.conn, "salary_floor") == {"amount": 45000, "currency": "EUR"}
+
+
+async def test_lane_c_tools_over_mcp(ready):
+    async with Client(build_server()) as client:
+        change = {"which": "blacklist", "action": "add", "kind": "keyword", "value": "gambling"}
+        assert not (await client.call_tool("update_list", {"change": change})).is_error
+        assert (await client.call_tool("get_list", {})).structured_content["blacklist"][0][
+            "value"
+        ] == "gambling"
+        tracked = await client.call_tool("track_application", {"application": {"company": "A", "title": "B"}})
+        assert not tracked.is_error
+        assert not (await client.call_tool("list_applications", {"status": "applied"})).is_error
+        assert (await client.call_tool("import_history", {"content": "B at A"})).structured_content[
+            "skipped"
+        ] == 1
+        assert (await client.call_tool("list_learned", {})).is_error is False
+        assert (await client.call_tool("revert_learning", {"learning_id": 5})).is_error
+        assert (await client.call_tool("update_list", {"change": change})).is_error  # duplicate

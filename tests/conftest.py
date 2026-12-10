@@ -10,7 +10,7 @@ from support.documents import write_docx, write_pdf
 
 from wwft import embeddings, esco
 from wwft.budget import Budget, RecordingClient
-from wwft.settings import Store, open_store, set_setting
+from wwft.settings import Store, mark_setup_complete, open_store, set_setting
 
 RESUMES = Path(__file__).parent / "fixtures" / "resumes"
 
@@ -76,6 +76,23 @@ async def source_client(store: Store) -> AsyncIterator[RecordingClient]:
 def in_italy(store: Store) -> Store:
     set_setting(store, "markets", ["it"], "user")
     return store
+
+
+@pytest.fixture
+def ready(in_italy: Store) -> Store:
+    """Setup complete, Italy, and the settings the mocked sources need."""
+    for name, value in {
+        "role_families": ["backend", "platform"],
+        "locations": ["Milano"],
+        "remote": "any",
+        "work_rights": ["EU"],
+        "salary_floor": {"amount": 45000, "currency": "EUR"},
+        "sources.adzuna.app_id": "test-id",
+        "sources.adzuna.app_key": "test-key",
+    }.items():
+        set_setting(in_italy, name, value, "user")
+    mark_setup_complete(in_italy.conn)
+    return in_italy
 
 
 def resume_text(name: str) -> str:

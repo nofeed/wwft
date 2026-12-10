@@ -1,17 +1,22 @@
 """The wwft MCP server over stdio. Every tool except the setup ones refuses until setup is done."""
 
 import logging
+from collections.abc import Callable
 from dataclasses import asdict
-from typing import Any
+from datetime import date
+from typing import Any, Literal
 
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from wwft import __version__, jobs
+from wwft import __version__, applications, history, jobs, learning, lists
+from wwft.applications import Status, TrackApplication
 from wwft.claims import Claim
 from wwft.contracts import SearchFilters
+from wwft.learning import Refusal
+from wwft.lists import ListChange
 from wwft.onboarding import (
     USER_ERRORS,
     check_claims,
@@ -25,6 +30,7 @@ from wwft.search import plan
 from wwft.search import search_jobs as run_search
 from wwft.settings import (
     SettingError,
+    Store,
     active_packs,
     mark_setup_complete,
     open_store,
@@ -101,24 +107,25 @@ def setup(
         raise ToolError(str(exc)) from exc
 
 
+def in_store[T](work: Callable[[Store], T]) -> T:
+    """Run `work` on the open store; an error the user can act on becomes a tool error."""
+    try:
+        with open_store() as store:
+            return work(store)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def update_preferences(field: str, value: Any) -> dict[str, Any]:
     """Change one setting (null marks it unknown). Every change is logged and can be undone with
     undo_change; the result says what the change did to stored jobs, if anything."""
-    try:
-        with open_store() as store:
-            return asdict(set_setting(store, field, value, "user"))
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: asdict(set_setting(store, field, value, "user")))
 
 
 def undo_change_tool(change_id: int) -> dict[str, Any]:
     """Undo one logged settings change (its id comes from update_preferences or a search's `changes`),
     restoring the value it replaced. The undo is logged as a change too."""
-    try:
-        with open_store() as store:
-            return asdict(undo_change(store, change_id))
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: asdict(undo_change(store, change_id)))
 
 
 def setup_status() -> dict[str, Any]:
@@ -152,11 +159,61 @@ def get_job(job_id: int) -> dict[str, Any]:
 def list_sources() -> dict[str, list[dict[str, Any]]]:
     """Every installed job source by country (plus remote and company boards): active, needs a key, or off
     and why, with its origin, version, legality, terms and attribution."""
-    try:
-        with open_store() as store:
-            return plan(store, active_packs(store.conn))[1]
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: plan(store, active_packs(store.conn))[1])
+
+
+def update_list(change: ListChange) -> dict[str, Any]:
+    """Add or remove an entry on the blacklist (matching jobs are set aside, with the reason) or the
+    whitelist (matching jobs are always shown). `kind` is company (also catches its legal forms and
+    "Acme Italia"), agency, keyword or platform. Logged: undo with undo_change."""
+    return in_store(lambda store: asdict(lists.update_list(store, change, "user")))
+
+
+def get_list() -> dict[str, list[dict[str, Any]]]:
+    """Both lists, each entry with its reason, when it was added and who added it (you or wwft's learning)."""
+    return in_store(lambda store: lists.get_lists(store.conn))
+
+
+def track_application(application: TrackApplication) -> dict[str, Any]:
+    """Record an application, or update one: name the job by job_id (or company and title) and give what
+    changed. A new status is added to its history; a repost of an applied job is then set aside."""
+    return in_store(lambda store: applications.track(store, application))
+
+
+def list_applications(
+    status: Status | None = None, since: date | None = None, company: str | None = None
+) -> list[dict[str, Any]]:
+    """Applications with their status history, filtered by status, applied since a date, or company."""
+    return in_store(lambda store: applications.list_applications(store.conn, status, since, company))
+
+
+def import_history(content: str) -> dict[str, Any]:
+    """Import jobs already applied to, from a CSV or Markdown table (company and title columns, optional
+    date, status, channel, notes) or lines of text such as "Rails developer at Acme" or "Acme - Rails
+    developer", with an optional YYYY-MM-DD date. Lines it can't read are returned, not guessed."""
+    return in_store(lambda store: history.import_history(store, content))
+
+
+def give_feedback(refusal: Refusal) -> dict[str, Any]:
+    """Record that you turned a job down, with one or more reason codes and optional text. Refusals
+    can propose a list or setting change; nothing is applied until confirm_learning."""
+    return in_store(lambda store: learning.record_refusal(store, refusal))
+
+
+def confirm_learning(learning_id: int) -> dict[str, Any]:
+    """Apply one proposed change from list_learned. The result says what changed and how to undo it."""
+    return in_store(lambda store: learning.confirm_learning(store, learning_id))
+
+
+def list_learned(since: str | None = None, kind: str | None = None) -> list[dict[str, Any]]:
+    """Everything wwft learned or proposed, with its evidence, config diff and status (proposed,
+    active, reverted). `since` is an ISO date or time."""
+    return in_store(lambda store: learning.list_learned(store.conn, since, kind))
+
+
+def revert_learning(learning_id: int | Literal["all"]) -> list[dict[str, Any]]:
+    """Undo one learned change by id, or all of them."""
+    return in_store(lambda store: learning.revert_learning(store, learning_id))
 
 
 def build_server() -> MCPServer:
@@ -170,4 +227,13 @@ def build_server() -> MCPServer:
     server.add_tool(search_jobs)
     server.add_tool(get_job)
     server.add_tool(list_sources)
+    server.add_tool(update_list)
+    server.add_tool(get_list)
+    server.add_tool(track_application)
+    server.add_tool(list_applications)
+    server.add_tool(import_history)
+    server.add_tool(give_feedback)
+    server.add_tool(confirm_learning)
+    server.add_tool(list_learned)
+    server.add_tool(revert_learning)
     return server

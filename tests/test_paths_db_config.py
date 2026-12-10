@@ -105,13 +105,13 @@ def test_python_migrations_run_in_one_transaction(monkeypatch):
         c.execute("CREATE TABLE half (x)")
         raise RuntimeError("step failed")
 
-    monkeypatch.setattr(db, "migrations", lambda: [(98, half_done)])
+    monkeypatch.setattr(db, "migrations", lambda: [(999, half_done)])
     with pytest.raises(RuntimeError):
         db.migrate(conn)
     assert conn.execute("SELECT count(*) FROM sqlite_master WHERE name = 'half'").fetchone()[0] == 0
-    monkeypatch.setattr(db, "migrations", lambda: [(98, lambda c: c.execute("CREATE TABLE whole (x)"))])
+    monkeypatch.setattr(db, "migrations", lambda: [(999, lambda c: c.execute("CREATE TABLE whole (x)"))])
     db.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 98 > latest
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 999 > latest
     conn.close()
 
 
