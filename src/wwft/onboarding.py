@@ -7,6 +7,7 @@ from wwft import extract
 from wwft.claims import Claim, quotes_found
 from wwft.db import get_meta, set_meta
 from wwft.eligibility import hiring_places, rights_for
+from wwft.layers import LayerError
 from wwft.packs import MarketPack, PackError, all_families, esco_build, installed_packs, markets_for
 from wwft.resume import Resume, ResumeError, latest_resume, load_resume, store_resume
 from wwft.settings import (
@@ -26,7 +27,7 @@ from wwft.settings import (
 # What a resume can state; the rest (sources, rate limits, ranking) only the user sets.
 RESUME_FIELDS = ("role_families", "skills", "locations", "remote", "salary_floor", "spoken_languages")
 SKILLS_PREFILLED_KEY = "skills_prefilled_for"
-USER_ERRORS = (ResumeError, SettingError, PackError)
+USER_ERRORS = (ResumeError, SettingError, PackError, LayerError)
 
 
 def import_resume(store: Store, source: str) -> Resume:
