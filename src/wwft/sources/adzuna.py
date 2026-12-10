@@ -60,8 +60,10 @@ class Adzuna(SourceAdapter):
         if query.query:
             params["what"] = query.query
         # One country's remote jobs: the remote words instead of role keywords (one what_or), no place.
-        if query.remote_words or (query.keywords and not query.query):
-            params["what_or"] = " ".join(query.remote_words or query.keywords)
+        # what_or matches single words: a phrase would match on each of its words, so phrases stay out.
+        words = [word for word in query.remote_words or query.keywords if " " not in word]
+        if words and (query.remote_words or not query.query):
+            params["what_or"] = " ".join(words)
         if query.posted_within_days:
             params["max_days_old"] = query.posted_within_days
         places = query.locations[: query.max_locations]

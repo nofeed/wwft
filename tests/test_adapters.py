@@ -63,6 +63,30 @@ async def test_adzuna_uses_the_free_text_query_first(source_client):
 
 
 @respx.mock
+async def test_adzuna_what_or_holds_only_single_words_in_one_call(source_client):
+    routes = mock_sources(respx.mock)
+    families = {family.id: family for family in italy().role_families}
+    keywords = [word for name in ("platform", "customer_service") for word in families[name].keywords]
+    await _search(source_client, Adzuna, SearchQuery(keywords=keywords, country="it"), KEYS)
+    assert routes["adzuna"].call_count == 1
+    sent = routes["adzuna"].calls.last.request.url.params["what_or"].split()
+    assert sent == [word for word in keywords if " " not in word]
+    assert {"devops", "sre", "helpdesk"} <= set(sent)
+
+
+@respx.mock
+async def test_adzuna_sends_no_what_or_when_no_keyword_is_a_single_word(source_client):
+    routes = mock_sources(respx.mock)
+    await _search(source_client, Adzuna, SearchQuery(keywords=["customer care"], country="it"), KEYS)
+    assert "what_or" not in routes["adzuna"].calls.last.request.url.params
+
+
+def test_every_italian_family_has_a_single_word_keyword():
+    bare = [f.id for f in italy().role_families if not any(" " not in word for word in f.keywords)]
+    assert bare == []
+
+
+@respx.mock
 async def test_adzuna_leaves_what_a_listing_does_not_state_empty(source_client):
     respx.get("https://api.adzuna.com/v1/api/jobs/it/search/1").respond(json=fixture("adzuna_it_gaps.json"))
     bare, predicted = await _search(source_client, Adzuna, SearchQuery(country="it"), KEYS)
