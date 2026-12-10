@@ -268,9 +268,7 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     status = "partial" if client.stopped_short else "ok"
     record_fetch(ctx.store.conn, info.id, task.scope, status, started)
     report: dict[str, Any] = {"status": "fetched" if status == "ok" else "partial", "count": len(listings)}
-    report |= (
-        {"note": t("source.partial_paging", "partial: rate or time limit")} if status == "partial" else {}
-    )
+    report |= {"note": t("source.partial_paging", "partial: rate limit")} if status == "partial" else {}
     report |= {"skipped": dict(skipped)} if skipped else {}
     return report | approximate
 

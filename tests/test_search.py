@@ -156,10 +156,10 @@ async def test_a_source_out_of_time_keeps_the_pages_it_fetched(ready, monkeypatc
     routes = mock_sources(respx.mock)
     set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")
     set_setting(ready, "sources.adzuna.max_locations_per_search", 5, "user")
-    monkeypatch.setattr(search, "SOURCE_TOTAL_SECONDS", 0.12)
+    monkeypatch.setattr(search, "SOURCE_TOTAL_SECONDS", 0.1)
 
     async def slow(request):
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.3)
         return httpx.Response(200, json=fixture("adzuna_it.json"))
 
     routes["adzuna"].mock(side_effect=slow)
@@ -167,7 +167,8 @@ async def test_a_source_out_of_time_keeps_the_pages_it_fetched(ready, monkeypatc
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=where))
     (adzuna,) = result["sources"]
     assert (adzuna["status"], adzuna["count"]) == ("partial", 6)
-    assert 0 < routes["adzuna"].call_count < 5
+    assert routes["adzuna"].call_count == 1
+    assert adzuna["note"] == "partial: rate limit"
     assert result["jobs"]
 
 
@@ -175,9 +176,14 @@ async def test_a_source_out_of_time_keeps_the_pages_it_fetched(ready, monkeypatc
 async def test_a_request_that_times_out_does_not_use_up_the_budget(ready, monkeypatch):
     routes = mock_sources(respx.mock)
     monkeypatch.setattr(search, "SOURCE_TIMEOUT_SECONDS", 0.05)
-    routes["remotive"].mock(side_effect=httpx.ReadTimeout("slow"))
+
+    async def slow(request):
+        await asyncio.sleep(1)
+        return httpx.Response(200, json={"jobs": []})
+
+    routes["remotive"].mock(side_effect=slow)
     first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
-    assert first["sources"][0]["status"] == "failed"
+    assert (first["sources"][0]["status"], first["sources"][0]["error"]) == ("failed", "TimeoutError")
     routes["remotive"].respond(json=fixture("remotive.json"))
     again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
     assert again["sources"][0]["status"] == "fetched"

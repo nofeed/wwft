@@ -98,8 +98,8 @@ class RecordingClient:
         http: httpx.AsyncClient,
         budget: Budget,
         scope: str,
-        request_seconds: float = 10,
-        total_seconds: float = 20,
+        request_seconds: float,
+        total_seconds: float,
     ) -> None:
         self._http = http
         self._budget = budget
