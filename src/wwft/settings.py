@@ -14,6 +14,7 @@ from wwft import config, embeddings, jobs, skills
 from wwft.db import get_meta, inserted_id, now, open_db, set_meta
 from wwft.eligibility import country_code, region_id, work_right
 from wwft.extract import CODE_BY_NAME, cefr_level
+from wwft.layers import ACTIVE, GLOBAL, LayerError, check_layer, field_key, split_key
 from wwft.messages import t
 from wwft.packs import (
     MarketPack,
@@ -412,13 +413,21 @@ def work_mode_phrases(conn: sqlite3.Connection, packs: list[MarketPack]) -> Work
     )
 
 
-def current(conn: sqlite3.Connection, name: str) -> Any:
+def resolve(conn: sqlite3.Connection, name: str) -> tuple[str, Any]:
+    """The layer a setting's effective value comes from, and the value."""
     name = ALIASES.get(name, name)
-    row = conn.execute("SELECT value FROM preferences WHERE field = ?", (name,)).fetchone()
-    if row is None or row["value"] is None:
-        default = setting(name).default
-        return None if default is NO_DEFAULT else default
-    return json.loads(row["value"])
+    for layer in (*ACTIVE.get(), GLOBAL):
+        row = conn.execute(
+            "SELECT value FROM preferences WHERE field = ?", (field_key(layer, name),)
+        ).fetchone()
+        if row is not None and row["value"] is not None:
+            return layer, json.loads(row["value"])
+    default = setting(name).default
+    return ("default", default) if default is not NO_DEFAULT else (UNKNOWN, None)
+
+
+def current(conn: sqlite3.Connection, name: str) -> Any:
+    return resolve(conn, name)[1]
 
 
 def preference_rows(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
@@ -483,16 +492,22 @@ class Change:
 def set_setting(
     store: Store, name: str, value: Any, source: Source, evidence: list[str] | None = None
 ) -> Change:
-    """Validate and store one setting, logging the change; None marks it unknown again."""
+    """Validate and store one setting, logging the change; None marks it unknown again. `name` may carry a
+    layer (`profile:italy/markets`); there None unsets the override, so the layer below shows through."""
+    layer, name = split_key(name)
     spec = setting(name)
+    field = field_key(layer, spec.name)
+    check_layer(store.conn, layer)
+    if spec.secret and layer != GLOBAL:
+        raise LayerError(t("layer.secret", "API keys are global: set {name} without a layer", name=spec.name))
     clean = None if value is None else validate(spec.name, value, store.conn)
     with store.conn:
         if spec.secret:
             change_id = _set_secret(store, spec, clean, source)
         else:
-            change_id = write_preference(store.conn, spec.name, clean, source, evidence)
+            change_id = write_preference(store.conn, field, clean, source, evidence)
         effect = spec.after(store.conn) if spec.after else {}
-    return Change(spec.name, REDACTED if spec.secret and clean else clean, change_id, effect)
+    return Change(field, REDACTED if spec.secret and clean else clean, change_id, effect)
 
 
 def undo_change(store: Store, change_id: int) -> Change:
@@ -500,28 +515,30 @@ def undo_change(store: Store, change_id: int) -> Change:
     row = store.conn.execute("SELECT * FROM preference_changes WHERE id = ?", (change_id,)).fetchone()
     if row is None:
         raise SettingError(t("undo.no_change", "no change {change_id}", change_id=change_id))
-    spec = setting(row["field"])
+    layer, name = split_key(row["field"])
+    spec = setting(name)
+    field = field_key(layer, spec.name)
     if row["undone"]:
         raise SettingError(t("undo.done", "change {change_id} is already undone", change_id=change_id))
     if spec.secret:
         message = "API keys are not kept in the log: set the key again with wwft set"
         raise SettingError(t("undo.secret", message))
-    stored = store.conn.execute("SELECT value FROM preferences WHERE field = ?", (spec.name,)).fetchone()
+    stored = store.conn.execute("SELECT value FROM preferences WHERE field = ?", (field,)).fetchone()
     if (stored["value"] if stored else None) != row["new_value"]:
         later = store.conn.execute(
             "SELECT id FROM preference_changes WHERE field IN (?, ?) AND id > ? AND undone = 0 "
             "ORDER BY id DESC",
-            (spec.name, row["field"], change_id),
+            (field, row["field"], change_id),
         )
         message = "{field} has changed since change {change_id}: undo change {later} first"
         ids = ", ".join(str(r["id"]) for r in later)
-        raise SettingError(t("undo.later_change", message, field=spec.name, change_id=change_id, later=ids))
+        raise SettingError(t("undo.later_change", message, field=field, change_id=change_id, later=ids))
     old = None if row["old_value"] is None else json.loads(row["old_value"])
     with store.conn:
-        new_id = write_preference(store.conn, spec.name, old, "undo", None)
+        new_id = write_preference(store.conn, field, old, "undo", None)
         store.conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (change_id,))
         effect = spec.after(store.conn) if spec.after else {}
-    return Change(spec.name, old, new_id, effect)
+    return Change(field, old, new_id, effect)
 
 
 def unreported_changes(conn: sqlite3.Connection) -> list[dict[str, Any]]:

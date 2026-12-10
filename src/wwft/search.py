@@ -19,6 +19,7 @@ from wwft.companies import legal_forms
 from wwft.contracts import ResultRow, SearchFilters
 from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
+from wwft.layers import layers_for, using
 from wwft.messages import Message, t
 from wwft.onboarding import prefill_skills
 from wwft.packs import (
@@ -689,10 +690,8 @@ async def _present(candidates: list[Candidate], ctx: PipelineContext) -> list[Ca
     return candidates
 
 
-async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
-    if requested.cursor:
-        search_id, start, body = _load_page(store, requested.cursor)
-        return _page(search_id, start, requested.limit, body)
+async def run_search(store: Store, requested: SearchFilters) -> tuple[SearchFilters, dict[str, Any]]:
+    """Every result of a new search, before paging, with the filters as applied."""
     packs = _markets_or_ask(store)
     families = all_families(packs)
     _check_families(requested, families)
@@ -723,5 +722,17 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
         "applied_preferences": applied,
         "approximate_filters": sorted({f for report in reports for f in report.get("approximate", [])}),
     }
-    first = _page(_save_page(store, body), 0, filters.limit, body)
-    return first | {"changes": unreported_changes(store.conn), "notices": _notices(store)}
+    return filters, body
+
+
+def first_page(store: Store, filters: SearchFilters, body: dict[str, Any]) -> dict[str, Any]:
+    page = _page(_save_page(store, body), 0, filters.limit, body)
+    return page | {"changes": unreported_changes(store.conn), "notices": _notices(store)}
+
+
+async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
+    with using(layers_for(store.conn, requested.profile)):
+        if requested.cursor:
+            search_id, start, body = _load_page(store, requested.cursor)
+            return _page(search_id, start, requested.limit, body)
+        return first_page(store, *await run_search(store, requested))

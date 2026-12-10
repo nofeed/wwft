@@ -79,8 +79,8 @@ def in_italy(store: Store) -> Store:
 
 
 @pytest.fixture
-def ready(in_italy: Store) -> Store:
-    """Setup complete, Italy, and the settings the mocked sources need."""
+def ready(in_italy):
+    store = in_italy
     for name, value in {
         "role_families": ["backend", "platform"],
         "locations": ["Milano"],
@@ -90,9 +90,9 @@ def ready(in_italy: Store) -> Store:
         "sources.adzuna.app_id": "test-id",
         "sources.adzuna.app_key": "test-key",
     }.items():
-        set_setting(in_italy, name, value, "user")
-    mark_setup_complete(in_italy.conn)
-    return in_italy
+        set_setting(store, name, value, "user")
+    mark_setup_complete(store.conn)
+    return store
 
 
 def resume_text(name: str) -> str:

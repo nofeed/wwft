@@ -67,6 +67,7 @@ class SearchFilters(BaseModel):
     currency: str = "EUR"
     posted_within_days: int | None = Field(default=None, ge=1)
     sources: list[str] | None = None
+    profile: str | None = None  # the profile layer to search under; default: the active one
     limit: int = Field(default=20, ge=1, le=100)
     cursor: str | None = None
 
