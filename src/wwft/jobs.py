@@ -5,7 +5,7 @@ import re
 import sqlite3
 from typing import Any
 
-from wwft.claims import normalize
+from wwft.claims import normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
@@ -33,7 +33,7 @@ def phrase_work_mode(text: str, phrases: WorkModePhrases) -> tuple[WorkMode, lis
         mode: [
             (match.start(), match.end(), phrase)
             for phrase in getattr(phrases, mode)
-            for match in re.finditer(rf"(?<!\w){re.escape(normalize(phrase))}(?!\w)", haystack)
+            for match in phrase_pattern(phrase).finditer(haystack)
         ]
         for mode in ("remote", "hybrid")
     }
@@ -85,10 +85,10 @@ def dedupe_key(job: Job, legal_forms: frozenset[str]) -> str:
     """Exact match on company (legal form ignored), title and city; no company only matches itself."""
     if not job.company:
         return f"{job.source}:{job.source_id}"
-    return "|".join((normalize_company(job.company, legal_forms), normalize(job.title), _city(job.location)))
+    return "|".join((normalize_company(job.company, legal_forms), normalize(job.title), city(job.location)))
 
 
-def _city(location: str | None) -> str:
+def city(location: str | None) -> str:
     return normalize(_SPLIT.split(location or "", maxsplit=1)[0])
 
 
@@ -115,7 +115,7 @@ def merged_fields(listings: list[dict[str, Any]]) -> dict[str, Any]:
     places: dict[str, str] = {}
     for f in listings:
         if f.get("location"):
-            places.setdefault(_city(f["location"]), f["location"])
+            places.setdefault(city(f["location"]), f["location"])
     merged["location"] = " · ".join(places.values()) or None
     disagree = [name for name in CONFLICTS if len({f[name] for f in listings if _stated(f, name)}) > 1]
     merged["disagree"] = json.dumps(disagree) if disagree else None

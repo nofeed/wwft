@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
 
@@ -27,7 +27,7 @@ from wwft.packs import (
 from wwft.paths import Paths, resolve_paths
 from wwft.sources import discover_sources
 
-Source = Literal["resume", "user", "migration", "prefill", "undo"]
+Source = Literal["resume", "user", "migration", "prefill", "undo", "learned"]
 UNKNOWN = "unknown"
 REDACTED = "<redacted>"
 NO_DEFAULT: Any = object()
@@ -74,6 +74,18 @@ class SpokenLanguage(BaseModel):
 class SalaryFloor(BaseModel):
     amount: int = Field(gt=0)
     currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
+
+
+ListKind = Literal["company", "agency", "keyword", "platform"]
+LIST_KINDS: tuple[str, ...] = get_args(ListKind)
+
+
+class ListEntry(BaseModel):
+    kind: ListKind
+    value: NonEmpty
+    reason: str | None = None
+    added_at: str
+    source: Literal["user", "learned"] = "user"
 
 
 def _items(text: str) -> list[str]:
@@ -130,6 +142,15 @@ def _groups(how: str) -> Callable[[str], dict[str, list[str]]]:
         return {key.strip(): _items(words) for key, words in parts}
 
     return parse
+
+
+def _entries(text: str) -> list[dict[str, Any]]:
+    groups = _groups("write list entries per kind, e.g. company: Acme, Beta; keyword: gambling")(text)
+    return [
+        {"kind": kind, "value": value, "added_at": now(), "source": "user"}
+        for kind, values in groups.items()
+        for value in values
+    ]
 
 
 @dataclass(frozen=True)
@@ -268,6 +289,20 @@ DECLARED: tuple[Setting, ...] = (
         "extra company boards as ats:slug, comma separated",
         TypeAdapter(list[CompanyRef]),
         _items,
+        default=[],
+    ),
+    Setting(
+        "lists.blacklist",
+        "companies, agencies, keywords and platforms whose jobs are set aside; use update_list to edit",
+        TypeAdapter(list[ListEntry]),
+        _entries,
+        default=[],
+    ),
+    Setting(
+        "lists.whitelist",
+        "companies, agencies, keywords and platforms whose jobs are always shown; use update_list to edit",
+        TypeAdapter(list[ListEntry]),
+        _entries,
         default=[],
     ),
     Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
