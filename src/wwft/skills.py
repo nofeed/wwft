@@ -84,14 +84,15 @@ def required_section(description: str) -> str:
     return rest[: end.start()] if end else rest
 
 
-TITLE_ROLE_WORDS = re.compile(
-    r"\b(?:developer|sviluppatore|sviluppatrice|programmatore|backend|frontend|fullstack)\b"
+_TITLE_ROLE_WORDS = re.compile(
+    r"\b(?:developers?|dev|engineers?|programmator[ei]|sviluppator[ei]|sviluppatric[ei]"
+    r"|back ?end|front ?end|full ?stack)\b"
 )
 
 
 def has_role_word(title: str) -> bool:
     """Whether a title names a developer role, so its stack words are requirements."""
-    return bool(TITLE_ROLE_WORDS.search(normalize(title)))
+    return bool(_TITLE_ROLE_WORDS.search(normalize(title)))
 
 
 def required_stack(title: str, description: str) -> set[str]:

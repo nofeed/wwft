@@ -19,7 +19,7 @@ def recency(posted_at: str | None, today: date) -> float:
 
 
 def without_company(text: str, company: str | None) -> str:
-    return re.sub(re.escape(company), " ", text, flags=re.IGNORECASE) if company else text
+    return re.sub(rf"(?<!\w){re.escape(company)}(?!\w)", " ", text, flags=re.IGNORECASE) if company else text
 
 
 def keyword_match(job: dict[str, Any], mine: set[str]) -> tuple[float, list[str], list[str]]:
