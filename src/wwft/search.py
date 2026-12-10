@@ -152,9 +152,9 @@ def plan(store: Store, packs: list[MarketPack]) -> tuple[list[Task], dict[str, l
     tasks: list[Task] = []
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     installed, rejected = load_sources()
-    for name, reason in rejected.items():
+    for entry, reason in rejected.items():
         state = t("source.off.rejected", "off: not loaded, {reason}", reason=reason)
-        groups[NO_COVERAGE].append({"source": name, "status": state})
+        groups[NO_COVERAGE].append({"source": entry, "status": state})
     for name, found in sorted(installed.items()):
         info = found.adapter.info
         missing = [field for field in info.key_fields if not config.get_key(store.paths, name, field)]

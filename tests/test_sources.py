@@ -43,6 +43,8 @@ def test_discovers_registered_adapters(monkeypatch):
         ([("fake", "support.fake_source:FakeSource")] * 2, "two adapters", ["fake"]),
         ([("bad", "support.bad_plugin:Bad")], "feed interval", []),
         ([("gone", "support.no_such_module:Gone")], "No module named", []),
+        ([("gone", "support.fake_source:missing")], "missing", []),
+        ([("noinfo", "support.fake_source:NoInfo")], "info", []),
     ],
 )
 def test_a_bad_registration_is_skipped_with_its_reason(monkeypatch, entries, message, kept):
@@ -219,6 +221,8 @@ def test_html_to_text_reads_a_page(markup, text):
         "<!--" * 50000,
         "<script>" * 50000,
         "<p>" * 90000 + ">",
+        "<" * 800000 + ">",  # the old per-"<" search for ">" took 8 s here
+        "5 < 6 " * 400000 + ">",
     ],
 )
 def test_html_to_text_is_linear_on_hostile_input(hostile):
@@ -275,3 +279,40 @@ async def test_the_optional_members_default_to_no_answer():
     assert await adapter.get("1", ctx) is None
     assert await adapter.is_live(job, ctx) is None
     assert adapter.employer_hint({}, ctx) is None
+
+
+def test_two_failures_with_one_name_are_both_listed(monkeypatch):
+    register_sources(
+        monkeypatch, ("x", "support.fake_source:missing"), ("x", "support.fake_source:not_an_adapter")
+    )
+    found, rejected = sources.load_sources()
+    assert found == {} and set(rejected) == {
+        "support.fake_source:missing",
+        "support.fake_source:not_an_adapter",
+    }
+
+
+def test_a_built_in_keeps_its_id_against_a_third_party_registration(monkeypatch):
+    register_sources(
+        monkeypatch,
+        ("lever", "support.fake_source:FakeLever"),
+        ("lever", "wwft.sources.lever:Lever"),
+    )
+    found, rejected = sources.load_sources()
+    assert found["lever"].origin == "built-in" and list(rejected) == ["support.fake_source:FakeLever"]
+
+
+@pytest.mark.parametrize(
+    ("markup", "text"),
+    [
+        ("<table><tr><td>A</td><td>B</td></tr><tr><th>C</th><td>D</td></tr></table>", "A B\nC D"),
+        ("<dl><dt>Term</dt><dd>Meaning</dd></dl>x<hr>y<img src=a>z", "Term\nMeaning\nx\ny z"),
+        ("<section>One</section><article>Two</article><blockquote>Three</blockquote>", "One\nTwo\nThree"),
+        ("<!-- a > b -->x", "x"),
+        ("<!DOCTYPE html>x", "x"),
+        ("A<script src=x />B<style/>C", "ABC"),
+        ("<!-- never closed", ""),
+    ],
+)
+def test_html_to_text_separates_blocks_cells_and_skips_comments(markup, text):
+    assert sources.html_to_text(markup) == text

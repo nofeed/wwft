@@ -40,7 +40,11 @@ RawJob = dict[str, Any]
 _TAG_NAME = re.compile(r"(/?)([a-zA-Z][a-zA-Z0-9]*)")
 _SPACES = re.compile(r"\s+")
 _SKIPPED_TAGS = {"script", "style"}
-_BLOCK_TAGS = {"p", "div", "br", "ul", "ol", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"}
+_BLOCK_TAGS = {
+    "p", "div", "br", "ul", "ol", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "dt", "dd", "hr",
+    "blockquote", "pre", "table", "section", "article", "header", "footer",
+}  # fmt: skip
+_CELL_TAGS = {"td", "th", "img"}
 DEFAULT_BACKOFF_SECONDS = 60
 MAX_BACKOFF_SECONDS = 3600
 _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
@@ -260,6 +264,7 @@ def html_to_text(markup: str) -> str:
     One pass with str.find, so unclosed tags or comments cost no more than the text they swallow."""
     parts: list[str] = []
     pos = 0
+    close = -2  # the next ">" at or after the last "<", looked up once while it is still ahead
 
     def text(piece: str) -> str:
         return _SPACES.sub(" ", html.unescape(piece))
@@ -270,7 +275,8 @@ def html_to_text(markup: str) -> str:
             parts.append(text(markup[pos:start]))
             pos = len(markup) if end < 0 else end + 3
             continue
-        close = markup.find(">", start)
+        if close != -1 and close < start:
+            close = markup.find(">", start)
         named = _TAG_NAME.match(markup, start + 1)
         if close < 0:
             break
@@ -281,11 +287,13 @@ def html_to_text(markup: str) -> str:
         parts.append(text(markup[pos:start]))
         pos = close + 1
         closing, tag = (named.group(1), named.group(2).lower()) if named else ("", "")
-        if tag in _SKIPPED_TAGS and not closing:
+        if tag in _SKIPPED_TAGS and not closing and markup[close - 1] != "/":
             closer = re.compile(f"</{tag}", re.IGNORECASE).search(markup, pos)
             pos = len(markup) if closer is None else closer.start()
         elif tag in _BLOCK_TAGS:
             parts.append("\n- " if tag == "li" and not closing else "\n")
+        elif tag in _CELL_TAGS:
+            parts.append(" ")
     parts.append(text(markup[pos:]))
     lines = (" ".join(line.split()) for line in "".join(parts).splitlines())
     return "\n".join(line for line in lines if line)
@@ -315,10 +323,12 @@ def origin(adapter: type[SourceAdapter]) -> Origin:
 
 
 def load_sources() -> tuple[dict[str, Installed], dict[str, str]]:
-    """The adapters that load, and why each registration that doesn't was skipped (by entry-point name)."""
+    """The adapters that load, and why each registration that doesn't was skipped (by entry point).
+
+    Built-in adapters come first, so a third-party registration of the same id can't take their slot."""
     found: dict[str, Installed] = {}
     rejected: dict[str, str] = {}
-    for entry in entry_points(group=GROUP):
+    for entry in sorted(entry_points(group=GROUP), key=lambda e: (not e.module.startswith("wwft."), e.name)):
         try:
             adapter = entry.load()
             if not (isinstance(adapter, type) and issubclass(adapter, SourceAdapter)):
@@ -327,8 +337,8 @@ def load_sources() -> tuple[dict[str, Installed], dict[str, str]]:
                 raise SourceError(f"entry point {entry.name} loads adapter named {adapter.info.id!r}")
             if entry.name in found:
                 raise SourceError(f"two adapters are registered as {entry.name!r}")
-        except (ImportError, SourceError) as exc:
-            rejected[entry.name] = str(exc)
+        except (ImportError, AttributeError, SourceError) as exc:
+            rejected[entry.value] = str(exc)
             continue
         found[entry.name] = Installed(
             adapter, origin(adapter), entry.dist.version if entry.dist else "unknown"

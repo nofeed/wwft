@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 
 from wwft.db import inserted_id, now
-from wwft.sources import RateLimited, retry_until
+from wwft.sources import MAX_BACKOFF_SECONDS, RateLimited, retry_until
 
 BLOCKED = "blocked:"
 
@@ -44,14 +44,25 @@ class Budget:
         return [datetime.fromisoformat(row["at"]) for row in rows]
 
     def _blocked_until(self) -> datetime | None:
-        """The end of a back-off a 429 logged (a request row with status blocked:<time>), if running."""
-        row = self.conn.execute(
-            "SELECT max(status) AS until FROM source_fetches "
-            "WHERE source = ? AND kind = 'request' AND status LIKE 'blocked:%'",
-            (self.source,),
-        ).fetchone()
-        until = datetime.fromisoformat(row["until"].removeprefix(BLOCKED)) if row["until"] else None
-        return until if until and until > datetime.now(UTC) else None
+        """The end of the longest back-off a 429 logged (request rows with status blocked:<time>), if running.
+
+        A time that doesn't parse or has no zone is ignored; one past the cap counts as the cap."""
+        now_ = datetime.now(UTC)
+        since = (now_ - timedelta(seconds=MAX_BACKOFF_SECONDS)).isoformat(timespec="microseconds")
+        rows = self.conn.execute(
+            "SELECT status FROM source_fetches WHERE source = ? AND kind = 'request' AND at >= ? "
+            "AND status LIKE 'blocked:%'",
+            (self.source, since),
+        )
+        ends = []
+        for row in rows:
+            try:
+                until = datetime.fromisoformat(row["status"].removeprefix(BLOCKED))
+            except ValueError:
+                continue
+            if until.tzinfo:
+                ends.append(min(until, now_ + timedelta(seconds=MAX_BACKOFF_SECONDS)))
+        return max((end for end in ends if end > now_), default=None)
 
     def left(self) -> int:
         _, allowed = _window(self.per_minute)

@@ -1,5 +1,7 @@
 """Workable widget API: one company's public career board per call; it answers 429 after fast bursts."""
 
+import logging
+from collections import Counter
 from datetime import date, timedelta
 
 from wwft.packs import Company
@@ -14,18 +16,21 @@ from wwft.sources import (
 )
 from wwft.sources.ats import BoardAdapter
 
+log = logging.getLogger(__name__)
 API = "https://apply.workable.com/api/v1/widget/accounts"
 
 
 def listing_ids(jobs: list[RawJob]) -> list[str]:
-    """One job open in several places is listed once per place under one shortcode: the id adds the
-    place, then state and country, then the position, until it is unique."""
-    ids: list[str] = []
-    for position, raw in enumerate(jobs):
-        place = [raw["shortcode"], raw.get("city")]
-        wider = [*place, raw.get("state"), raw.get("country")]
-        names = (":".join(str(part) for part in parts if part) for parts in (place, wider))
-        ids.append(next((name for name in names if name not in ids), f"{raw['shortcode']}#{position}"))
+    """A job open in several places is listed once per place under one shortcode: its id then names the
+    place, so it doesn't depend on the feed's order; postings alike in place get #2, #3."""
+    shared = {code for code, n in Counter(raw["shortcode"] for raw in jobs).items() if n > 1}
+    seen: Counter[str] = Counter()
+    ids = []
+    for raw in jobs:
+        place = [raw.get(key) for key in ("city", "state", "country")] if raw["shortcode"] in shared else []
+        base = ":".join(str(part) for part in [raw["shortcode"], *place] if part)
+        seen[base] += 1
+        ids.append(base if seen[base] == 1 else f"{base}#{seen[base]}")
     return ids
 
 
@@ -52,10 +57,13 @@ class Workable(BoardAdapter):
         body = await self.fetch_json(f"{API}/{company.slug}", {"details": "true"})
         if body is None:
             raise SourceError(f"no Workable board named {company.slug!r}")
-        ids = listing_ids(body["jobs"])
+        postings = [raw for raw in body["jobs"] if raw.get("shortcode") and raw.get("title")]
+        if len(postings) < len(body["jobs"]):
+            log.warning("workable %s: skipped %d records", company.slug, len(body["jobs"]) - len(postings))
+        ids = listing_ids(postings)
         return [
-            raw | {"account_name": body["name"], "listing_id": i}
-            for raw, i in zip(body["jobs"], ids, strict=True)
+            raw | {"account_name": body.get("name"), "listing_id": i}
+            for raw, i in zip(postings, ids, strict=True)
         ]
 
     async def search(self, query: SearchQuery) -> list[RawJob]:

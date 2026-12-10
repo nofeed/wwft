@@ -300,7 +300,9 @@ def test_a_plugin_that_does_not_load_is_listed_off_with_its_reason(in_italy, mon
     )
     _, groups = _plan(in_italy)
     states = _states(groups)
-    assert states[(NO_COVERAGE, "bad")].startswith("off: not loaded, bad: a source that applies the query")
+    assert states[(NO_COVERAGE, "support.bad_plugin:Bad")].startswith(
+        "off: not loaded, bad: a source that applies the query"
+    )
     assert (NO_COVERAGE, "fake") in states
 
 

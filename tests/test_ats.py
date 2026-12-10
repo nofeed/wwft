@@ -262,7 +262,7 @@ async def test_workable_ids_stay_unique_when_places_repeat_or_are_empty(source_c
     respx.get(WORKABLE).respond(json=board)
     jobs = await check_adapter(Workable({}, source_client), SearchQuery(company=MONEYFARM))
     ids = [job.source_id for job in jobs]
-    assert ids == ["AAA", "AAA:France", "AAA:Italy", "AAA#3"]
+    assert ids == ["AAA:Italy", "AAA:France", "AAA:Italy#2", "AAA"]
     ctx = _ctx(MONEYFARM)
     for job in jobs:
         assert (await Workable({}, source_client).get(job.source_id, ctx))["listing_id"] == job.source_id
@@ -335,3 +335,37 @@ async def test_a_429_blocks_the_source_until_its_retry_after_ends(ready, monkeyp
     routes["workable_moneyfarm"].respond(json=fixture("workable_moneyfarm.json"))
     third = await search_jobs(ready, SearchFilters(sources=["workable"]))
     assert {s["status"] for s in third["sources"]} == {"fetched"}
+
+
+@respx.mock
+async def test_workable_ids_do_not_depend_on_the_feed_order(source_client):
+    base = {"state": "", "city": ""}
+    jobs = [
+        base | {"shortcode": "AAA", "country": "Italy"},
+        base | {"shortcode": "AAA", "country": "France"},
+        base | {"shortcode": "BBB", "country": "Spain"},
+    ]
+    ids = {}
+    for order in (jobs, jobs[::-1]):
+        respx.get(WORKABLE).respond(json=_workable_board(*order))
+        found = await check_adapter(Workable({}, source_client), SearchQuery(company=MONEYFARM))
+        ids[order[0]["country"]] = {j.source_id: j.raw["country"] for j in found}
+    assert ids["Italy"] == ids["Spain"] == {"AAA:Italy": "Italy", "AAA:France": "France", "BBB": "Spain"}
+
+
+@respx.mock
+async def test_workable_skips_a_record_without_shortcode_or_title(source_client, caplog):
+    board = {"name": "Moneyfarm", "jobs": [{}, {"shortcode": "A"}, {"title": "x"}]}
+    board["jobs"].append(fixture("workable_moneyfarm.json")["jobs"][2])
+    respx.get(WORKABLE).respond(json=board)
+    jobs = await check_adapter(Workable({}, source_client), SearchQuery(company=MONEYFARM))
+    assert [j.title for j in jobs] == ["Operations Team Lead"]
+    assert "skipped 3 records" in caplog.text
+
+
+@respx.mock
+async def test_liveness_is_unknown_on_a_timeout(source_client):
+    ctx = _ctx(SHOPFULLY)
+    job = Greenhouse({}, source_client).normalise(fixture("greenhouse_shopfully.json")["jobs"][0], ctx)
+    respx.get(f"{GREENHOUSE}/{job.source_id}").mock(side_effect=httpx.ReadTimeout("slow"))
+    assert await Greenhouse({}, source_client).is_live(job, ctx) is None

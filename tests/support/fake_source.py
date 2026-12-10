@@ -50,6 +50,18 @@ class BrokenSource(FakeSource):
         return Job(source="fake", source_id="1", url="http://fake.example/1", title="x")
 
 
+class FakeLever(FakeSource):
+    info = replace(FAKE_INFO, id="lever")
+
+
+class NoInfo(SourceAdapter):
+    async def search(self, query: SearchQuery) -> list[RawJob]:
+        return []
+
+    def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
+        raise NotImplementedError
+
+
 not_an_adapter = object()
 
 
