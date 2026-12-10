@@ -141,6 +141,20 @@ async def test_a_new_resume_does_not_prefill_after_the_user_cleared_skills(pytho
     assert current(python_resume.conn, "skills") is None
 
 
+async def test_a_new_resume_does_not_prefill_after_the_user_undid_the_prefill(python_resume):
+    undo_change(python_resume, _skills_change(await _search(python_resume))["change_id"])
+    import_resume(python_resume, str(RESUMES / "en.md"))
+    await _search(python_resume)
+    assert current(python_resume.conn, "skills") is None
+
+
+async def test_the_same_resume_is_not_extracted_again_once_prefilled(python_resume):
+    await _search(python_resume)
+    python_resume.conn.execute("DELETE FROM preferences WHERE field = 'skills'")
+    assert (await _search(python_resume))["changes"] == []
+    assert current(python_resume.conn, "skills") is None
+
+
 async def test_skills_set_at_init_are_not_prefilled_again(python_resume):
     set_setting(python_resume, "skills", ["python"], "resume")
     result = await _search(python_resume)
