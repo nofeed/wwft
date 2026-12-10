@@ -110,6 +110,16 @@ def _rates(text: str) -> dict[str, float]:
         raise SettingError("write rate limits as source=calls per minute, e.g. adzuna=30, lever=10") from exc
 
 
+def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:
+    def parse(text: str) -> float:
+        try:
+            return kind(text)
+        except ValueError as exc:
+            raise SettingError(f"write {name} as a number, e.g. {kind(5)}") from exc
+
+    return parse
+
+
 def _groups(how: str) -> Callable[[str], dict[str, list[str]]]:
     """Parses "key: a, b; other: c" into lists per key; `how` says how to write it."""
 
@@ -228,21 +238,21 @@ DECLARED: tuple[Setting, ...] = (
         "sources.max_wait_seconds",
         "longest a search waits for a source's rate limit before skipping it",
         TypeAdapter(Annotated[float, Field(ge=0)]),
-        float,
+        _number("sources.max_wait_seconds", float),
         default=2.0,
     ),
     Setting(
         "sources.adzuna.max_locations_per_search",
         "Adzuna calls per search, one per location; the rest are filtered locally",
         TypeAdapter(Annotated[int, Field(ge=1)]),
-        int,
+        _number("sources.adzuna.max_locations_per_search", int),
         default=5,
     ),
     Setting(
         "search.page_cache_minutes",
         "how long later pages of a search stay available",
         TypeAdapter(Annotated[int, Field(ge=1)]),
-        int,
+        _number("search.page_cache_minutes", int),
         default=30,
     ),
     Setting(

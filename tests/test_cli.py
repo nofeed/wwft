@@ -154,3 +154,17 @@ def test_version_marks_odd_minors_experimental(monkeypatch, capsys, version, lin
     with pytest.raises(SystemExit):
         cli.main(["--version"])
     assert capsys.readouterr().out == line + "\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("sources.max_wait_seconds", "abc"),
+        ("search.page_cache_minutes", "ten"),
+        ("sources.adzuna.max_locations_per_search", "x"),
+    ],
+)
+def test_set_refuses_non_numbers_in_one_line(capsys, name, value):
+    assert cli.main(["set", name, value]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith(f"wwft: write {name} as a number") and len(err.splitlines()) == 1
