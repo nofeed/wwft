@@ -3,7 +3,9 @@
 The log is in the database, so a budget holds across processes and concurrent searches.
 """
 
+import asyncio
 import sqlite3
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -32,7 +34,8 @@ class Budget:
         span, _ = _window(self.per_minute)
         since = (datetime.now(UTC) - span).isoformat(timespec="microseconds")
         rows = self.conn.execute(
-            "SELECT at FROM source_fetches WHERE source = ? AND kind = 'request' AND at >= ? ORDER BY at",
+            "SELECT at FROM source_fetches WHERE source = ? AND kind = 'request' AND at >= ? "
+            "AND (status = 'sent' OR status GLOB '[0-9]*') ORDER BY at",  # no response: not counted
             (self.source, since),
         )
         return [datetime.fromisoformat(row["at"]) for row in rows]
@@ -84,16 +87,29 @@ def latest_fetch(conn: sqlite3.Connection, source: str, scope: str) -> dict[str,
 
 
 class RecordingClient:
-    """An adapter's HTTP client: refuses a request over budget and logs every one it sends."""
+    """An adapter's HTTP client: refuses a request over budget and logs every one it sends.
 
-    def __init__(self, http: httpx.AsyncClient, budget: Budget, scope: str) -> None:
+    A request that gets no response (its status is the error's name) doesn't count against the budget.
+    Past `total_seconds` it reports no budget left, so a paging adapter returns the pages it has.
+    """
+
+    def __init__(
+        self,
+        http: httpx.AsyncClient,
+        budget: Budget,
+        scope: str,
+        request_seconds: float,
+        total_seconds: float,
+    ) -> None:
         self._http = http
         self._budget = budget
         self._scope = scope
+        self._request_seconds = request_seconds
+        self._deadline = time.monotonic() + total_seconds
         self.stopped_short = False
 
     def budget_left(self) -> int:
-        left = self._budget.left()
+        left = 0 if time.monotonic() >= self._deadline else self._budget.left()
         self.stopped_short = self.stopped_short or left == 0
         return left
 
@@ -116,8 +132,9 @@ class RecordingClient:
     async def get(self, url: str, params: Mapping[str, Any] | None = None) -> httpx.Response:
         request_id = self._claim()
         try:
-            response = await self._http.get(url, params=params)
-        except httpx.HTTPError as exc:
+            async with asyncio.timeout(self._request_seconds):
+                response = await self._http.get(url, params=params)
+        except (httpx.HTTPError, TimeoutError) as exc:
             self._set_status(request_id, type(exc).__name__)
             raise
         self._set_status(request_id, str(response.status_code))

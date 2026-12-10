@@ -64,7 +64,8 @@ from wwft.sources import (
     work_mode_note,
 )
 
-SOURCE_TIMEOUT_SECONDS = 10
+SOURCE_TIMEOUT_SECONDS = 10  # one request
+SOURCE_TOTAL_SECONDS = 20  # all of a source's requests: after it, an adapter returns what it has
 ACCEPTED_WORK_MODES = {"onsite": {"onsite", "hybrid"}, "remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
 COMPANY_BOARDS = "company boards"
 NO_COVERAGE = "no coverage declared"
@@ -249,11 +250,10 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
         message = t("source.rate_limited", "rate limited until {until}", until=until)
         return {"status": served or "rate_limited", "until": until, "note": message} | approximate
     await asyncio.sleep(max(wait, 0))
-    client = RecordingClient(ctx.http, budget, task.scope)
+    client = RecordingClient(ctx.http, budget, task.scope, SOURCE_TIMEOUT_SECONDS, SOURCE_TOTAL_SECONDS)
     keys = {field: config.get_key(ctx.store.paths, info.id, field) or "" for field in info.key_fields}
     try:
-        async with asyncio.timeout(SOURCE_TIMEOUT_SECONDS):
-            listings, skipped = await _listings(task.adapter(keys, client), query, normalise, ctx.phrases)
+        listings, skipped = await _listings(task.adapter(keys, client), query, normalise, ctx.phrases)
     except RateLimited as exc:
         record_fetch(ctx.store.conn, info.id, task.scope, "rate_limited", started)
         note = t("source.refused", "rate limited until {until}; nothing saved", until=exc.until)

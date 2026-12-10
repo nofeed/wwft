@@ -69,7 +69,7 @@ def store() -> Iterator[Store]:
 async def source_client(store: Store) -> AsyncIterator[RecordingClient]:
     """The client an adapter gets in a search, with a budget no test reaches."""
     async with httpx.AsyncClient() as http:
-        yield RecordingClient(http, Budget(store.conn, "test", 6000), "test")
+        yield RecordingClient(http, Budget(store.conn, "test", 6000), "test", 10, 20)
 
 
 @pytest.fixture

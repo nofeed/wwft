@@ -1,3 +1,4 @@
+import asyncio
 import inspect
 from datetime import date
 
@@ -13,6 +14,7 @@ from wwft.sources import (
     REMOTE_SCOPE,
     Job,
     NormaliseContext,
+    RateLimited,
     SearchQuery,
     SourceError,
     adzuna,
@@ -235,7 +237,7 @@ async def test_a_remote_lever_job_states_a_region_only_when_it_says_so(source_cl
 async def test_arbeitnow_stops_paging_when_the_budget_runs_out(store):
     routes = mock_sources(respx.mock)
     async with httpx.AsyncClient() as http:
-        client = RecordingClient(http, Budget(store.conn, "arbeitnow", 1), "remote")
+        client = RecordingClient(http, Budget(store.conn, "arbeitnow", 1), "remote", 10, 20)
         remote = await Arbeitnow({}, client).search(SearchQuery(country=REMOTE_SCOPE))
     assert routes["arbeitnow"].call_count == 1 and client.stopped_short
     assert [item["slug"] for item in remote] == ["backend-remote-1"]
@@ -256,3 +258,18 @@ def test_a_lever_listing_keeps_its_lists_and_closing_text(source_client):
     }
     job = Lever({}, source_client).normalise(raw, NormaliseContext(SearchQuery(), company=PRIMA))
     assert job.description == "Build things.\nWhat you'll do\n- Ship APIs\n- Review code\nWe hire everyone."
+
+
+@respx.mock
+async def test_a_request_in_flight_counts_against_the_budget(store):
+    async def slow(request):
+        await asyncio.sleep(0.05)
+        return httpx.Response(200, json={})
+
+    respx.get("https://example.test/").mock(side_effect=slow)
+    async with httpx.AsyncClient() as http:
+        client = RecordingClient(http, Budget(store.conn, "arbeitnow", 1), "remote", 10, 20)
+        first, second = await asyncio.gather(
+            client.get("https://example.test/"), client.get("https://example.test/"), return_exceptions=True
+        )
+    assert isinstance(first, httpx.Response) and isinstance(second, RateLimited)
