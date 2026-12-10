@@ -136,6 +136,7 @@ class RecordingClient:
                 response = await self._http.get(url, params=params)
         except (httpx.HTTPError, TimeoutError) as exc:
             self._set_status(request_id, type(exc).__name__)
+            self.stopped_short = self.stopped_short or isinstance(exc, TimeoutError)
             raise
         self._set_status(request_id, str(response.status_code))
         return response

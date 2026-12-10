@@ -82,6 +82,18 @@ class SourceInfo:
     # Regions the whole feed hires from; empty when only each listing says (read per listing).
     hiring_regions: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        if self.feed_interval and "query" in self.declared_filters:
+            raise SourceError(
+                f"{self.id}: a source that applies the query cannot be cached on a feed interval"
+            )
+
+    @property
+    def declared_filters(self) -> frozenset[Filter]:
+        return self.supported_filters.union(
+            *(c.supported_filters or frozenset() for c in self.countries.values())
+        )
+
     @property
     def scopes(self) -> list[str]:
         """Countries it covers, plus the remote market or each country's remote jobs when it carries them."""
@@ -188,7 +200,22 @@ class SourceAdapter(ABC):
 
     @abstractmethod
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
-        """Map one raw record to a Job; a value the record doesn't state stays empty."""
+        """Map one raw record to a Job; a value the record doesn't state stays empty.
+
+        `description` is the listing as a page reader sees it (body, list sections, closing text) as plain
+        text; pay, company and location go in their own fields only."""
+
+    async def get(self, source_id: str, ctx: NormaliseContext) -> RawJob | None:
+        """Optional: the full record, None when the source no longer has it (or gives no detail)."""
+        return None
+
+    async def is_live(self, job: Job, ctx: NormaliseContext) -> bool | None:
+        """Optional: whether the source still lists the job; None when it can't tell."""
+        return None
+
+    def employer_hint(self, raw: RawJob, ctx: NormaliseContext) -> str | None:
+        """Optional: the employer the record names, for employer resolution."""
+        return None
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -9,6 +10,7 @@ import wwft.sources as sources
 from wwft.sources import (
     Country,
     Installed,
+    NormaliseContext,
     SearchQuery,
     SourceError,
     discover_sources,
@@ -158,3 +160,41 @@ def test_only_a_location_naming_where_a_remote_hire_may_be_is_a_region(location,
 )
 def test_a_remote_location_can_add_a_work_mode_note(location, note):
     assert work_mode_note(location) == note
+
+
+async def test_a_description_must_be_plain_text_without_structured_fields():
+    class Marked(FakeSource):
+        def normalise(self, raw, ctx):
+            job = super().normalise(raw, ctx)
+            text = "<p>Build APIs</p>" if raw["id"] == 1 else "Build APIs\nSalary: 50k"
+            return job.model_copy(update={"description": text})
+
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(ConformanceError) as info:
+            await check_adapter(Marked({}, client), SearchQuery())
+    assert set(info.value.problems) == {
+        "listing 1 description is not plain text",
+        "listing 2 description repeats a structured field",
+    }
+
+
+def test_a_feed_interval_and_a_source_side_query_exclude_each_other():
+    with pytest.raises(SourceError, match="feed interval"):
+        replace(FAKE_INFO, supported_filters=frozenset({"query"}), feed_interval=timedelta(hours=6))
+    with pytest.raises(SourceError, match="feed interval"):
+        replace(
+            FAKE_INFO,
+            countries={"it": Country("EUR", frozenset({"query"}))},
+            feed_interval=timedelta(hours=6),
+        )
+    assert replace(FAKE_INFO, feed_interval=timedelta(hours=6)).feed_interval
+
+
+async def test_the_optional_members_default_to_no_answer():
+    async with httpx.AsyncClient() as client:
+        adapter = FakeSource({}, client)
+    ctx = NormaliseContext(SearchQuery())
+    job = adapter.normalise({"id": 1, "title": "x"}, ctx)
+    assert await adapter.get("1", ctx) is None
+    assert await adapter.is_live(job, ctx) is None
+    assert adapter.employer_hint({}, ctx) is None

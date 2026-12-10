@@ -273,3 +273,17 @@ async def test_a_request_in_flight_counts_against_the_budget(store):
             client.get("https://example.test/"), client.get("https://example.test/"), return_exceptions=True
         )
     assert isinstance(first, httpx.Response) and isinstance(second, RateLimited)
+
+
+@respx.mock
+async def test_a_timed_out_request_marks_the_client_stopped_short(store):
+    respx.get("https://example.test/").mock(side_effect=httpx.ReadTimeout("slow"))
+    async with httpx.AsyncClient() as http:
+        client = RecordingClient(http, Budget(store.conn, "test", 60), "test", 10, 20)
+        with pytest.raises(httpx.ReadTimeout):
+            await client.get("https://example.test/")
+        assert not client.stopped_short
+        respx.get("https://example.test/").mock(side_effect=TimeoutError)
+        with pytest.raises(TimeoutError):
+            await client.get("https://example.test/")
+    assert client.stopped_short
