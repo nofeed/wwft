@@ -254,50 +254,55 @@ def _place(name: str, pack: MarketPack) -> Place | None:
     return next((p for p in pack.places if wanted in {normalize(n) for n in p.names()}), None)
 
 
-def _country_names(pack: MarketPack) -> set[str]:
-    return {normalize(name) for name in pack.country_names}
+def _country_names(packs: list[MarketPack]) -> set[str]:
+    return {normalize(name) for pack in packs for name in pack.country_names}
+
+
+def _places(location: str, pack: MarketPack) -> list[Place] | None:
+    """The places a location names once country names are dropped; None unless every part resolves."""
+    parts = _parts(location)
+    if not parts:
+        return None
+    places = [_place(part, pack) for part in parts if part not in _country_names([pack])]
+    return None if None in places else [place for place in places if place]
+
+
+def _resolved(location: str, packs: list[MarketPack]) -> list[tuple[MarketPack, Place]] | None:
+    for pack in packs:
+        places = _places(location, pack)
+        if places:
+            return [(pack, place) for place in places]
+    return None
 
 
 def markets_for(locations: list[str], packs: list[MarketPack]) -> dict[str, list[str]]:
     """Pack id -> the locations that are wholly its places ("Venice, CA" is not Venezia)."""
-    found: dict[str, list[str]] = {}
-    for pack in packs:
-        country = _country_names(pack)
-        matched = [
-            where
-            for where in locations
-            if _parts(where) and all(p in country or _place(p, pack) for p in _parts(where))
-        ]
-        if matched:
-            found[pack.id] = matched
-    return found
+    found = {pack.id: [where for where in locations if _places(where, pack) is not None] for pack in packs}
+    return {market: matched for market, matched in found.items() if matched}
 
 
-def _is_country(location: str, packs: list[MarketPack]) -> bool:
-    parts = _parts(location)
-    return bool(parts) and any(set(parts) <= _country_names(pack) for pack in packs)
-
-
-def _resolved(location: str, packs: list[MarketPack]) -> list[tuple[MarketPack, Place]]:
-    return [(pack, place) for pack in packs for part in _parts(location) if (place := _place(part, pack))]
+def wanted_locations(locations: list[str], packs: list[MarketPack]) -> list[str]:
+    """The non-blank locations; none at all when one of them is just a country (the whole market)."""
+    wanted = [where for where in locations if _parts(where)]
+    country = _country_names(packs)
+    return [] if any(set(_parts(where)) <= country for where in wanted) else wanted
 
 
 def place_names(location: str, packs: list[MarketPack]) -> set[str]:
-    """The location plus other names of its places and a region's places; none for a whole country."""
-    if _is_country(location, packs):
-        return set()
-    names = {normalize(location)}
-    for pack, place in _resolved(location, packs):
-        covered = [place] if place.region else [place, *(p for p in pack.places if p.region == place.name)]
-        names |= {normalize(name) for p in covered for name in p.names()}
-    return names
+    """Names of the places a location names, a region's places too; the location if not wholly places."""
+    resolved = _resolved(location, packs)
+    if resolved is None:
+        return {normalize(location)}
+    covered = [
+        p for pack, place in resolved for p in [place, *(q for q in pack.places if q.region == place.name)]
+    ]
+    return {normalize(name) for place in covered for name in place.names()}
 
 
-def pack_place_name(location: str, packs: list[MarketPack]) -> str | None:
-    """The place as its pack spells it (Milan -> Milano), the location as given, None for a whole country."""
-    if _is_country(location, packs):
-        return None
-    return next((place.name for _, place in _resolved(location, packs)), location)
+def pack_place_name(location: str, packs: list[MarketPack]) -> list[str]:
+    """The names of the places as their pack spells them (Milan -> Milano), or the location as given."""
+    resolved = _resolved(location, packs)
+    return [place.name for _, place in resolved] if resolved else [location]
 
 
 def all_families(packs: list[MarketPack]) -> list[RoleFamily]:

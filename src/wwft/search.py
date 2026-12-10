@@ -33,6 +33,7 @@ from wwft.packs import (
     markets_for,
     pack_place_name,
     place_names,
+    wanted_locations,
     with_subfamilies,
 )
 from wwft.pipeline import Candidate, PipelineContext, set_aside_counts, stage
@@ -532,7 +533,11 @@ async def _fetch(
         query=filters.query,
         keywords=_keywords(families, filters),
         posted_within_days=filters.posted_within_days,
-        locations=list(dict.fromkeys(n for w in filters.locations or [] if (n := pack_place_name(w, packs)))),
+        locations=list(
+            dict.fromkeys(
+                n for w in wanted_locations(filters.locations or [], packs) for n in pack_place_name(w, packs)
+            )
+        ),
     )
     headers = {"User-Agent": f"wwft/{__version__}"}
     async with httpx.AsyncClient(
@@ -620,7 +625,7 @@ def _summary(reasons: Counter[Message]) -> dict[str, int]:
 
 
 def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], queried: set[int]) -> Judge:
-    places = [name for where in filters.locations or [] for name in place_names(where, packs)]
+    places = [n for w in wanted_locations(filters.locations or [], packs) for n in place_names(w, packs)]
     return Judge(
         filters.model_copy(update={"locations": places}),
         all_families(packs),

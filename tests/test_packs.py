@@ -3,7 +3,15 @@ from importlib.metadata import EntryPoint
 import pytest
 
 import wwft.packs as packs
-from wwft.packs import PackError, installed_packs, load_pack, markets_for, pack_place_name, place_names
+from wwft.packs import (
+    PackError,
+    installed_packs,
+    load_pack,
+    markets_for,
+    pack_place_name,
+    place_names,
+    wanted_locations,
+)
 
 PLUGIN = {
     "id": "it",
@@ -83,9 +91,25 @@ def test_markets_from_locations(locations, markets):
 
 def test_english_names_reach_the_italian_ones():
     assert place_names("Leghorn", [load_pack("it")]) == {"leghorn", "livorno"}
-    assert pack_place_name("Milan", [load_pack("it")]) == "Milano"
-    assert pack_place_name("Somewhere", [load_pack("it")]) == "Somewhere"
+    assert pack_place_name("Milan", [load_pack("it")]) == ["Milano"]
+    assert pack_place_name("Somewhere", [load_pack("it")]) == ["Somewhere"]
     assert place_names("Somewhere", [load_pack("it")]) == {"somewhere"}
+
+
+def test_a_location_resolves_only_when_every_part_is_a_place():
+    it = [load_pack("it")]
+    assert place_names("Venice, CA", it) == {"venice, ca"}
+    assert pack_place_name("Milano, Texas", it) == ["Milano, Texas"]
+    assert pack_place_name("Torino/Milano", it) == ["Torino", "Milano"]
+    assert pack_place_name("Milano (MI), ITALIA", it) == ["Milano"]
+    assert {"bergamo", "milano", "lombardia"} <= place_names("Lombardy", it)
+    assert "milan" in place_names("Milano, Italia", it) and "bergamo" not in place_names("Milan", it)
+
+
+def test_wanted_locations_drop_blanks_and_a_country_means_the_whole_market():
+    it = [load_pack("it")]
+    assert wanted_locations(["Milano", " ", "Roma"], it) == ["Milano", "Roma"]
+    assert wanted_locations(["ITALIA", "Milano"], it) == []
 
 
 def test_installed_packs():

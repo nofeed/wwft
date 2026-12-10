@@ -886,19 +886,25 @@ async def test_a_cursor_with_a_superscript_digit_is_expired(ready):
 
 
 @pytest.mark.parametrize(
-    ("location", "shown", "where"),
+    ("locations", "shown", "where"),
     [
-        ("Milano", 3, "Milano"),
-        ("Milano, Italia", 3, "Milano"),
-        ("Milano (MI)", 3, "Milano"),
-        ("Lombardia", 3, "Lombardia"),
-        ("Italia", 4, None),
+        (["Milano"], 3, ["Milano"]),
+        (["Milano, Italia"], 3, ["Milano"]),
+        (["Milano (MI)"], 3, ["Milano"]),
+        (["Milan", "ITALIA"], 4, [None]),
+        (["Italia", "Milano"], 4, [None]),
+        (["Lombardy"], 3, ["Lombardia"]),
+        (["Milano", "Roma"], 4, ["Milano", "Roma"]),
+        (["Torino/Milano"], 3, ["Torino", "Milano"]),
+        (["Venice, CA"], 0, ["Venice, CA"]),
+        (["Milano", " "], 3, ["Milano"]),
+        ([" "], 4, [None]),
     ],
 )
 @respx.mock
-async def test_location_resolves_like_the_markets(ready, location, shown, where):
+async def test_location_resolves_like_the_markets(ready, locations, shown, where):
     routes = mock_sources(respx.mock)
     set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")
-    result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=[location]))
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=locations))
     assert len(result["jobs"]) == shown
-    assert routes["adzuna"].calls.last.request.url.params.get("where") == where
+    assert [call.request.url.params.get("where") for call in routes["adzuna"].calls] == where
