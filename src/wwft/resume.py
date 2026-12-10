@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import sqlite3
 import warnings
 import zipfile
 from dataclasses import dataclass
@@ -138,6 +139,13 @@ def store_resume(store: Store, resume: Resume) -> None:
         )
 
 
+def latest_resume(store: Store) -> sqlite3.Row | None:
+    row: sqlite3.Row | None = store.conn.execute(
+        "SELECT text, sha256 FROM resumes ORDER BY imported_at DESC, id DESC LIMIT 1"
+    ).fetchone()
+    return row
+
+
 def latest_resume_text(store: Store) -> str | None:
-    row = store.conn.execute("SELECT text FROM resumes ORDER BY imported_at DESC, id DESC LIMIT 1").fetchone()
+    row = latest_resume(store)
     return row["text"] if row else None

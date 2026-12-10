@@ -5,9 +5,10 @@ from typing import Any
 
 from wwft import extract
 from wwft.claims import Claim, quotes_found
+from wwft.db import get_meta, set_meta
 from wwft.eligibility import hiring_places, rights_for
 from wwft.packs import MarketPack, PackError, all_families, esco_build, installed_packs, markets_for
-from wwft.resume import Resume, ResumeError, latest_resume_text, load_resume, store_resume
+from wwft.resume import Resume, ResumeError, latest_resume, load_resume, store_resume
 from wwft.settings import (
     SETTINGS,
     SettingError,
@@ -24,6 +25,7 @@ from wwft.settings import (
 
 # What a resume can state; the rest (sources, rate limits, ranking) only the user sets.
 RESUME_FIELDS = ("role_families", "skills", "locations", "remote", "salary_floor", "spoken_languages")
+SKILLS_PREFILLED_KEY = "skills_prefilled_for"
 USER_ERRORS = (ResumeError, SettingError, PackError)
 
 
@@ -67,13 +69,21 @@ def status(store: Store) -> dict[str, Any]:
 
 
 def prefill_skills(store: Store) -> None:
-    """For setups made before skills existed: take them from the stored resume, quote-checked like init."""
-    text = latest_resume_text(store)
-    if current(store.conn, "skills") is not None or not text:
+    """Skills from the stored resume, once per resume, never over a call the user made."""
+    resume = latest_resume(store)
+    if (
+        resume is None
+        or get_meta(store.conn, SKILLS_PREFILLED_KEY) == resume["sha256"]
+        or current(store.conn, "skills") is not None
+        or store.conn.execute(
+            "SELECT 1 FROM preference_changes WHERE field = 'skills' AND source IN ('user', 'undo')"
+        ).fetchone()
+    ):
         return
-    accepted, _ = check_claims([c for c in [extract.skills(text)] if c], text)
+    accepted, _ = check_claims([c for c in [extract.skills(resume["text"])] if c], resume["text"])
     for claim in accepted:
-        set_setting(store, claim.field, claim.value, "resume", claim.quotes)
+        set_setting(store, claim.field, claim.value, "prefill", claim.quotes)
+    set_meta(store.conn, SKILLS_PREFILLED_KEY, resume["sha256"])
 
 
 def _from_locations(conn: sqlite3.Connection, field: str, packs: list[MarketPack]) -> dict[str, list[str]]:

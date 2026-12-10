@@ -40,6 +40,24 @@ def test_migrations_run_once_and_set_user_version():
     db.open_db(paths).close()
 
 
+def test_the_prefill_source_migration_keeps_rows_and_allows_prefill(monkeypatch):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] < 11])
+    db.migrate(conn)
+    conn.execute("INSERT INTO preferences VALUES ('skills', '[\"go\"]', 'user', NULL, '2026-01-01')")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO preferences VALUES ('remote', '\"any\"', 'prefill', NULL, '2026-01-01')")
+    conn.commit()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    db.migrate(conn)
+    row = conn.execute("SELECT field, value, source FROM preferences").fetchone()
+    assert tuple(row) == ("skills", '["go"]', "user")
+    conn.execute("INSERT INTO preferences VALUES ('remote', '\"any\"', 'prefill', NULL, '2026-01-01')")
+    conn.close()
+
+
 def test_failed_migration_rolls_back(monkeypatch):
     conn = db.open_db(resolve_paths())
     latest = db.migrations()[-1][0]

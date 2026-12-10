@@ -27,12 +27,12 @@ from wwft.packs import (
 from wwft.paths import Paths, resolve_paths
 from wwft.sources import discover_sources
 
-Source = Literal["resume", "user", "migration", "undo"]
+Source = Literal["resume", "user", "migration", "prefill", "undo"]
 UNKNOWN = "unknown"
 REDACTED = "<redacted>"
 NO_DEFAULT: Any = object()
 SETUP_DONE_KEY = "setup_completed_at"
-UNSEEN_SOURCES = ("migration",)
+UNSEEN_SOURCES = ("migration", "prefill")
 
 Remote = Literal["onsite", "hybrid", "remote", "any"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
