@@ -310,16 +310,27 @@ def origin(adapter: type[SourceAdapter]) -> Origin:
     return "contrib" if adapter.__module__.startswith("wwft.contrib.") else "third-party"
 
 
-def discover_sources() -> dict[str, Installed]:
+def load_sources() -> tuple[dict[str, Installed], dict[str, str]]:
+    """The adapters that load, and why each registration that doesn't was skipped (by entry-point name)."""
     found: dict[str, Installed] = {}
+    rejected: dict[str, str] = {}
     for entry in entry_points(group=GROUP):
-        adapter = entry.load()
-        if not (isinstance(adapter, type) and issubclass(adapter, SourceAdapter)):
-            raise SourceError(f"entry point {entry.name} ({entry.value}) is not a SourceAdapter subclass")
-        if entry.name != adapter.info.id:
-            raise SourceError(f"entry point {entry.name} loads adapter named {adapter.info.id!r}")
-        if entry.name in found:
-            raise SourceError(f"two adapters are registered as {entry.name!r}")
-        version = entry.dist.version if entry.dist else "unknown"
-        found[entry.name] = Installed(adapter, origin(adapter), version)
-    return found
+        try:
+            adapter = entry.load()
+            if not (isinstance(adapter, type) and issubclass(adapter, SourceAdapter)):
+                raise SourceError(f"entry point {entry.name} ({entry.value}) is not a SourceAdapter subclass")
+            if entry.name != adapter.info.id:
+                raise SourceError(f"entry point {entry.name} loads adapter named {adapter.info.id!r}")
+            if entry.name in found:
+                raise SourceError(f"two adapters are registered as {entry.name!r}")
+        except (ImportError, SourceError) as exc:
+            rejected[entry.name] = str(exc)
+            continue
+        found[entry.name] = Installed(
+            adapter, origin(adapter), entry.dist.version if entry.dist else "unknown"
+        )
+    return found, rejected
+
+
+def discover_sources() -> dict[str, Installed]:
+    return load_sources()[0]

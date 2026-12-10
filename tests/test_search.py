@@ -294,6 +294,16 @@ def test_a_source_can_be_switched_off_for_one_country(ready):
     assert [row[0] for row in log] == ['["adzuna:it"]']
 
 
+def test_a_plugin_that_does_not_load_is_listed_off_with_its_reason(in_italy, monkeypatch):
+    register_sources(
+        monkeypatch, ("bad", "support.bad_plugin:Bad"), ("fake", "support.fake_source:FakeSource")
+    )
+    _, groups = _plan(in_italy)
+    states = _states(groups)
+    assert states[(NO_COVERAGE, "bad")].startswith("off: not loaded, bad: a source that applies the query")
+    assert (NO_COVERAGE, "fake") in states
+
+
 def test_third_party_sources_are_off_until_enabled(in_italy, monkeypatch):
     register_sources(monkeypatch, ("fake", "support.fake_source:FakeSource"))
     set_setting(in_italy, "remote", "any", "user")

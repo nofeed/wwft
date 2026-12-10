@@ -36,17 +36,21 @@ def test_discovers_registered_adapters(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("entries", "message"),
+    ("entries", "message", "kept"),
     [
-        ([("fake", "support.fake_source:not_an_adapter")], "not a SourceAdapter"),
-        ([("other", "support.fake_source:FakeSource")], "loads adapter named 'fake'"),
-        ([("fake", "support.fake_source:FakeSource")] * 2, "two adapters"),
+        ([("fake", "support.fake_source:not_an_adapter")], "not a SourceAdapter", []),
+        ([("other", "support.fake_source:FakeSource")], "loads adapter named 'fake'", []),
+        ([("fake", "support.fake_source:FakeSource")] * 2, "two adapters", ["fake"]),
+        ([("bad", "support.bad_plugin:Bad")], "feed interval", []),
+        ([("gone", "support.no_such_module:Gone")], "No module named", []),
     ],
 )
-def test_bad_registrations(monkeypatch, entries, message):
+def test_a_bad_registration_is_skipped_with_its_reason(monkeypatch, entries, message, kept):
     register_sources(monkeypatch, *entries)
-    with pytest.raises(SourceError, match=message):
-        discover_sources()
+    found, rejected = sources.load_sources()
+    assert list(found) == kept
+    assert len(rejected) == 1 and message in next(iter(rejected.values()))
+    assert list(discover_sources()) == kept
 
 
 async def test_a_conforming_adapter_passes():
