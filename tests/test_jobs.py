@@ -3,7 +3,15 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from wwft.budget import Budget, record_fetch
-from wwft.jobs import current_job_ids, dedupe_key, load_jobs, merged_fields, save_listings, with_stated_zone
+from wwft.jobs import (
+    current_job_ids,
+    dedupe_key,
+    load_jobs,
+    matching_ids,
+    merged_fields,
+    save_listings,
+    with_stated_zone,
+)
 from wwft.sources import Job
 from wwft.sources.adzuna import Adzuna
 from wwft.sources.arbeitnow import Arbeitnow
@@ -116,3 +124,54 @@ def test_a_stated_time_zone_is_kept_apart_from_the_hiring_region(store):
     _save(store, Remotive.info, job)
     stored = _job(store)
     assert (stored["hiring_region"], stored["stated_zone"]) == ("Europe", "CET +/- 3 hours")
+
+
+def test_the_description_follows_the_employer_board_and_its_edits(store):
+    _save(store, Adzuna.info, _listing("adzuna", description="short snippet"))
+    assert _job(store)["description"] == "short snippet"
+    store.conn.execute("INSERT INTO job_vectors (job_id, model, vector) VALUES (1, 'm', x'00')")
+    _save(store, Lever.info, _listing("lever", description="full kubernetes description"))
+    assert _job(store)["description"] == "full kubernetes description"
+    assert matching_ids(store.conn, "kubernetes") == {1}
+    assert store.conn.execute("SELECT count(*) FROM job_vectors").fetchone()[0] == 0
+    store.conn.execute("INSERT INTO job_vectors (job_id, model, vector) VALUES (1, 'm', x'00')")
+    _save(store, Lever.info, _listing("lever", description="edited terraform text"))
+    assert _job(store)["description"] == "edited terraform text"
+    assert (matching_ids(store.conn, "kubernetes"), matching_ids(store.conn, "terraform")) == (set(), {1})
+    store.conn.execute("INSERT INTO job_vectors (job_id, model, vector) VALUES (1, 'm', x'00')")
+    _save(store, Adzuna.info, _listing("adzuna", description="short snippet"))
+    assert store.conn.execute("SELECT count(*) FROM job_vectors").fetchone()[0] == 1
+
+
+def _vectors(store):
+    return store.conn.execute("SELECT count(*) FROM job_vectors").fetchone()[0]
+
+
+def _add_vector(store):
+    store.conn.execute("INSERT INTO job_vectors (job_id, model, vector) VALUES (1, 'm', x'00')")
+
+
+def test_a_job_stored_before_descriptions_were_kept_keeps_its_text(store):
+    _save(store, Lever.info, _listing("lever", description="FULL LEVER TEXT"))
+    store.conn.execute("UPDATE job_sources SET fields = json_remove(fields, '$.description')")
+    _add_vector(store)
+    _save(store, Adzuna.info, _listing("adzuna", description="snippet"))
+    assert (_job(store)["description"], _vectors(store)) == ("FULL LEVER TEXT", 1)
+
+
+def test_an_emptied_listing_never_blanks_the_job(store):
+    _save(store, Lever.info, _listing("lever", description="FULL LEVER TEXT"))
+    _save(store, Lever.info, _listing("lever", description=""))
+    assert _job(store)["description"] == "FULL LEVER TEXT"
+
+
+def test_with_two_employer_boards_the_first_one_wins(store):
+    _save(store, Lever.info, _listing("lever", description="lever text"))
+    _save(store, Lever.info, _listing("greenhouse", description="greenhouse text"))
+    assert _job(store)["description"] == "lever text"
+
+
+def test_a_literal_unknown_description_is_empty(store):
+    _save(store, Lever.info, _listing("lever", description="FULL LEVER TEXT"))
+    _save(store, Lever.info, _listing("lever", description="unknown"))
+    assert _job(store)["description"] == "FULL LEVER TEXT"

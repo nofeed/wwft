@@ -16,7 +16,7 @@ _SPLIT = re.compile(r"[,(/]")
 # Each listing's own values; the job's are recomputed from them on every save.
 MERGED = (
     "location", "country", "remote", "hiring_region", "stated_zone", "salary_min", "salary_max",
-    "currency", "employment_type",
+    "currency", "employment_type", "description",
 )  # fmt: skip
 CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
 EMPTY = (None, "", "unknown")
@@ -127,12 +127,19 @@ def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
     rows = conn.execute(
         "SELECT fields FROM job_sources WHERE job_id = ? ORDER BY ats DESC, first_seen_at, id", (job_id,)
     )
-    merged = merged_fields([json.loads(row["fields"]) for row in rows])
+    old = conn.execute("SELECT description FROM jobs WHERE id = ?", (job_id,)).fetchone()["description"]
+    # A listing without a description (pre-change or emptied) stands for the stored one: never blanks the job.
+    listings = [json.loads(row["fields"]) for row in rows]
+    listings = [f if _stated(f, "description") else f | {"description": old} for f in listings]
+    merged = merged_fields(listings)
+    merged["description"] = merged["description"] or old
     # An older migration runs this before later ones add their columns: write the ones there are.
     columns = {column["name"] for column in conn.execute("PRAGMA table_info(jobs)")}
     stored = {name: value for name, value in merged.items() if name in columns}
     assignments = ", ".join(f"{name} = ?" for name in stored)
     conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*stored.values(), job_id))
+    if merged["description"] != old:
+        conn.execute("DELETE FROM job_vectors WHERE job_id = ?", (job_id,))
     return merged
 
 
@@ -142,8 +149,7 @@ def _job_id(conn: sqlite3.Connection, job: Job, key: str, seen_at: str) -> int:
     if row:
         earliest = min(filter(None, (row["posted_at"], posted)), default=None)
         conn.execute(
-            "UPDATE jobs SET last_seen_at = ?, posted_at = ?, description = ? WHERE id = ?",
-            (seen_at, earliest, row["description"] or job.description, row["id"]),
+            "UPDATE jobs SET last_seen_at = ?, posted_at = ? WHERE id = ?", (seen_at, earliest, row["id"])
         )
         return int(row["id"])
     cursor = conn.execute(
