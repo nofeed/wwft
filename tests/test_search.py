@@ -326,6 +326,26 @@ def test_age_and_work_mode_checks():
     )  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    ("wanted", "mode", "verdict"),
+    [
+        ("onsite", "remote", ("not hybrid or onsite", [])),
+        ("onsite", "hybrid", (None, [])),
+        ("onsite", "onsite", (None, [])),
+        ("onsite", "unknown", (None, ["work mode not stated"])),
+        ("remote", "hybrid", ("not remote", [])),
+        ("remote", "remote", (None, [])),
+        ("hybrid", "onsite", ("not hybrid or remote", [])),
+        ("hybrid", "remote", (None, [])),
+    ],
+)
+def test_work_mode_filter_per_setting(wanted, mode, verdict):
+    job = {"id": 1, "title": "x", "remote": mode, "location": None, "salary_min": None,
+           "salary_max": None, "currency": None, "hiring_region": None, "disagree": [],
+           "listings": [], "posted_at": None}  # fmt: skip
+    assert _judged(_judge(SearchFilters(remote=wanted)), job) == verdict
+
+
 @respx.mock
 async def test_search_tools_over_mcp(ready):
     mock_sources(respx.mock)
