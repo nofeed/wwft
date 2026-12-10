@@ -9,9 +9,10 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from wwft import __version__, jobs
+from wwft import __version__, jobs, saved
 from wwft.claims import Claim
 from wwft.contracts import SearchFilters
+from wwft.layers import GLOBAL, field_key
 from wwft.onboarding import (
     USER_ERRORS,
     check_claims,
@@ -101,12 +102,14 @@ def setup(
         raise ToolError(str(exc)) from exc
 
 
-def update_preferences(field: str, value: Any) -> dict[str, Any]:
-    """Change one setting (null marks it unknown). Every change is logged and can be undone with
-    undo_change; the result says what the change did to stored jobs, if anything."""
+def update_preferences(field: str, value: Any, layer: str = GLOBAL) -> dict[str, Any]:
+    """Change one setting (null marks it unknown). `layer` is global, profile:<name> or search:<name>: a
+    profile or saved search overrides the global value only while it is in use (null removes the override).
+    Every change is logged and can be undone with undo_change; the result says what the change did to
+    stored jobs, if anything."""
     try:
         with open_store() as store:
-            return asdict(set_setting(store, field, value, "user"))
+            return asdict(set_setting(store, field_key(layer, field), value, "user"))
     except USER_ERRORS as exc:
         raise ToolError(str(exc)) from exc
 
@@ -140,6 +143,76 @@ async def search_jobs(filters: SearchFilters | None = None) -> dict[str, Any]:
         raise ToolError(str(exc)) from exc
 
 
+def save_search(name: str, filters: SearchFilters | None = None) -> dict[str, Any]:
+    """Store a named search (the same filters as search_jobs; `profile` names the profile it runs under).
+    Saving an existing name replaces its filters and keeps its run history."""
+    try:
+        with open_store() as store:
+            return saved.save_search(store, name, filters or SearchFilters())
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def list_saved_searches() -> dict[str, Any]:
+    """Every saved search with its stored filters."""
+    with open_store() as store:
+        return saved.list_saved_searches(store.conn)
+
+
+def delete_saved_search(name: str) -> dict[str, Any]:
+    """Delete a saved search, its run history and its settings overrides."""
+    try:
+        with open_store() as store:
+            return saved.delete_saved_search(store, name)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+async def run_saved_search(name: str, only_new: bool = False) -> dict[str, Any]:
+    """Run a saved search under its search and profile settings. With only_new, jobs that any earlier run
+    of it showed are left out (`already_seen` counts them). Only the jobs on the page returned count as shown:
+    jobs on later pages (next_cursor) are not marked, so a later run may show them again."""
+    try:
+        with open_store() as store:
+            return await saved.run_saved_search(store, name, only_new)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def create_profile(name: str) -> dict[str, Any]:
+    """Create a named profile, empty until update_preferences sets overrides with layer=profile:<name>."""
+    try:
+        with open_store() as store:
+            return saved.create_profile(store, name)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def list_profiles() -> dict[str, Any]:
+    """Every profile and which one is active."""
+    with open_store() as store:
+        return saved.list_profiles(store.conn)
+
+
+def set_active_profile(name: str) -> dict[str, Any]:
+    """Make a profile the one every search without its own `profile` runs under."""
+    try:
+        with open_store() as store:
+            return saved.set_active_profile(store, name)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def get_config(profile: str | None = None, search: str | None = None) -> dict[str, Any]:
+    """Every setting's effective value and the layer it comes from (default, global, profile:<name> or
+    search:<name>), for the active profile or the one named, and optionally under a saved search."""
+    try:
+        with open_store() as store:
+            return saved.get_config(store.conn, profile, search)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def get_job(job_id: int) -> dict[str, Any]:
     """Full detail for one job: description, salary, every source listing with its link and dates."""
     with open_store() as store:
@@ -169,5 +242,9 @@ def build_server() -> MCPServer:
     server.add_tool(setup_status, name="status")
     server.add_tool(search_jobs)
     server.add_tool(get_job)
+    for tool in (save_search, list_saved_searches, delete_saved_search, run_saved_search):
+        server.add_tool(tool)
+    for tool in (create_profile, list_profiles, set_active_profile, get_config):
+        server.add_tool(tool)
     server.add_tool(list_sources)
     return server
