@@ -159,9 +159,27 @@ async def test_explicit_filters_win_over_preferences(ready):
         "role_families": ["backend", "platform"],
         "salary_floor": {"amount": 45000, "currency": "EUR"},
     }
-    assert result["jobs"] == []
     assert result["set_aside"]["does not match the query"] >= 1
-    assert result["set_aside"]["not remote"] == 1
+    assert result["set_aside"]["not remote"] == 2
+
+
+@respx.mock
+async def test_a_query_the_source_applied_is_not_applied_again(ready):
+    mock_sources(respx.mock)
+    result = await search_jobs(ready, SearchFilters(query="ruby kubernetes"))
+    shown = _by_title(result)
+    assert ("Senior Backend Engineer", "Acme Italia") in shown
+    assert ("Software Engineer", "Epsilon") in shown
+    assert ("Backend Engineer", "RemoteCo") not in shown  # Remotive gets no query: still matched here
+    assert result["set_aside"]["does not match the query"] >= 1
+
+
+@respx.mock
+async def test_a_job_from_a_querying_and_a_non_querying_source_is_shown(ready):
+    mock_sources(respx.mock)
+    result = await search_jobs(ready, SearchFilters(query="ruby kubernetes"))
+    merged = _by_title(result)[("Senior Backend Engineer", "Prima Assicurazioni")]
+    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever career pages"]
 
 
 @respx.mock
