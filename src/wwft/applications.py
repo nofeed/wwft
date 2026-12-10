@@ -20,7 +20,7 @@ Status = Literal["applied", "screening", "interviewing", "offer", "rejected", "w
 STATUSES: tuple[str, ...] = get_args(Status)
 Channel = Literal["ats_link", "email", "recruiter", "referral"]
 TITLE_MATCH = 0.6  # share of title words two titles must have in common to be the same job
-SINGLE_LETTERS = re.compile(r"\b\w\b")  # the m, f, d of "(m/f/d)"
+SINGLE_LETTERS = re.compile(r"\b[^\W\d_]\b")  # the m, f, d of "(m/f/d)"
 
 
 class TrackApplication(BaseModel):
