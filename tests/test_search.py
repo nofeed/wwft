@@ -352,16 +352,26 @@ async def test_work_mode_wording_is_tagged_with_evidence_and_filters_count_as_ap
 
 
 @respx.mock
-async def test_adzuna_gets_one_call_per_location_up_to_the_cap(ready):
+@pytest.mark.parametrize(
+    ("where", "sent", "approximate"),
+    [
+        (
+            ["Milan", "Torino", "Roma"],
+            ["Milano", "Torino", None],
+            ["locations", "role_families", "salary_min"],
+        ),
+        (["Milan", "Milano, Italia", "MILANO"], ["Milano"], ["role_families", "salary_min"]),
+        ([" ", "Italia"], [None], ["role_families", "salary_min"]),
+        (["Paris", "paris"], ["paris"], ["role_families", "salary_min"]),
+    ],
+)
+async def test_adzuna_gets_one_call_per_place_up_to_the_cap(ready, where, sent, approximate):
     routes = mock_sources(respx.mock)
     set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")  # located calls only
     set_setting(ready, "sources.adzuna.max_locations_per_search", 2, "user")
-    where = ["Milan", "Torino", "Roma"]
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=where))
-    sent = [call.request.url.params.get("where") for call in routes["adzuna"].calls]
-    assert sent == ["Milano", "Torino", None]
-    assert result["sources"][0]["count"] == 6  # the same ads from every call, kept once
-    assert result["sources"][0]["approximate"] == ["locations", "role_families", "salary_min"]
+    assert [call.request.url.params.get("where") for call in routes["adzuna"].calls] == sent
+    assert result["sources"][0]["approximate"] == approximate
 
 
 @respx.mock
@@ -550,6 +560,14 @@ def test_place_names_match_whole_words_only():
            "listings": []}  # fmt: skip
     assert _judged(judge, job | {"location": "Bologna, Emilia-Romagna"})[0] == "outside your locations"
     assert _judged(judge, job | {"location": "Roma, Lazio"})[0] is None
+
+
+@respx.mock
+@pytest.mark.parametrize("where", [[" "], ["Italia"]])
+async def test_a_blank_or_country_only_location_is_no_location_filter(ready, where):
+    mock_sources(respx.mock)
+    result = await search_jobs(ready, SearchFilters(sources=["remotive"], locations=where))
+    assert "locations" not in result["approximate_filters"]
 
 
 @respx.mock

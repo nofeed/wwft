@@ -254,25 +254,23 @@ def _place(name: str, pack: MarketPack) -> Place | None:
     return next((p for p in pack.places if wanted in {normalize(n) for n in p.names()}), None)
 
 
-def _country_names(packs: list[MarketPack]) -> set[str]:
-    return {normalize(name) for pack in packs for name in pack.country_names}
+def _foreign_parts(location: str, packs: list[MarketPack]) -> list[str] | None:
+    """The parts of a location that are not country names; None for a blank one."""
+    country = {normalize(name) for pack in packs for name in pack.country_names}
+    parts = _parts(location)
+    return [part for part in parts if part not in country] if parts else None
 
 
 def _places(location: str, pack: MarketPack) -> list[Place] | None:
     """The places a location names once country names are dropped; None unless every part resolves."""
-    parts = _parts(location)
-    if not parts:
-        return None
-    places = [_place(part, pack) for part in parts if part not in _country_names([pack])]
-    return None if None in places else [place for place in places if place]
+    parts = _foreign_parts(location, [pack])
+    places = [_place(part, pack) for part in parts or []]
+    return None if parts is None or None in places else [place for place in places if place]
 
 
 def _resolved(location: str, packs: list[MarketPack]) -> list[tuple[MarketPack, Place]] | None:
-    for pack in packs:
-        places = _places(location, pack)
-        if places:
-            return [(pack, place) for place in places]
-    return None
+    found = ((pack, _places(location, pack)) for pack in packs)
+    return next(([(pack, place) for place in places] for pack, places in found if places), None)
 
 
 def markets_for(locations: list[str], packs: list[MarketPack]) -> dict[str, list[str]]:
@@ -283,9 +281,8 @@ def markets_for(locations: list[str], packs: list[MarketPack]) -> dict[str, list
 
 def wanted_locations(locations: list[str], packs: list[MarketPack]) -> list[str]:
     """The non-blank locations; none at all when one of them is just a country (the whole market)."""
-    wanted = [where for where in locations if _parts(where)]
-    country = _country_names(packs)
-    return [] if any(set(_parts(where)) <= country for where in wanted) else wanted
+    parts = {where: rest for where in locations if (rest := _foreign_parts(where, packs)) is not None}
+    return list(parts) if all(parts.values()) else []
 
 
 def place_names(location: str, packs: list[MarketPack]) -> set[str]:

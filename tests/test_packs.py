@@ -74,6 +74,7 @@ def test_the_italy_pack():
         (["Bolzano/Bozen, Südtirol"], {"it": ["Bolzano/Bozen, Südtirol"]}),
         (["Lombardia", "Berlin"], {"it": ["Lombardia"]}),
         (["Berlin"], {}),
+        (["Italia"], {"it": ["Italia"]}),
         (["Milano (MI), Italia"], {"it": ["Milano (MI), Italia"]}),
         (["Milano - Lombardia"], {"it": ["Milano - Lombardia"]}),
         # Accents, curly apostrophes and the English or short forms people write.
@@ -210,3 +211,20 @@ def test_two_packs_may_name_the_same_place_alike(monkeypatch):
         EntryPoint("de", "test_packs:second_pack_same_key", packs.GROUP),
     )
     assert [pack.id for pack in packs.load_packs(["it", "de"])] == ["it", "de"]
+
+
+def test_every_pack_resolves_a_location_by_its_own_countries(monkeypatch):
+    other = {
+        "id": "xx", "version": 1, "name": "X", "country": "XX", "locales": ["xx"], "country_names": ["Xland"],
+        "role_families": [{"id": "a", "name": "A", "description": "a", "synonyms": {"xx": ["a"]}}],
+        "places": [{"name": "Xtown"}],
+    }  # fmt: skip
+    monkeypatch.setitem(globals(), "other_pack", lambda: other)
+    _entry_points(monkeypatch, EntryPoint("xx", "test_packs:other_pack", packs.GROUP))
+    both = [load_pack("it"), load_pack("xx")]
+    assert markets_for(["Xtown, Xland", "Milano, Italia", "Xland"], both) == {
+        "it": ["Milano, Italia"],
+        "xx": ["Xtown, Xland", "Xland"],
+    }
+    assert pack_place_name("Xtown, Xland", both) == ["Xtown"]
+    assert wanted_locations(["Xtown", "Xland"], both) == []

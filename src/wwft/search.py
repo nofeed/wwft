@@ -519,6 +519,12 @@ def _markets_or_ask(store: Store) -> list[MarketPack]:
     raise SettingError(f"Which countries should wwft search? Set markets (e.g. it).{hint}")
 
 
+def _wanted_places(filters: SearchFilters, packs: list[MarketPack]) -> tuple[list[str], list[str]]:
+    wanted = wanted_locations(filters.locations or [], packs)
+    asked = {normalize(n): n for where in wanted for n in pack_place_name(where, packs)}
+    return list(asked.values()), [n for where in wanted for n in place_names(where, packs)]
+
+
 def _active_filters(filters: SearchFilters) -> frozenset[str]:
     return frozenset(f for f in FILTER_FIELDS if getattr(filters, f) not in (None, "", [], "any"))
 
@@ -527,17 +533,14 @@ async def _fetch(
     store: Store, filters: SearchFilters, packs: list[MarketPack], families: list[RoleFamily]
 ) -> list[dict[str, Any]]:
     tasks, _ = plan(store, packs)
+    where, _ = _wanted_places(filters, packs)
     if filters.sources is not None:
         tasks = [task for task in tasks if task.adapter.info.id in filters.sources]
     query = SearchQuery(
         query=filters.query,
         keywords=_keywords(families, filters),
         posted_within_days=filters.posted_within_days,
-        locations=list(
-            dict.fromkeys(
-                n for w in wanted_locations(filters.locations or [], packs) for n in pack_place_name(w, packs)
-            )
-        ),
+        locations=where,
     )
     headers = {"User-Agent": f"wwft/{__version__}"}
     async with httpx.AsyncClient(
@@ -551,7 +554,7 @@ async def _fetch(
             legal_forms(packs),
             current(store.conn, "sources.rate_limits"),
             current(store.conn, "sources.max_wait_seconds"),
-            _active_filters(filters),
+            _active_filters(filters.model_copy(update={"locations": where})),
             {pack.id: pack.remote_search_words for pack in packs},
         )
         async with asyncio.TaskGroup() as group:
@@ -625,7 +628,7 @@ def _summary(reasons: Counter[Message]) -> dict[str, int]:
 
 
 def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], queried: set[int]) -> Judge:
-    places = [n for w in wanted_locations(filters.locations or [], packs) for n in place_names(w, packs)]
+    _, places = _wanted_places(filters, packs)
     return Judge(
         filters.model_copy(update={"locations": places}),
         all_families(packs),
