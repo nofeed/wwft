@@ -99,7 +99,9 @@ async def test_workable_get_and_liveness_read_the_board(source_client):
     respx.get(WORKABLE).respond(json=fixture("workable_moneyfarm.json"))
     adapter = Workable({}, source_client)
     ctx = _ctx(MONEYFARM)
-    (milan, cagliari, _) = [adapter.normalise(raw, ctx) for raw in fixture("workable_moneyfarm.json")["jobs"]]
+    (milan, cagliari, _) = [
+        adapter.normalise(raw, ctx) for raw in await adapter.search(SearchQuery(company=MONEYFARM))
+    ]
     assert (await adapter.get(cagliari.source_id, ctx))["city"] == "Cagliari"
     assert await adapter.is_live(milan, ctx) is True
     assert await adapter.is_live(milan.model_copy(update={"source_id": "GONE"}), ctx) is False
@@ -157,11 +159,16 @@ async def test_lever_pages_until_a_short_page(source_client):
     assert [c.request.url.params["skip"] for c in route.calls] == ["0", str(PAGE_SIZE)]
 
 
+@pytest.mark.parametrize(
+    "failure", [httpx.ReadTimeout("slow"), TimeoutError(), httpx.Response(429, headers={"Retry-After": "30"})]
+)
 @respx.mock
-async def test_lever_keeps_the_pages_fetched_when_a_later_request_times_out(store):
+async def test_lever_keeps_the_pages_fetched_when_a_later_request_fails(store, failure):
     def page(request):
         if request.url.params["skip"] != "0":
-            raise TimeoutError
+            if isinstance(failure, httpx.Response):
+                return failure
+            raise failure
         return httpx.Response(200, json=_postings(PAGE_SIZE))
 
     respx.get("https://api.lever.co/v0/postings/elty").mock(side_effect=page)
@@ -169,10 +176,19 @@ async def test_lever_keeps_the_pages_fetched_when_a_later_request_times_out(stor
         client = RecordingClient(http, Budget(store.conn, "lever", 60), "elty", 10, 20)
         found = await Lever({}, client).search(SearchQuery(company=ELTY))
     assert len(found) == PAGE_SIZE and client.stopped_short
-    assert [row[0] for row in store.conn.execute("SELECT status FROM source_fetches ORDER BY id")] == [
-        "200",
-        "TimeoutError",
-    ]
+
+
+@respx.mock
+async def test_lever_reads_three_pages(source_client):
+    everything = _postings(2 * PAGE_SIZE + 7)
+    route = respx.get("https://api.lever.co/v0/postings/elty").mock(
+        side_effect=lambda request: httpx.Response(
+            200, json=everything[int(request.url.params["skip"]) :][:PAGE_SIZE]
+        )
+    )
+    found = await Lever({}, source_client).search(SearchQuery(company=ELTY))
+    assert found == everything
+    assert [c.request.url.params["skip"] for c in route.calls] == ["0", "100", "200"]
 
 
 @respx.mock
@@ -223,3 +239,61 @@ async def test_a_search_returns_ats_rows_next_to_adzuna_with_the_ats_link(ready)
     )
     assert routes["workable"].call_count + routes["workable_moneyfarm"].call_count == workable_boards
     assert {s["status"] for s in again["sources"] if s["source"] == "workable"} == {"cached"}
+
+
+def _workable_board(*postings):
+    base = fixture("workable_moneyfarm.json")["jobs"][0]
+    return {"name": "Moneyfarm", "jobs": [base | posting for posting in postings]}
+
+
+@respx.mock
+async def test_workable_ids_stay_unique_when_places_repeat_or_are_empty(source_client):
+    same = {"shortcode": "AAA", "city": "", "state": "", "country": "Italy"}
+    board = _workable_board(
+        same, same | {"country": "France"}, same, {"shortcode": "AAA", "city": "", "state": "", "country": ""}
+    )
+    respx.get(WORKABLE).respond(json=board)
+    jobs = await check_adapter(Workable({}, source_client), SearchQuery(company=MONEYFARM))
+    ids = [job.source_id for job in jobs]
+    assert ids == ["AAA", "AAA:France", "AAA:Italy", "AAA#3"]
+    ctx = _ctx(MONEYFARM)
+    for job in jobs:
+        assert (await Workable({}, source_client).get(job.source_id, ctx))["listing_id"] == job.source_id
+
+
+@respx.mock
+async def test_a_search_keeps_every_posting_of_one_workable_shortcode(ready):
+    mock_sources(respx.mock)
+    same = {"shortcode": "AAA", "city": "", "state": "", "title": "Backend Engineer", "country": "Italy"}
+    board = _workable_board(same, same | {"country": "France"}, same | {"country": "Spain"})
+    respx.get(WORKABLE).respond(json=board)
+    await search_jobs(ready, SearchFilters(sources=["workable"]))
+    stored = ready.conn.execute("SELECT count(*) FROM job_sources WHERE source = 'workable'").fetchone()[0]
+    assert stored == 3
+
+
+@respx.mock
+async def test_workable_date_falls_back_to_created_at_cut_to_the_day(source_client):
+    posting = {"published_on": None, "created_at": "2026-11-16T10:00:00Z"}
+    respx.get(WORKABLE).respond(json=_workable_board(posting))
+    (job,) = await check_adapter(Workable({}, source_client), SearchQuery(company=MONEYFARM))
+    assert str(job.posted_at) == "2026-11-16"
+
+
+@respx.mock
+async def test_greenhouse_date_falls_back_to_updated_at(source_client):
+    posting = fixture("greenhouse_shopfully.json")["jobs"][0] | {"first_published": None}
+    respx.get(GREENHOUSE).respond(json={"jobs": [posting]})
+    (job,) = await check_adapter(Greenhouse({}, source_client), SearchQuery(company=SHOPFULLY))
+    assert str(job.posted_at) == posting["updated_at"][:10]
+
+
+@pytest.mark.parametrize("answer", [500, 503])
+@respx.mock
+async def test_liveness_is_unknown_when_the_board_cannot_say(source_client, answer):
+    ctx = _ctx(SHOPFULLY)
+    job = Greenhouse({}, source_client).normalise(fixture("greenhouse_shopfully.json")["jobs"][0], ctx)
+    respx.get(f"{GREENHOUSE}/{job.source_id}").respond(answer)
+    assert await Greenhouse({}, source_client).is_live(job, ctx) is None
+    respx.get(WORKABLE).respond(404)
+    assert await Workable({}, source_client).is_live(job, _ctx(MONEYFARM)) is None

@@ -1,5 +1,6 @@
+import time
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
@@ -162,20 +163,92 @@ def test_a_remote_location_can_add_a_work_mode_note(location, note):
     assert work_mode_note(location) == note
 
 
-async def test_a_description_must_be_plain_text_without_structured_fields():
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("<p>Build APIs</p>", "is not plain text"),
+        ("Fish &amp; chips", "is not plain text"),
+        ("Build APIs\nSalary: 50k", "repeats a structured field"),
+        ("Build APIs\nCompany: Acme", "repeats a structured field"),
+        ("Build APIs\nLocation: Milano", "repeats a structured field"),
+        ("Build APIs\nContract: permanent", "repeats a structured field"),
+    ],
+)
+async def test_a_description_must_be_plain_text_without_structured_fields(text, problem):
     class Marked(FakeSource):
         def normalise(self, raw, ctx):
-            job = super().normalise(raw, ctx)
-            text = "<p>Build APIs</p>" if raw["id"] == 1 else "Build APIs\nSalary: 50k"
-            return job.model_copy(update={"description": text})
+            return super().normalise(raw, ctx).model_copy(update={"description": text})
 
     async with httpx.AsyncClient() as client:
         with pytest.raises(ConformanceError) as info:
             await check_adapter(Marked({}, client), SearchQuery())
-    assert set(info.value.problems) == {
-        "listing 1 description is not plain text",
-        "listing 2 description repeats a structured field",
-    }
+    assert set(info.value.problems) == {f"listing {n} description {problem}" for n in (1, 2)}
+
+
+def test_a_plain_description_with_an_ampersand_conforms():
+    assert sources.html_to_text("<p>Fish &amp; chips</p>") == "Fish & chips"
+
+
+@pytest.mark.parametrize(
+    ("markup", "text"),
+    [
+        ("<ul><li>A</li><li>B <b>bold</b></li></ul>", "- A\n- B bold"),
+        ("<p>One</p><p>Two<br>three<br/>four</p>", "One\nTwo\nthree\nfour"),
+        ("<h3>Head</h3>Body &amp; more", "Head\nBody & more"),
+        ("5 < 6 and 7 > 6", "5 < 6 and 7 > 6"),
+        ("A<script>var x = '<p>';</script>B<style>p {}</style>C", "ABC"),
+        ("<div>  spaced \n  out  </div>", "spaced out"),
+        ("", ""),
+    ],
+)
+def test_html_to_text_reads_a_page(markup, text):
+    assert sources.html_to_text(markup) == text
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        "<a " * 70000,
+        "<" * 200000,
+        "<li>" * 50000,
+        "&" * 200000,
+        "<!--" * 50000,
+        "<script>" * 50000,
+        "<p>" * 90000 + ">",
+    ],
+)
+def test_html_to_text_is_linear_on_hostile_input(hostile):
+    started = time.monotonic()
+    sources.html_to_text(hostile)
+    assert time.monotonic() - started < 2
+
+
+class _Frozen(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 12, 10, 12, 0, 0, tzinfo=tz)
+
+
+@pytest.mark.parametrize(
+    ("header", "until"),
+    [
+        ("90", "2026-12-10T12:01:30+00:00"),
+        ("0", "2026-12-10T12:00:01+00:00"),
+        ("999999", "2026-12-10T13:00:00+00:00"),
+        ("-5", "2026-12-10T12:01:00+00:00"),
+        ("٣", "2026-12-10T12:01:00+00:00"),
+        ("1_0", "2026-12-10T12:01:00+00:00"),
+        ("9" * 5000, "2026-12-10T12:01:00+00:00"),
+        ("Wed, 21 Oct 2026 07:28:00 GMT", "2026-12-10T12:01:00+00:00"),
+        (None, "2026-12-10T12:01:00+00:00"),
+    ],
+)
+def test_a_429_waits_the_bounded_retry_after(monkeypatch, header, until):
+    monkeypatch.setattr(sources, "datetime", _Frozen)
+    headers = [(b"Retry-After", header.encode())] if header is not None else []
+    with pytest.raises(sources.RateLimited) as info:
+        sources.checked(httpx.Response(429, headers=headers))
+    assert info.value.until == until
 
 
 def test_a_feed_interval_and_a_source_side_query_exclude_each_other():

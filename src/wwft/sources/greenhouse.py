@@ -2,7 +2,6 @@
 
 import html
 from datetime import date, timedelta
-from http import HTTPStatus
 
 from wwft.sources import (
     Job,
@@ -11,8 +10,7 @@ from wwft.sources import (
     SearchQuery,
     SourceError,
     SourceInfo,
-    checked,
-    html_to_page_text,
+    html_to_text,
 )
 from wwft.sources.ats import BoardAdapter
 
@@ -39,17 +37,16 @@ class Greenhouse(BoardAdapter):
 
     async def search(self, query: SearchQuery) -> list[RawJob]:
         company = self.board(query.company)
-        response = await self.client.get(f"{API}/{company.slug}/jobs", params={"content": "true"})
-        if response.status_code == HTTPStatus.NOT_FOUND:
+        body = await self.fetch_json(f"{API}/{company.slug}/jobs", {"content": "true"})
+        if body is None:
             raise SourceError(f"no Greenhouse board named {company.slug!r}")
-        postings: list[RawJob] = checked(response).json()["jobs"]
+        postings: list[RawJob] = body["jobs"]
         return postings
 
     async def get(self, source_id: str, ctx: NormaliseContext) -> RawJob | None:
-        response = await self.client.get(f"{API}/{self.board(ctx.company).slug}/jobs/{source_id}")
-        if response.status_code == HTTPStatus.NOT_FOUND:
-            return None
-        posting: RawJob = checked(response).json()
+        posting: RawJob | None = await self.fetch_json(
+            f"{API}/{self.board(ctx.company).slug}/jobs/{source_id}"
+        )
         return posting
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
@@ -63,5 +60,5 @@ class Greenhouse(BoardAdapter):
             location=(raw.get("location") or {}).get("name"),
             posted_at=date.fromisoformat(published[:10]) if published else None,
             raw=raw,
-            description=html_to_page_text(html.unescape(raw.get("content") or "")),
+            description=html_to_text(html.unescape(raw.get("content") or "")),
         )

@@ -1,19 +1,17 @@
 """Lever postings API: one company's public career board per call, global or EU host."""
 
-import re
 from datetime import UTC, datetime, timedelta
-from http import HTTPStatus
 
 from wwft.packs import Company
 from wwft.sources import (
     Job,
     NormaliseContext,
+    RateLimited,
     RawJob,
     SearchQuery,
     SourceError,
     SourceInfo,
     WorkMode,
-    checked,
     html_to_text,
     stated_region,
 )
@@ -53,8 +51,7 @@ class Lever(BoardAdapter):
 
     async def _postings(self, host: str, slug: str, skip: int) -> list[RawJob] | None:
         params = {"mode": "json", "limit": PAGE_SIZE, "skip": skip}
-        response = await self.client.get(f"{host}/v0/postings/{slug}", params=params)
-        return None if response.status_code == HTTPStatus.NOT_FOUND else checked(response).json()
+        return await self.fetch_json(f"{host}/v0/postings/{slug}", params)
 
     async def search(self, query: SearchQuery) -> list[RawJob]:
         company = self.board(query.company)
@@ -66,7 +63,7 @@ class Lever(BoardAdapter):
             while len(page) == PAGE_SIZE and self.client.budget_left():
                 try:
                     page = await self._postings(host, company.slug, len(postings)) or []
-                except TimeoutError:  # keep the pages already fetched
+                except (TimeoutError, RateLimited):  # keep the pages already fetched
                     break
                 postings += page
             return postings
@@ -75,9 +72,8 @@ class Lever(BoardAdapter):
     async def get(self, source_id: str, ctx: NormaliseContext) -> RawJob | None:
         company = self.board(ctx.company)
         for host in self._hosts(company):
-            response = await self.client.get(f"{host}/v0/postings/{company.slug}/{source_id}")
-            if response.status_code != HTTPStatus.NOT_FOUND:
-                posting: RawJob = checked(response).json()
+            posting: RawJob | None = await self.fetch_json(f"{host}/v0/postings/{company.slug}/{source_id}")
+            if posting is not None:
                 return posting
         return None
 
@@ -86,8 +82,7 @@ class Lever(BoardAdapter):
         """What the hosted page shows: the body, each list (heading, then `- ` items), the closing text."""
         parts = [raw.get("descriptionPlain") or ""]
         for section in raw.get("lists") or []:
-            items = re.findall(r"<li[^>]*>(.*?)</li>", section.get("content") or "", flags=re.DOTALL)
-            parts += [section.get("text") or "", *(f"- {html_to_text(item)}" for item in items)]
+            parts += [section.get("text") or "", html_to_text(section.get("content") or "")]
         parts.append(raw.get("additionalPlain") or "")
         return "\n".join(part for part in parts if part)
 

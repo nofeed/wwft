@@ -1,9 +1,12 @@
 """What the ATS adapters share: one company's public career board per call."""
 
-from typing import ClassVar
+from http import HTTPStatus
+from typing import Any, ClassVar
+
+import httpx
 
 from wwft.packs import Company
-from wwft.sources import Job, NormaliseContext, RawJob, SourceAdapter, SourceError
+from wwft.sources import Job, NormaliseContext, RawJob, SourceAdapter, SourceError, checked
 
 
 class BoardAdapter(SourceAdapter):
@@ -15,9 +18,17 @@ class BoardAdapter(SourceAdapter):
             raise SourceError(f"{self.info.name} needs a company board")
         return company
 
+    async def fetch_json(self, url: str, params: dict[str, Any] | None = None) -> Any | None:
+        """The JSON at url; None on a 404. A rate limit or another HTTP error raises."""
+        response = await self.client.get(url, params=params)
+        return None if response.status_code == HTTPStatus.NOT_FOUND else checked(response).json()
+
     def employer_hint(self, raw: RawJob, ctx: NormaliseContext) -> str | None:
         named = raw.get(self.employer_key) if self.employer_key else None
         return str(named) if named else ctx.company.name if ctx.company else None
 
     async def is_live(self, job: Job, ctx: NormaliseContext) -> bool | None:
-        return await self.get(job.source_id, ctx) is not None
+        try:
+            return await self.get(job.source_id, ctx) is not None
+        except (httpx.HTTPError, TimeoutError, SourceError):  # the board can't say: neither live nor gone
+            return None

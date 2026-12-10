@@ -37,10 +37,12 @@ Origin = Literal["built-in", "contrib", "third-party"]
 Filter = Literal["query", "role_families", "locations", "remote", "salary_min", "posted_within_days"]
 RawJob = dict[str, Any]
 
-_TAGS = re.compile(r"<[^>]+>")
-_BLOCK_END = re.compile(r"</(?:p|div|h[1-6]|ul|ol|li|tr)>|<br\s*/?>", re.IGNORECASE)
-_LIST_ITEM = re.compile(r"<li[^>]*>", re.IGNORECASE)
+_TAG_NAME = re.compile(r"(/?)([a-zA-Z][a-zA-Z0-9]*)")
+_SPACES = re.compile(r"\s+")
+_SKIPPED_TAGS = {"script", "style"}
+_BLOCK_TAGS = {"p", "div", "br", "ul", "ol", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"}
 DEFAULT_BACKOFF_SECONDS = 60
+MAX_BACKOFF_SECONDS = 3600
 _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _FILLER = re.compile(r"\b(?:full|fully|hybrid|flexible|job|only|first)\b|\b100\s*%", re.IGNORECASE)
@@ -253,13 +255,39 @@ def work_mode_note(location: str | None) -> str | None:
 
 
 def html_to_text(markup: str) -> str:
-    return " ".join(html.unescape(_TAGS.sub(" ", markup)).split())
+    """HTML as a page reader sees it: one line per block, list items as "- " lines, no script or style.
 
+    One pass with str.find, so unclosed tags or comments cost no more than the text they swallow."""
+    parts: list[str] = []
+    pos = 0
 
-def html_to_page_text(markup: str) -> str:
-    """HTML as a page reader sees it: one line per block, list items as "- " lines."""
-    marked = _LIST_ITEM.sub("\n- ", _BLOCK_END.sub("\n", markup))
-    lines = (" ".join(html.unescape(_TAGS.sub(" ", line)).split()) for line in marked.splitlines())
+    def text(piece: str) -> str:
+        return _SPACES.sub(" ", html.unescape(piece))
+
+    while (start := markup.find("<", pos)) >= 0:
+        if markup.startswith("<!--", start):
+            end = markup.find("-->", start + 4)
+            parts.append(text(markup[pos:start]))
+            pos = len(markup) if end < 0 else end + 3
+            continue
+        close = markup.find(">", start)
+        named = _TAG_NAME.match(markup, start + 1)
+        if close < 0:
+            break
+        if not (named or markup.startswith(("<!", "<?"), start)):  # a bare "<" as in "5 < 6"
+            parts.append(text(markup[pos : start + 1]))
+            pos = start + 1
+            continue
+        parts.append(text(markup[pos:start]))
+        pos = close + 1
+        closing, tag = (named.group(1), named.group(2).lower()) if named else ("", "")
+        if tag in _SKIPPED_TAGS and not closing:
+            closer = re.compile(f"</{tag}", re.IGNORECASE).search(markup, pos)
+            pos = len(markup) if closer is None else closer.start()
+        elif tag in _BLOCK_TAGS:
+            parts.append("\n- " if tag == "li" and not closing else "\n")
+    parts.append(text(markup[pos:]))
+    lines = (" ".join(line.split()) for line in "".join(parts).splitlines())
     return "\n".join(line for line in lines if line)
 
 
@@ -267,7 +295,11 @@ def checked(response: httpx.Response) -> httpx.Response:
     """The response, or RateLimited (until the Retry-After seconds pass) on a 429, or its HTTP error."""
     if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
         wait = response.headers.get("Retry-After", "")
-        seconds = int(wait) if wait.isdigit() else DEFAULT_BACKOFF_SECONDS
+        try:
+            seconds = int(wait) if wait.isascii() and wait.isdecimal() else DEFAULT_BACKOFF_SECONDS
+        except ValueError:  # more digits than int() reads
+            seconds = DEFAULT_BACKOFF_SECONDS
+        seconds = min(max(seconds, 1), MAX_BACKOFF_SECONDS)
         raise RateLimited((datetime.now(UTC) + timedelta(seconds=seconds)).isoformat(timespec="seconds"))
     return response.raise_for_status()
 

@@ -9,6 +9,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from typing import Any
 
 import httpx
@@ -136,7 +137,10 @@ class RecordingClient:
                 response = await self._http.get(url, params=params)
         except (httpx.HTTPError, TimeoutError) as exc:
             self._set_status(request_id, type(exc).__name__)
-            self.stopped_short = self.stopped_short or isinstance(exc, TimeoutError)
+            if isinstance(exc, httpx.TimeoutException | TimeoutError):
+                self.stopped_short = True
+                raise TimeoutError(url) from exc
             raise
         self._set_status(request_id, str(response.status_code))
+        self.stopped_short = self.stopped_short or response.status_code == HTTPStatus.TOO_MANY_REQUESTS
         return response
