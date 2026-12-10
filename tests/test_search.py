@@ -174,6 +174,44 @@ async def test_a_query_the_source_applied_is_not_applied_again(ready):
     assert result["set_aside"]["does not match the query"] >= 1
 
 
+class _ScopedSource(FakeSource):
+    async def search(self, query):
+        return [
+            {
+                "id": 1 if query.locations else 2,
+                "title": "Backend Engineer" if query.locations else "Platform Engineer",
+            }
+        ]
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [
+        ((frozenset(), frozenset({"query"})), ({"Backend Engineer", "Platform Engineer"}, None)),
+        ((frozenset({"query"}), frozenset()), (set(), 2)),
+    ],
+)
+@respx.mock
+async def test_the_query_is_judged_by_the_filters_of_the_scope_searched(
+    ready, monkeypatch, declared, expected
+):
+    register_sources(monkeypatch, ("fake", f"{__name__}:_ScopedSource"))
+    adapter_filters, country_filters = declared
+    info = replace(
+        FakeSource.info,
+        countries={"it": Country("EUR", country_filters)},
+        remote_per_country=True,
+        supported_filters=adapter_filters,
+    )
+    monkeypatch.setattr(_ScopedSource, "info", info)
+    set_setting(ready, "sources.enabled", ["fake"], "user")
+    result = await search_jobs(ready, SearchFilters(query="kubernetes", sources=["fake"]))
+    assert {r["scope"] for r in result["sources"]} == {"it", "it:remote"}
+    shown, set_aside = expected
+    assert {job["title"] for job in result["jobs"]} == shown
+    assert result["set_aside"].get("does not match the query") == set_aside
+
+
 @respx.mock
 async def test_a_job_from_a_querying_and_a_non_querying_source_is_shown(ready):
     mock_sources(respx.mock)

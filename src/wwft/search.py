@@ -684,13 +684,10 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
     reports = await _fetch(store, filters, packs, families)
     served = [(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "cached", "partial")]
     found = discover_sources()
-    ids = {job_id for source, scope in served for job_id in jobs.current_job_ids(store.conn, source, scope)}
-    queried = {
-        job_id
-        for source, scope in served
-        if "query" in found[source].adapter.info.filters_for(scope)
-        for job_id in jobs.current_job_ids(store.conn, source, scope)
-    }
+    by_scope = {key: jobs.current_job_ids(store.conn, *key) for key in served}
+    ids = set().union(*by_scope.values())
+    searched = {key: found[key[0]].adapter.info.filters_for(key[1]) for key in served}
+    queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
     ctx = PipelineContext(
         store,
         filters,
