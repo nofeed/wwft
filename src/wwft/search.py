@@ -65,7 +65,7 @@ from wwft.sources import (
 )
 
 SOURCE_TIMEOUT_SECONDS = 10
-ACCEPTED_WORK_MODES = {"remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
+ACCEPTED_WORK_MODES = {"onsite": {"onsite", "hybrid"}, "remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
 COMPANY_BOARDS = "company boards"
 NO_COVERAGE = "no coverage declared"
 FILTER_FIELDS: tuple[Filter, ...] = get_args(Filter)
