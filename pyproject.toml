@@ -46,8 +46,10 @@ wwft = "wwft.cli:main"
 [project.entry-points."wwft.sources"]
 adzuna = "wwft.sources.adzuna:Adzuna"
 arbeitnow = "wwft.sources.arbeitnow:Arbeitnow"
+greenhouse = "wwft.sources.greenhouse:Greenhouse"
 lever = "wwft.sources.lever:Lever"
 remotive = "wwft.sources.remotive:Remotive"
+workable = "wwft.sources.workable:Workable"
 
 [project.entry-points."wwft.markets"]
 it = "wwft.packs:italy"

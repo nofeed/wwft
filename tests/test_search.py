@@ -19,7 +19,7 @@ from wwft.eligibility import hiring_places
 from wwft.jobs import save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
-from wwft.packs import all_families, load_packs
+from wwft.packs import all_families, italy, load_packs
 from wwft.search import NO_COVERAGE, Judge, SearchFilters, plan, search_jobs
 from wwft.server import build_server
 from wwft.settings import (
@@ -33,23 +33,6 @@ from wwft.settings import (
 )
 from wwft.sources import Country, Job
 from wwft.sources.remotive import Remotive
-
-
-@pytest.fixture
-def ready(in_italy):
-    store = in_italy
-    for name, value in {
-        "role_families": ["backend", "platform"],
-        "locations": ["Milano"],
-        "remote": "any",
-        "work_rights": ["EU"],
-        "salary_floor": {"amount": 45000, "currency": "EUR"},
-        "sources.adzuna.app_id": "test-id",
-        "sources.adzuna.app_key": "test-key",
-    }.items():
-        set_setting(store, name, value, "user")
-    mark_setup_complete(store.conn)
-    return store
 
 
 def _plan(store):
@@ -72,7 +55,7 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
         ("lever", "prima"): ("fetched", 1),
         ("lever", "musixmatch"): ("fetched", 0),
         ("remotive", "remote"): ("fetched", 3),
-    }
+    } | {(c.ats, c.slug): ("fetched", 0) for c in italy().companies if c.slug not in ("prima", "musixmatch")}
     assert result["set_aside"] == {
         "other role family": 1,
         "outside your locations": 1,
@@ -404,7 +387,7 @@ def test_own_companies_add_boards(in_italy):
     store = in_italy
     set_setting(store, "sources.companies", ["lever:acme", "lever:prima"], "user")
     tasks, _ = _plan(store)
-    assert [t.scope for t in tasks if t.adapter.info.id == "lever"] == ["prima", "musixmatch", "acme"]
+    assert [t.scope for t in tasks if t.adapter.info.id == "lever"] == ["prima", "musixmatch", "elty", "acme"]
 
 
 def _judged(judge, job):
@@ -463,7 +446,7 @@ async def test_search_tools_over_mcp(ready):
         assert missing.is_error
         groups = (await client.call_tool("list_sources", {})).structured_content
         assert {row["source"] for rows in groups.values() for row in rows} == {
-            "adzuna", "arbeitnow", "lever", "remotive",
+            "adzuna", "arbeitnow", "greenhouse", "lever", "remotive", "workable",
         }  # fmt: skip
         assert {row["source"]: row["status"] for row in groups["it"]} == {"adzuna": "active"}
 

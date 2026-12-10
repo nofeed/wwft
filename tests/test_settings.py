@@ -72,7 +72,7 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("sources.rate_limits", "nope=3", "unknown sources.rate_limits"),
         ("sources.rate_limits", "adzuna=0", "invalid value for sources.rate_limits"),
         ("work_mode.phrases", "full remote", "phrases per work mode"),
-        ("sources.companies", "workable:acme", "unknown sources.companies"),
+        ("sources.companies", "ashby:acme", "unknown sources.companies"),
         ("sources.companies", "acme", "invalid value for sources.companies"),
         ("nope", "x", "unknown setting"),
     ],

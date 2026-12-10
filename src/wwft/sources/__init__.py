@@ -16,7 +16,8 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from http import HTTPStatus
 from importlib.metadata import entry_points
 from typing import Any, ClassVar, Literal, Protocol
 
@@ -37,6 +38,9 @@ Filter = Literal["query", "role_families", "locations", "remote", "salary_min", 
 RawJob = dict[str, Any]
 
 _TAGS = re.compile(r"<[^>]+>")
+_BLOCK_END = re.compile(r"</(?:p|div|h[1-6]|ul|ol|li|tr)>|<br\s*/?>", re.IGNORECASE)
+_LIST_ITEM = re.compile(r"<li[^>]*>", re.IGNORECASE)
+DEFAULT_BACKOFF_SECONDS = 60
 _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _FILLER = re.compile(r"\b(?:full|fully|hybrid|flexible|job|only|first)\b|\b100\s*%", re.IGNORECASE)
@@ -250,6 +254,22 @@ def work_mode_note(location: str | None) -> str | None:
 
 def html_to_text(markup: str) -> str:
     return " ".join(html.unescape(_TAGS.sub(" ", markup)).split())
+
+
+def html_to_page_text(markup: str) -> str:
+    """HTML as a page reader sees it: one line per block, list items as "- " lines."""
+    marked = _LIST_ITEM.sub("\n- ", _BLOCK_END.sub("\n", markup))
+    lines = (" ".join(html.unescape(_TAGS.sub(" ", line)).split()) for line in marked.splitlines())
+    return "\n".join(line for line in lines if line)
+
+
+def checked(response: httpx.Response) -> httpx.Response:
+    """The response, or RateLimited (until the Retry-After seconds pass) on a 429, or its HTTP error."""
+    if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+        wait = response.headers.get("Retry-After", "")
+        seconds = int(wait) if wait.isdigit() else DEFAULT_BACKOFF_SECONDS
+        raise RateLimited((datetime.now(UTC) + timedelta(seconds=seconds)).isoformat(timespec="seconds"))
+    return response.raise_for_status()
 
 
 def origin(adapter: type[SourceAdapter]) -> Origin:
