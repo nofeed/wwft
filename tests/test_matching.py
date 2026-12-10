@@ -83,15 +83,25 @@ async def test_skills_are_prefilled_from_the_stored_resume(python_resume):
     assert current(python_resume.conn, "skills") is None
     await _search(python_resume)
     row = preference_rows(python_resume.conn)["skills"]
-    assert row["source"] == "resume"
+    assert row["source"] == "prefill"
     assert row["value"] == ["python", "postgresql", "redis", "docker", "aws"]
 
 
-async def test_the_skills_prefill_is_reported_once_and_never_rewritten(python_resume):
-    first = await _search(python_resume)
-    [change] = [c for c in first["changes"] if c["field"] == "skills"]
+def _skills_change(result):
+    [change] = [c for c in result["changes"] if c["field"] == "skills"]
+    return change
+
+
+async def test_the_skills_prefill_is_reported_once_with_its_undo_id(python_resume):
+    change = _skills_change(await _search(python_resume))
+    assert change["source"] == "prefill"
     assert change["after"] == current(python_resume.conn, "skills")
+    assert "undo_change" in change["undo"] and str(change["change_id"]) in change["undo"]
     assert (await _search(python_resume))["changes"] == []
+
+
+async def test_a_cleared_skills_value_is_not_prefilled_again(python_resume):
+    await _search(python_resume)
     set_setting(python_resume, "skills", None, "user")
     again = await _search(python_resume)
     assert current(python_resume.conn, "skills") is None
@@ -99,10 +109,43 @@ async def test_the_skills_prefill_is_reported_once_and_never_rewritten(python_re
 
 
 async def test_an_undone_skills_prefill_stays_undone(python_resume):
-    first = await _search(python_resume)
-    undo_change(python_resume, first["changes"][0]["change_id"])
+    change = _skills_change(await _search(python_resume))
+    undo_change(python_resume, change["change_id"])
     await _search(python_resume)
     assert current(python_resume.conn, "skills") is None
+
+
+async def test_no_resume_means_no_prefill_and_a_later_resume_gets_one(in_italy):
+    set_setting(in_italy, "role_families", ["backend"], "user")
+    mark_setup_complete(in_italy.conn)
+    assert (await _search(in_italy))["changes"] == []
+    assert current(in_italy.conn, "skills") is None
+    import_resume(in_italy, str(RESUMES / "python.md"))
+    assert _skills_change(await _search(in_italy))["source"] == "prefill"
+
+
+async def test_a_new_resume_rearms_the_prefill_while_skills_are_unknown(in_italy):
+    set_setting(in_italy, "role_families", ["backend"], "user")
+    mark_setup_complete(in_italy.conn)
+    import_resume(in_italy, str(RESUMES / "minimal.md"))
+    assert (await _search(in_italy))["changes"] == []
+    import_resume(in_italy, str(RESUMES / "python.md"))
+    assert _skills_change(await _search(in_italy))["source"] == "prefill"
+
+
+async def test_a_new_resume_does_not_prefill_after_the_user_cleared_skills(python_resume):
+    await _search(python_resume)
+    set_setting(python_resume, "skills", None, "user")
+    import_resume(python_resume, str(RESUMES / "en.md"))
+    await _search(python_resume)
+    assert current(python_resume.conn, "skills") is None
+
+
+async def test_skills_set_at_init_are_not_prefilled_again(python_resume):
+    set_setting(python_resume, "skills", ["python"], "resume")
+    result = await _search(python_resume)
+    assert result["changes"] == []
+    assert current(python_resume.conn, "skills") == ["python"]
 
 
 async def test_own_skills_are_never_overwritten(python_resume):
