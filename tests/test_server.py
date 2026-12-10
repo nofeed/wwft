@@ -102,6 +102,8 @@ async def test_stdio_server_end_to_end(resume_file):
         tools = {tool.name for tool in (await client.list_tools()).tools}
         assert tools == {
             "setup", "update_preferences", "undo_change", "status", "search_jobs", "get_job", "list_sources",
+            "save_search", "list_saved_searches", "delete_saved_search", "run_saved_search",
+            "create_profile", "list_profiles", "set_active_profile", "get_config",
         }  # fmt: skip
         error, done = await call(
             client,
