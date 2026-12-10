@@ -953,7 +953,8 @@
         ]
       },
       "keywords": [
-        "data engineer"
+        "data engineer",
+        "etl"
       ],
       "group": "it",
       "isco": [
@@ -979,7 +980,8 @@
       },
       "keywords": [
         "data scientist",
-        "data analyst"
+        "data analyst",
+        "analytics"
       ],
       "group": "it",
       "isco": [
@@ -1007,7 +1009,9 @@
       "keywords": [
         "machine learning",
         "ml engineer",
-        "ai engineer"
+        "ai engineer",
+        "ml",
+        "mlops"
       ],
       "group": "it"
     },
@@ -1125,7 +1129,8 @@
       },
       "keywords": [
         "product manager",
-        "product owner"
+        "product owner",
+        "product"
       ],
       "group": "it"
     },
@@ -1211,7 +1216,9 @@
       "keywords": [
         "customer service",
         "assistenza clienti",
-        "customer care"
+        "customer care",
+        "helpdesk",
+        "assistenza"
       ],
       "isco": [
         "42"
