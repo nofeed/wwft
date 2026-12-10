@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from wwft.eligibility import hiring_places, region_verdict, rights_for, split_zone, work_right
@@ -104,6 +106,19 @@ def test_your_coverage_replaces_wwfts_for_a_region():
         ("UTC-3 to UTC+3", (None, "UTC-3 to UTC+3")),
         ("European time zones", (None, "European time zones")),
         ("USA timezones", (None, "USA timezones")),
+        ("Americas & Europe time zones", (None, "Americas & Europe time zones")),
+        ("Americas, Europe time zones", (None, "Americas, Europe time zones")),
+        ("Americas and Europe time zones", (None, "Americas and Europe time zones")),
+        ("North America, CET", ("North America", "CET")),
+        ("North America, Europe time zones", (None, "North America, Europe time zones")),
+        ("United States & Canada time zones", (None, "United States & Canada time zones")),
+        ("United States, Canada time zones", (None, "United States, Canada time zones")),
+        ("New Zealand, Australia time zones", (None, "New Zealand, Australia time zones")),
+        ("US/Canada time zones", (None, "US/Canada time zones")),
+        ("Europe/Africa time zone", (None, "Europe/Africa time zone")),
+        ("Brand Europe time zones", ("Brand", "Europe time zones")),
+        ("Brand and Europe time zones", (None, "Brand and Europe time zones")),
+        ("Poland time zones", (None, "Poland time zones")),
         ("UTC+5.5", (None, "UTC+5.5")),
         ("North America (EST/PST)", ("North America", "EST; PST")),
         ("Estonia", ("Estonia", None)),  # an abbreviation inside a word is not a zone
@@ -113,6 +128,40 @@ def test_your_coverage_replaces_wwfts_for_a_region():
 )
 def test_a_time_zone_is_kept_apart_from_the_region(stated, split):
     assert split_zone(stated) == split
+
+
+@pytest.mark.parametrize(
+    ("region", "rights"),
+    [("Not US", "us"), ("No US", "us"), ("Europe (no UK)", "gb"), ("Europe but UK", "gb"),
+     ("Europe excluded UK", "gb"), ("Europe without UK", "gb"), ("Europe, but not UK", "gb")],
+)  # fmt: skip
+def test_no_and_not_are_negations(region, rights):
+    assert region_verdict(region, [rights], CORE) == "unrecognised"
+
+
+def test_a_time_zone_list_never_restricts():
+    region, _ = split_zone("Europe, Africa time zones")
+    assert region_verdict(region, ["us"], CORE) == "open"
+
+
+def test_a_long_list_without_a_time_zone_is_split_in_linear_time():
+    start = time.perf_counter()
+    split_zone("a, " * 20000)
+    assert time.perf_counter() - start < 0.5
+
+
+@pytest.mark.parametrize(
+    "stated",
+    ["Remote - but must reside in Italy", "Italy (EU), no sponsorship", "Italia, but flexible",
+     "Italy, but US time zone", "Nordic, Italy", "Germany, Europe time zones"],
+)  # fmt: skip
+def test_no_or_but_before_a_word_that_is_not_a_place_is_not_a_negation(stated):
+    assert region_verdict(split_zone(stated)[0], ["it"], CORE) == "open"
+
+
+def test_nordic_italy_and_nottingham_are_not_negations():
+    assert region_verdict("Nordic, Italy", ["it"], CORE) == "open"
+    assert region_verdict("Nottingham", ["it"], CORE) == "unrecognised"
 
 
 def test_a_pack_name_that_two_places_share_is_refused():
