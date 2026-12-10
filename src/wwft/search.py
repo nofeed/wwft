@@ -12,7 +12,7 @@ from typing import Any, get_args
 
 import httpx
 
-from wwft import __version__, config, embeddings, jobs, pipeline, rank
+from wwft import __version__, config, embeddings, jobs, lists, pipeline, rank
 from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
@@ -651,6 +651,9 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
 async def _normalise(_: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
     loaded = sorted(jobs.load_jobs(ctx.store.conn, ctx.ids), key=lambda j: j["posted_at"] or "", reverse=True)
     return [Candidate(job) for job in loaded]
+
+
+stage("lists")(lists.apply_lists)
 
 
 @stage("filters")
