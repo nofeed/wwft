@@ -22,7 +22,8 @@ __all__ = ["Extraction", "extract"]
 
 
 def company_name(job: Mapping[str, Any]) -> str | None:
-    return (job.get("company") or "").strip() or None
+    """The company without a board's tagline ("Pot-Pourrì | Fashion Home Lifestyle")."""
+    return (job.get("company") or "").split(" | ")[0].strip() or None
 
 
 def _with(text: str, line: str | None) -> str:

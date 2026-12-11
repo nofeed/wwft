@@ -615,3 +615,8 @@ def test_the_structured_pay_is_read_and_the_description_beats_it():
 def test_one_sided_structured_pay_keeps_its_open_end(fields, bounds):
     found = extract({"title": "Chef", "company": None, "description": "Cook."} | fields).salary
     assert found and (found.min, found.max) == bounds
+
+
+def test_a_board_name_with_a_tagline_gives_the_name_alone():
+    found = run("Cerchiamo addetti vendita.", company="Pot-Pourrì | Fashion Home Lifestyle").employer
+    assert found and found.value == "Pot-Pourrì"
