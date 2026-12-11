@@ -226,9 +226,9 @@ def test_html_to_text_reads_a_page(markup, text):
     ],
 )
 def test_html_to_text_is_linear_on_hostile_input(hostile):
-    started = time.monotonic()
+    started = time.process_time()  # CPU time: a loaded machine does not fail it
     sources.html_to_text(hostile)
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
 
 
 class _Frozen(datetime):
