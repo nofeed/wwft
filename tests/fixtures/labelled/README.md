@@ -1,7 +1,9 @@
 # ML1 labelled set
 
-- Public set (`listings.jsonl`): real listings from Lever (Prima, Musixmatch), Greenhouse (ShopFully), Workable (Moneyfarm, Cleafy), Arbeitnow and Remotive, fetched through wwft's adapters or the ATS's documented public JSON API. One JSON object per line: `{id, source, url, language, tech, text, labels}`.
-- Private set (`private/adzuna.jsonl`, git-ignored, never committed): Adzuna Italy listings in the same schema. Adzuna's terms have not been checked for republishing, so the text stays local. Tests that read it skip when it is absent. Numbers from it are owner-reproducible only: rebuild with the adapter and your own Adzuna key.
+- Public set (`listings.jsonl`): real listings that employers publish on their own ATS boards: Lever (Prima, Musixmatch), Greenhouse (ShopFully) and Workable (Moneyfarm, Cleafy), fetched through wwft's adapters or the ATS's documented public JSON API. One JSON object per line: `{id, source, url, fetched, language, tech, text, labels}`. `fetched` is the day the set was built (2026-12-09 for the first 45; fetch times were not recorded before).
+- The ad text belongs to the employers. It is here only to measure extraction; an employer who asks for its listings to be removed gets them removed within 7 days.
+- Aggregator listings stay out of the public set: Arbeitnow's and Remotive's terms forbid republishing them (source terms rulings, 10 Dec). Their records are in `private/arbeitnow.jsonl` and `private/remotive.jsonl`, git-ignored like the Adzuna file.
+- Private sets (`private/*.jsonl`, git-ignored, never committed; numbers from them are reported only, never a pass bar): Adzuna Italy listings in the same schema. Adzuna's terms have not been checked for republishing, so the text stays local. Tests that read it skip when it is absent. Numbers from it are owner-reproducible only: rebuild with the adapter and your own Adzuna key.
 - The public set has only 5 Italian-language ads, all Prima (the seed boards publish almost nothing else in Italian). Italian evaluation relies on the private file.
 - `text` is what a reader of the page sees, plain text, bullets as `- ` lines. Per source:
   - Lever: title, `descriptionPlain`, each list (heading line, then `- ` items), `Salary: <pay as the page words it>` from `salaryRange`, then the closing block (`additionalPlain`). Checked against the hosted pages.
