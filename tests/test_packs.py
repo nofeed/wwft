@@ -57,7 +57,8 @@ def test_the_italy_pack():
     assert "backend" in pack.family_ids()
     assert pack.salary and (pack.salary.currency, pack.salary.term) == ("EUR", "RAL")
     assert {"S.p.A.", "S.r.l.", "Srl", "S.a.s.", "S.n.c.", "S.c.a.r.l."} <= set(pack.legal_suffixes)
-    assert "per conto di" in pack.agency_phrases and pack.agency_names == []
+    assert "azienda cliente" in pack.agency_phrases and "per conto di" not in pack.agency_phrases
+    assert "Adecco" in pack.agency_names
     assert "smart working" in pack.work_mode_phrases.hybrid
     regions = [place for place in pack.places if place.region is None]
     capitals = [place for place in pack.places if place.region is not None]

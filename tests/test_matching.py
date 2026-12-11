@@ -6,6 +6,7 @@ import respx
 from conftest import RESUMES
 
 from wwft import embeddings, rank
+from wwft.extraction import extract
 from wwft.onboarding import import_resume
 from wwft.search import SearchFilters, search_jobs
 from wwft.settings import (
@@ -17,7 +18,7 @@ from wwft.settings import (
     set_setting,
     undo_change,
 )
-from wwft.skills import canonical, required_section, required_stack
+from wwft.skills import canonical
 
 TODAY = date.today().isoformat()
 
@@ -204,23 +205,16 @@ def test_job_text_is_title_plus_the_first_500_characters():
     assert embeddings.job_text(job, embeddings.E5_SMALL).startswith("passage: Backend")
 
 
-@pytest.mark.parametrize(
-    ("description", "section"),
-    [
-        ("About us. Requirements: Go, SQL. Nice to have: Rust.", ": Go, SQL. "),
-        ("Requisiti: Java. Costituisce un plus: Go", ": Java. "),
-        ("No headings here, just Go.", ""),
-    ],
-)
-def test_required_section(description, section):
-    assert required_section(description) == section
+def _required_stack(title, description):
+    found = extract({"title": title, "company": None, "description": description})
+    return {skill.id for skill in found.primary_stack}
 
 
 def test_required_stack_reads_title_and_requirements_only():
-    assert required_stack("Backend (Go)", "") == {"go"}
-    assert required_stack("Backend", "Requirements: PHP. Nice to have: Go") == {"php"}
-    assert required_stack("Backend", "We love Go.") == set()
-    assert required_stack("Go-to-market Manager", "") == set()
+    assert _required_stack("Backend (Go)", "") == {"go"}
+    assert _required_stack("Backend", "Requirements: PHP. Nice to have: Go") == {"php"}
+    assert _required_stack("Backend", "We love Go.") == set()
+    assert _required_stack("Go-to-market Manager", "") == set()
 
 
 def test_skills_setting_uses_canonical_names(store):

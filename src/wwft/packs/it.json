@@ -33,12 +33,27 @@
     "Unipersonale"
   ],
   "agency_phrases": [
-    "per conto di",
     "azienda cliente",
     "importante azienda cliente",
     "per nostro cliente"
   ],
-  "agency_names": [],
+  "agency_names": [
+    "Adecco",
+    "Randstad",
+    "Manpower",
+    "Gi Group",
+    "Openjobmetis",
+    "Lavoropiù",
+    "Generazione Vincente",
+    "Umana",
+    "Synergie",
+    "Hays",
+    "Jobgether",
+    "Experis",
+    "Michael Page",
+    "Page Personnel",
+    "Robert Walters"
+  ],
   "remote_search_words": ["remoto", "remote", "telelavoro"],
   "work_mode_phrases": {
     "remote": [

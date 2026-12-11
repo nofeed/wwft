@@ -3,26 +3,13 @@
 import re
 
 from wwft.claims import Claim
+from wwft.extraction.vocabulary import CODE_BY_NAME
 from wwft.packs import RoleFamily, family_hits
 from wwft.skills import find_skills
 
 HEADER_LINES = 15
 MAX_ROLE_FAMILIES = 4
 
-LANGUAGE_NAMES = {
-    "en": ("english", "inglese"),
-    "it": ("italian", "italiano", "italiana"),
-    "fr": ("french", "francese"),
-    "de": ("german", "tedesco"),
-    "es": ("spanish", "spagnolo"),
-    "pt": ("portuguese", "portoghese"),
-    "nl": ("dutch", "olandese"),
-    "ru": ("russian", "russo"),
-    "zh": ("chinese", "cinese"),
-    "ja": ("japanese", "giapponese"),
-    "ar": ("arabic", "arabo"),
-}
-CODE_BY_NAME = {name: code for code, names in LANGUAGE_NAMES.items() for name in names}
 _LANG = "|".join(sorted(CODE_BY_NAME, key=len, reverse=True))
 _NATIVE = r"native(?: speaker)?|mother tongue|madrelingua|lingua madre"
 _LEVEL = rf"[ABC][12]|{_NATIVE}"
