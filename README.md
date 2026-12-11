@@ -4,7 +4,7 @@ A local job-search MCP server. It reads your resume, keeps your preferences and 
 sources whose terms allow API access, so Claude can find jobs for you in one merged list.
 Everything stays on your machine; no LLM API key is needed.
 
-Status: Phase 1a. Search across Adzuna, Remotive, Arbeitnow and Lever career pages works; saved
+Status: Phase 1a. Search across Adzuna, Remotive, Arbeitnow and Lever works; saved
 searches, job tracking and resume-based ranking come next.
 
 ## Install and set up
@@ -87,7 +87,7 @@ the next search result with its undo.
 | [Adzuna](https://developer.adzuna.com/) | Your market countries, live search | Free `app_id` and `app_key` |
 | [Remotive](https://remotive.com) | Remote jobs; fetched at most every 6 hours and searched locally | None |
 | [Arbeitnow](https://www.arbeitnow.com) | Remote jobs from its mostly German board; cached 6 hours | None |
-| Lever career pages | The Italian companies seeded in the `it` pack, plus your `companies` | None |
+| Lever | The Italian companies seeded in the `it` pack, plus your `companies` | None |
 
 Adzuna rows are pointers: Adzuna shares only a summary of each ad, so wwft keeps no ad text, labels
 every row "Adzuna" linked to adzuna.it, and flags it as not checked for spoken languages, experience,
@@ -129,6 +129,9 @@ field, the first one stated: the employer's own board (Lever today) first, then 
 If two listings state different work modes, salaries or contract types, the job is flagged "sources
 disagree" until they agree again, and `get_job` shows each source's values. "Milano" and "Milano,
 Lombardia" are one place.
+
+Not covered in 0.1.0: public-sector jobs. Public competitions (concorsi pubblici on inPA or in the
+Gazzetta Ufficiale) are not searched; an inPA source may follow after a check of its terms.
 
 The MCP server and the CLI can run at the same time: rate limits and upgrades are shared through the
 database. Before an upgrade changes the database, wwft copies it to `wwft.db.bak-<version>` next to it.

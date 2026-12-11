@@ -4,17 +4,15 @@ import re
 from datetime import date
 from typing import Any
 
-from wwft import skills
+from wwft import jobs, skills
 
 KEYWORDS, SEMANTIC, RECENCY = 0.55, 0.35, 0.10
 NEUTRAL = 0.5
 FRESH_DAYS, STALE_DAYS = 14, 120
 
 
-def recency(posted_at: str | None, today: date) -> float:
-    if not posted_at:
-        return NEUTRAL
-    age = (today - date.fromisoformat(posted_at)).days
+def recency(day: str, today: date) -> float:
+    age = (today - date.fromisoformat(day)).days
     return min(1.0, max(0.0, (STALE_DAYS - age) / (STALE_DAYS - FRESH_DAYS)))
 
 
@@ -44,7 +42,7 @@ def scaled(values: dict[int, float]) -> dict[int, float]:
 
 def score(job: dict[str, Any], mine: set[str], semantic: float, today: date) -> dict[str, Any]:
     keyword, matched, missing = keyword_match(job, mine)
-    total = KEYWORDS * keyword + SEMANTIC * semantic + RECENCY * recency(job["posted_at"], today)
+    total = KEYWORDS * keyword + SEMANTIC * semantic + RECENCY * recency(jobs.age_day(job), today)
     return {
         "score": round(100 * total),
         "matched_skills": [skills.display(s) for s in matched],

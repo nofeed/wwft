@@ -3,12 +3,14 @@
 import json
 import re
 import sqlite3
+from datetime import date
 from typing import Any
 
 from wwft.claims import normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
+from wwft.messages import Message
 from wwft.packs import WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode
 
@@ -143,19 +145,25 @@ def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
     return merged
 
 
+def _iso(day: date | None) -> str | None:
+    return day.isoformat() if day else None
+
+
 def _job_id(conn: sqlite3.Connection, job: Job, key: str, seen_at: str) -> int:
-    posted = job.posted_at.isoformat() if job.posted_at else None
+    posted, updated = _iso(job.posted_at), _iso(job.updated_at)
     row = conn.execute("SELECT * FROM jobs WHERE dedupe_key = ?", (key,)).fetchone()
     if row:
         earliest = min(filter(None, (row["posted_at"], posted)), default=None)
+        latest = max(filter(None, (row["updated_at"], updated)), default=None)
         conn.execute(
-            "UPDATE jobs SET last_seen_at = ?, posted_at = ? WHERE id = ?", (seen_at, earliest, row["id"])
+            "UPDATE jobs SET last_seen_at = ?, posted_at = ?, updated_at = ? WHERE id = ?",
+            (seen_at, earliest, latest, row["id"]),
         )
         return int(row["id"])
     cursor = conn.execute(
-        "INSERT INTO jobs (dedupe_key, title, company, remote, posted_at, description, first_seen_at, "
-        "last_seen_at) VALUES (?, ?, ?, 'unknown', ?, ?, ?, ?)",
-        (key, job.title, job.company, posted, job.description, seen_at, seen_at),
+        "INSERT INTO jobs (dedupe_key, title, company, remote, posted_at, updated_at, description, "
+        "first_seen_at, last_seen_at) VALUES (?, ?, ?, 'unknown', ?, ?, ?, ?, ?)",
+        (key, job.title, job.company, posted, updated, job.description, seen_at, seen_at),
     )
     return inserted_id(cursor)
 
@@ -172,14 +180,14 @@ def save_listings(
                 "ats, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(source, source_id) DO UPDATE SET job_id = excluded.job_id, "
                 "scope = excluded.scope, raw = excluded.raw, fields = excluded.fields, "
-                "last_seen_at = excluded.last_seen_at",
+                "posted_at = coalesce(excluded.posted_at, posted_at), last_seen_at = excluded.last_seen_at",
                 (
                     job_id,
                     job.source,
                     job.source_id,
                     scope,
                     str(job.url),
-                    job.posted_at.isoformat() if job.posted_at else None,
+                    _iso(job.posted_at),
                     json.dumps(job.raw, ensure_ascii=False, default=str),
                     json.dumps(_fields(job), ensure_ascii=False),
                     info.ats is not None,
@@ -231,3 +239,37 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
         listing["fields"] = json.loads(listing["fields"] or "{}")
         jobs[listing.pop("job_id")]["listings"].append(listing)
     return list(jobs.values())
+
+
+def _first_seen_day(job: dict[str, Any]) -> str:
+    return str(job["first_seen_at"][:10])
+
+
+def age_day(job: dict[str, Any]) -> str:
+    """A job ages from its earliest date: stated, updated, or wwft's first sighting (spec 04)."""
+    return str(min(filter(None, (job["posted_at"], job["updated_at"], _first_seen_day(job)))))
+
+
+def _source_date(source: str, day: str, sources: dict[str, SourceInfo]) -> Message:
+    info = sources.get(source)  # a source no longer installed: its id, with the default kind
+    name = info.name if info else source
+    match info.date_kind if info else SourceInfo.date_kind:
+        case "posted":
+            return Message.of("search.date_posted", "posted on {source} {date}", source=name, date=day)
+        case "created":
+            return Message.of("search.date_created", "created on {source} {date}", source=name, date=day)
+        case "listed":
+            return Message.of("search.date_listed", "listed on {source} {date}", source=name, date=day)
+
+
+def dates(job: dict[str, Any], sources: dict[str, SourceInfo]) -> list[Message]:
+    """Every date of a job, labelled for what it is, earliest first."""
+    found = [
+        _source_date(item["source"], item["posted_at"], sources)
+        for item in job["listings"]
+        if item["posted_at"]
+    ]
+    if job["updated_at"]:
+        found.append(Message.of("search.date_updated", "updated {date}", date=job["updated_at"]))
+    found.append(Message.of("search.date_first_seen", "first seen by wwft {date}", date=_first_seen_day(job)))
+    return list(dict.fromkeys(sorted(found, key=lambda message: dict(message.values)["date"])))
