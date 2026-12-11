@@ -17,6 +17,97 @@
     "basis": "gross",
     "term": "RAL"
   },
+  "pay_words": {
+    "keywords": [
+      "salario",
+      "ral",
+      "retribuzione",
+      "stipendio",
+      "paga",
+      "compenso",
+      "tariffa",
+      "retributivo",
+      "retributiva"
+    ],
+    "lead": [
+      "tra",
+      "della",
+      "di",
+      "compresa",
+      "compreso",
+      "tra i",
+      "intorno ai",
+      "intorno a",
+      "commisurato all'esperienza",
+      "commisurata all'esperienza"
+    ],
+    "joins": [
+      "a",
+      "e"
+    ],
+    "open_min": [
+      "da"
+    ],
+    "open_max": [
+      "fino a"
+    ],
+    "gross": [
+      "brutto",
+      "brutta",
+      "lordo",
+      "lorda",
+      "lordi",
+      "lorde"
+    ],
+    "net": [
+      "netto",
+      "netti",
+      "nette",
+      "netta"
+    ],
+    "period_after": {
+      "year": [
+        "all'anno",
+        "annui",
+        "annuo"
+      ],
+      "hour": [
+        "all'ora",
+        "/ora"
+      ],
+      "month": [
+        "al mese",
+        "mensile",
+        "mensili"
+      ],
+      "day": [
+        "al giorno",
+        "/giorno"
+      ]
+    },
+    "period_before": {
+      "year": [
+        "annuo",
+        "annua",
+        "annuale"
+      ],
+      "day": [
+        "tariffa giornaliera"
+      ],
+      "hour": [
+        "tariffa oraria"
+      ]
+    },
+    "not_pay_after": [
+      "dipendenti"
+    ],
+    "not_pay_before": [
+      "fatturato"
+    ]
+  },
+  "age_words": [
+    "età"
+  ],
   "legal_suffixes": [
     "S.p.A.",
     "S.r.l.",
@@ -33,12 +124,30 @@
     "Unipersonale"
   ],
   "agency_phrases": [
-    "per conto di",
     "azienda cliente",
     "importante azienda cliente",
     "per nostro cliente"
   ],
-  "agency_names": [],
+  "agency_names": [
+    "Adecco",
+    "Randstad",
+    "Manpower",
+    "Gi Group",
+    "Openjobmetis",
+    "Lavoropiù",
+    "Generazione Vincente",
+    "Umana",
+    "Synergie",
+    "Hays",
+    "Jobgether",
+    "Experis",
+    "Michael Page",
+    "Page Personnel",
+    "Robert Walters",
+    "Ali Professional",
+    "Ali Lavoro",
+    "MCS"
+  ],
   "remote_search_words": ["remoto", "remote", "telelavoro"],
   "work_mode_phrases": {
     "remote": [

@@ -3,34 +3,20 @@
 import re
 
 from wwft.claims import Claim
+from wwft.extraction.vocabulary import CEFR, CODE_BY_NAME, NATIVE
 from wwft.packs import RoleFamily, family_hits
 from wwft.skills import find_skills
 
 HEADER_LINES = 15
 MAX_ROLE_FAMILIES = 4
 
-LANGUAGE_NAMES = {
-    "en": ("english", "inglese"),
-    "it": ("italian", "italiano", "italiana"),
-    "fr": ("french", "francese"),
-    "de": ("german", "tedesco"),
-    "es": ("spanish", "spagnolo"),
-    "pt": ("portuguese", "portoghese"),
-    "nl": ("dutch", "olandese"),
-    "ru": ("russian", "russo"),
-    "zh": ("chinese", "cinese"),
-    "ja": ("japanese", "giapponese"),
-    "ar": ("arabic", "arabo"),
-}
-CODE_BY_NAME = {name: code for code, names in LANGUAGE_NAMES.items() for name in names}
 _LANG = "|".join(sorted(CODE_BY_NAME, key=len, reverse=True))
-_NATIVE = r"native(?: speaker)?|mother tongue|madrelingua|lingua madre"
-_LEVEL = rf"[ABC][12]|{_NATIVE}"
+_LEVEL = rf"{CEFR}|{NATIVE}"
 # The gap between a language and its level may not cross a sentence, a list item or another language.
 _LANG_THEN_LEVEL = re.compile(
     rf"\b({_LANG})\b(?:(?!\b(?:{_LANG})\b)[^\n,;.]){{0,25}}?\b({_LEVEL})\b", re.IGNORECASE
 )
-_NATIVE_THEN_LANG = re.compile(rf"\b({_NATIVE})\b\W{{0,3}}({_LANG})\b", re.IGNORECASE)
+_NATIVE_THEN_LANG = re.compile(rf"\b({NATIVE})\b\W{{0,3}}({_LANG})\b", re.IGNORECASE)
 _LOCATION = re.compile(
     r"^[ \t*_#-]*(?:location|based in|city|sede|residenza|città|domicilio)[ \t*_]*[:\-][ \t]*(.+?)[ \t]*$",
     re.IGNORECASE | re.MULTILINE,
@@ -40,9 +26,9 @@ _REMOTE = re.compile(r"\b(?:fully remote|full remote|remote|da remoto)\b", re.IG
 
 def cefr_level(raw: str) -> str:
     """A1..C2 in upper case, any native-speaker wording as "native", anything else unchanged."""
-    if re.fullmatch(r"[ABC][12]", raw.strip(), re.IGNORECASE):
+    if re.fullmatch(CEFR, raw.strip(), re.IGNORECASE):
         return raw.strip().upper()
-    return "native" if re.fullmatch(_NATIVE, raw.strip(), re.IGNORECASE) else raw.strip()
+    return "native" if re.fullmatch(NATIVE, raw.strip(), re.IGNORECASE) else raw.strip()
 
 
 def spoken_languages(text: str) -> Claim | None:

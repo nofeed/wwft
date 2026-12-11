@@ -17,6 +17,7 @@ import wwft.search as search
 from wwft import embeddings
 from wwft.db import set_notice
 from wwft.eligibility import hiring_places
+from wwft.extraction import extract
 from wwft.jobs import dedupe_key, save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
@@ -977,8 +978,15 @@ def test_a_stack_word_in_a_title_is_a_requirement_only_for_it_roles(title, compa
     families = all_families(load_packs(["it"]))
     judge = Judge(SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today())
     job = {"title": title, "company": company, "description": ""}
-    reason = judge._stack(job, [])
+    reason = judge._stack(job | {"extraction": extract(job)}, [])
     assert (reason.render() if reason else None) == needs
+
+
+def test_a_non_tech_title_listing_python_is_never_set_aside_for_stack():
+    families = all_families(load_packs(["it"]))
+    judge = Judge(SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today())
+    job = {"title": "Marketing Analyst", "company": "Acme", "description": "Requirements: Python, SQL"}
+    assert judge._stack(job | {"extraction": extract(job)}, []) is None
 
 
 def test_a_bare_developer_title_is_not_an_other_family_for_a_marketing_search():

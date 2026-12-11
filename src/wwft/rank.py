@@ -17,7 +17,8 @@ def recency(day: str, today: date) -> float:
 
 
 def without_company(text: str, company: str | None) -> str:
-    return re.sub(rf"(?<!\w){re.escape(company)}(?!\w)", " ", text, flags=re.IGNORECASE) if company else text
+    pattern = rf"(?<!\w){re.escape(company)}(?!\w)" if company else r"(?!)"
+    return re.sub(pattern, lambda m: " " * len(m[0]), text, flags=re.IGNORECASE)
 
 
 def keyword_match(job: dict[str, Any], mine: set[str]) -> tuple[float, list[str], list[str]]:
