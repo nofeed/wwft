@@ -33,6 +33,8 @@ REMOTE_SCOPE = "remote"
 WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]
 Legality = Literal["official_api", "public_feed", "permitted_by_terms"]
 Origin = Literal["built-in", "contrib", "third-party"]
+# What a source's own job date is: posted by the employer, created in its ATS, or listed on a job board.
+DateKind = Literal["posted", "created", "listed"]
 # Search filters an adapter can apply at the source; the core applies the rest locally.
 Filter = Literal["query", "role_families", "locations", "remote", "salary_min", "posted_within_days"]
 RawJob = dict[str, Any]
@@ -91,6 +93,8 @@ class SourceInfo:
     supported_filters: frozenset[Filter] = frozenset()
     # Regions the whole feed hires from; empty when only each listing says (read per listing).
     hiring_regions: tuple[str, ...] = ()
+    # What Job.posted_at means for this source; only a source that states a posting date says "posted".
+    date_kind: DateKind = "listed"
 
     def __post_init__(self) -> None:
         if self.feed_interval and "query" in self.declared_filters:
@@ -192,7 +196,8 @@ class Job(BaseModel):
     salary_max: float | None = None
     currency: str | None = None
     employment_type: str | None = None
-    posted_at: date | None = None
+    posted_at: date | None = None  # the source's own date for the job, as its info.date_kind says
+    updated_at: date | None = None
     description: str = ""
     raw: dict[str, Any] = Field(default_factory=dict, repr=False)
 
@@ -256,6 +261,11 @@ def work_mode_note(location: str | None) -> str | None:
         return "hybrid"
     place = _OFFICE_OPTION.sub("", text).strip(" -,:/()") if _OFFICE_OPTION.search(text) else ""
     return None if _NOT_A_PLACE.fullmatch(place) or not place else f"office:{place}"
+
+
+def day_of(stamp: str | None) -> date | None:
+    """The calendar day of an ISO timestamp as the source wrote it, in its own zone."""
+    return date.fromisoformat(stamp[:10]) if stamp else None
 
 
 def html_to_text(markup: str) -> str:
@@ -348,3 +358,7 @@ def load_sources() -> tuple[dict[str, Installed], dict[str, str]]:
 
 def discover_sources() -> dict[str, Installed]:
     return load_sources()[0]
+
+
+def installed_infos() -> dict[str, SourceInfo]:
+    return {name: found.adapter.info for name, found in discover_sources().items()}

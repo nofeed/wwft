@@ -1,6 +1,5 @@
 """Adzuna job search API: live queries per country, one per location (capped per search)."""
 
-from datetime import datetime
 from typing import Any
 
 from wwft.sources import (
@@ -12,6 +11,7 @@ from wwft.sources import (
     SourceAdapter,
     SourceError,
     SourceInfo,
+    day_of,
 )
 
 API = "https://api.adzuna.com/v1/api/jobs/{country}/search/1"
@@ -91,7 +91,6 @@ class Adzuna(SourceAdapter):
         stated = str(raw.get("salary_is_predicted")) != "1"
         salary_min = raw.get("salary_min") if stated else None
         salary_max = raw.get("salary_max") if stated else None
-        created = raw.get("created")
         return Job(
             source=self.info.id,
             source_id=str(raw["id"]),
@@ -104,6 +103,6 @@ class Adzuna(SourceAdapter):
             salary_max=salary_max,
             currency=ctx.currency if salary_min or salary_max else None,
             employment_type=raw.get("contract_time"),
-            posted_at=datetime.fromisoformat(created.replace("Z", "+00:00")).date() if created else None,
+            posted_at=day_of(raw.get("created")),
             raw=raw,
         )

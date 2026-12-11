@@ -36,7 +36,7 @@ async def test_greenhouse_jobs_read_as_a_page_with_their_own_employer(source_cli
     assert (media.company, media.location, str(media.url)) == (
         "Shopfully", "Italy", "https://job-boards.greenhouse.io/shopfully/jobs/8288872",
     )  # fmt: skip
-    assert str(media.posted_at) == "2026-11-02"
+    assert (str(media.posted_at), str(media.updated_at)) == ("2026-11-02", "2026-11-26")
     assert "\n" in media.description and "<" not in media.description and "&lt;" not in media.description
 
 
@@ -231,13 +231,10 @@ async def test_a_search_returns_ats_rows_next_to_adzuna_with_the_ats_link(ready)
     )
     links = {(s["name"], s["url"]) for job in result["jobs"] for s in job["sources"]}
     assert any(
-        n == "Greenhouse career pages" and u.startswith("https://job-boards.greenhouse.io/shopfully/")
-        for n, u in links
+        n == "Greenhouse" and u.startswith("https://job-boards.greenhouse.io/shopfully/") for n, u in links
     )
-    assert any(
-        n == "Workable career pages" and u.startswith("https://apply.workable.com/j/") for n, u in links
-    )
-    assert {name for name, _ in links} >= {"Adzuna", "Lever career pages"}
+    assert any(n == "Workable" and u.startswith("https://apply.workable.com/j/") for n, u in links)
+    assert {name for name, _ in links} >= {"Adzuna", "Lever"}
     workable_boards = sum(c.ats == "workable" for c in italy().companies)
     assert routes["workable"].call_count + routes["workable_moneyfarm"].call_count == workable_boards
     again = await search_jobs(
@@ -280,19 +277,38 @@ async def test_a_search_keeps_every_posting_of_one_workable_shortcode(ready):
 
 
 @respx.mock
-async def test_workable_date_falls_back_to_created_at_cut_to_the_day(source_client):
+async def test_workable_created_at_is_never_taken_as_posted(source_client):
     posting = {"published_on": None, "created_at": "2026-11-16T10:00:00Z"}
     respx.get(WORKABLE).respond(json=_workable_board(posting))
     (job,) = await check_adapter(Workable({}, source_client), SearchQuery(company=MONEYFARM))
-    assert str(job.posted_at) == "2026-11-16"
+    assert job.posted_at is None
 
 
 @respx.mock
-async def test_greenhouse_date_falls_back_to_updated_at(source_client):
-    posting = fixture("greenhouse_shopfully.json")["jobs"][0] | {"first_published": None}
-    respx.get(GREENHOUSE).respond(json={"jobs": [posting]})
-    (job,) = await check_adapter(Greenhouse({}, source_client), SearchQuery(company=SHOPFULLY))
-    assert str(job.posted_at) == posting["updated_at"][:10]
+async def test_a_greenhouse_job_with_only_updated_at_shows_as_updated_not_posted(ready):
+    routes = mock_sources(respx.mock)
+    posting = fixture("greenhouse_shopfully.json")["jobs"][0]
+    del posting["first_published"]
+    posting |= {"title": "Backend Engineer", "location": {"name": "Milano"}}
+    routes["greenhouse_shopfully"].respond(json={"jobs": [posting]})
+    (row,) = (await search_jobs(ready, SearchFilters(sources=["greenhouse"])))["jobs"]
+    assert row["date"] == "updated 2026-11-24"
+    assert not {"posted_at", "updated_at", "first_seen_at"} & set(row)
+
+
+@respx.mock
+async def test_a_greenhouse_job_updated_long_ago_is_too_old_for_a_one_week_search(ready):
+    routes = mock_sources(respx.mock)
+    posting = fixture("greenhouse_shopfully.json")["jobs"][0]
+    del posting["first_published"]
+    posting |= {
+        "title": "Backend Engineer",
+        "location": {"name": "Milano"},
+        "updated_at": "2025-01-01T09:00:00Z",
+    }
+    routes["greenhouse_shopfully"].respond(json={"jobs": [posting]})
+    result = await search_jobs(ready, SearchFilters(sources=["greenhouse"], posted_within_days=7))
+    assert (result["jobs"], result["set_aside"]) == ([], {"more than 7 days old": 1})
 
 
 @pytest.mark.parametrize("answer", [500, 503])
