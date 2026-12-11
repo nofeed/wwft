@@ -1,6 +1,6 @@
 import asyncio
 import inspect
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -274,3 +274,63 @@ async def test_a_request_in_flight_counts_against_the_budget(store):
             client.get("https://example.test/"), client.get("https://example.test/"), return_exceptions=True
         )
     assert isinstance(first, httpx.Response) and isinstance(second, RateLimited)
+
+
+@pytest.mark.parametrize("failure", [httpx.ReadTimeout("slow"), TimeoutError()])
+@respx.mock
+async def test_a_timed_out_request_raises_timeout_error_and_marks_the_client_stopped_short(store, failure):
+    respx.get("https://example.test/").mock(side_effect=failure)
+    async with httpx.AsyncClient() as http:
+        client = RecordingClient(http, Budget(store.conn, "test", 60), "test", 10, 20)
+        assert not client.stopped_short
+        with pytest.raises(TimeoutError):
+            await client.get("https://example.test/")
+    assert client.stopped_short
+
+
+@respx.mock
+async def test_a_429_marks_the_client_stopped_short_and_blocks_the_budget(store):
+    respx.get("https://example.test/").respond(429, headers={"Retry-After": "300"})
+    budget = Budget(store.conn, "test", 60)
+    async with httpx.AsyncClient() as http:
+        client = RecordingClient(http, budget, "test", 10, 20)
+        await client.get("https://example.test/")
+        assert client.stopped_short and budget.left() == 0
+        assert 295 < (budget.next_slot() - datetime.now(UTC)).total_seconds() <= 300
+        with pytest.raises(RateLimited):
+            await client.get("https://example.test/")
+    assert Budget(store.conn, "other", 60).left() == 60
+
+
+def _log_block(store, status, at=None):
+    with store.conn:
+        store.conn.execute(
+            "INSERT INTO source_fetches (source, scope, kind, status, at) VALUES ('t', 's', 'request', ?, ?)",
+            (status, at or datetime.now(UTC).isoformat(timespec="microseconds")),
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "seconds"),
+    [
+        ("blocked:garbage", 0),
+        ("blocked:", 0),
+        ("blocked:2999-01-01T00:00:00", 0),  # no zone
+        ("blocked:9999-12-31T00:00:00+00:00", 3600),  # past the cap: the cap
+        ("blocked:2000-01-01T00:00:00+00:00", 0),  # over
+    ],
+)
+def test_a_blocked_time_is_read_defensively(store, status, seconds):
+    _log_block(store, status)
+    budget = Budget(store.conn, "t", 60)
+    assert budget.left() == (0 if seconds else 60)
+    assert abs((budget.next_slot() - datetime.now(UTC)).total_seconds() - seconds) < 5
+
+
+def test_the_longest_block_decides_and_old_ones_are_not_read(store):
+    now = datetime.now(UTC)
+    _log_block(store, "blocked:" + (now + timedelta(seconds=30)).isoformat())
+    _log_block(store, "blocked:" + (now + timedelta(seconds=300)).isoformat())
+    old = (now - timedelta(hours=2)).isoformat(timespec="microseconds")
+    _log_block(store, "blocked:" + (now + timedelta(seconds=900)).isoformat(), old)
+    assert 295 < (Budget(store.conn, "t", 60).next_slot() - now).total_seconds() <= 300

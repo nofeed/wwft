@@ -1,23 +1,24 @@
 """Lever postings API: one company's public career board per call, global or EU host."""
 
-import re
 from datetime import UTC, datetime, timedelta
-from http import HTTPStatus
 
+from wwft.packs import Company
 from wwft.sources import (
     Job,
     NormaliseContext,
+    RateLimited,
     RawJob,
     SearchQuery,
-    SourceAdapter,
     SourceError,
     SourceInfo,
     WorkMode,
     html_to_text,
     stated_region,
 )
+from wwft.sources.ats import BoardAdapter
 
 HOSTS = {"global": "https://api.lever.co", "eu": "https://api.eu.lever.co"}
+PAGE_SIZE = 100
 WORKPLACE: dict[str, WorkMode] = {
     "remote": "remote",
     "hybrid": "hybrid",
@@ -26,7 +27,7 @@ WORKPLACE: dict[str, WorkMode] = {
 }
 
 
-class Lever(SourceAdapter):
+class Lever(BoardAdapter):
     info = SourceInfo(
         id="lever",
         name="Lever career pages",
@@ -44,27 +45,44 @@ class Lever(SourceAdapter):
         feed_interval=timedelta(hours=6),
     )
 
+    @staticmethod
+    def _hosts(company: Company) -> list[str]:
+        return [HOSTS[company.region]] if company.region else list(HOSTS.values())
+
+    async def _postings(self, host: str, slug: str, skip: int) -> list[RawJob] | None:
+        params = {"mode": "json", "limit": PAGE_SIZE, "skip": skip}
+        return await self.fetch_json(f"{host}/v0/postings/{slug}", params)
+
     async def search(self, query: SearchQuery) -> list[RawJob]:
-        if query.company is None:
-            raise SourceError("Lever needs a company board")
-        region = query.company.region
-        for host in [HOSTS[region]] if region else HOSTS.values():
-            response = await self.client.get(
-                f"{host}/v0/postings/{query.company.slug}", params={"mode": "json"}
-            )
-            if response.status_code != HTTPStatus.NOT_FOUND:
-                response.raise_for_status()
-                postings: list[RawJob] = response.json()
-                return postings
-        raise SourceError(f"no Lever board named {query.company.slug!r}")
+        company = self.board(query.company)
+        for host in self._hosts(company):
+            postings = await self._postings(host, company.slug, 0)
+            if postings is None:
+                continue
+            page = postings
+            while len(page) == PAGE_SIZE and self.client.budget_left():
+                try:
+                    page = await self._postings(host, company.slug, len(postings)) or []
+                except (TimeoutError, RateLimited):  # keep the pages already fetched
+                    break
+                postings += page
+            return postings
+        raise SourceError(f"no Lever board named {company.slug!r}")
+
+    async def get(self, source_id: str, ctx: NormaliseContext) -> RawJob | None:
+        company = self.board(ctx.company)
+        for host in self._hosts(company):
+            posting: RawJob | None = await self.fetch_json(f"{host}/v0/postings/{company.slug}/{source_id}")
+            if posting is not None:
+                return posting
+        return None
 
     @staticmethod
     def _page_text(raw: RawJob) -> str:
         """What the hosted page shows: the body, each list (heading, then `- ` items), the closing text."""
         parts = [raw.get("descriptionPlain") or ""]
         for section in raw.get("lists") or []:
-            items = re.findall(r"<li[^>]*>(.*?)</li>", section.get("content") or "", flags=re.DOTALL)
-            parts += [section.get("text") or "", *(f"- {html_to_text(item)}" for item in items)]
+            parts += [section.get("text") or "", html_to_text(section.get("content") or "")]
         parts.append(raw.get("additionalPlain") or "")
         return "\n".join(part for part in parts if part)
 
@@ -79,7 +97,7 @@ class Lever(SourceAdapter):
             source_id=raw["id"],
             url=raw["hostedUrl"],
             title=raw["text"],
-            company=ctx.company.name if ctx.company else None,
+            company=self.employer_hint(raw, ctx),
             location=categories.get("location"),
             country=raw.get("country"),
             remote=workplace,
