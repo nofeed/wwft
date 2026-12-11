@@ -4,7 +4,16 @@ from dataclasses import dataclass
 from typing import Any
 
 # locale -> code -> text; a code a catalog lacks falls back to the call site's English default.
-CATALOGS: dict[str, dict[str, str]] = {"en": {}}
+CATALOGS: dict[str, dict[str, str]] = {
+    "en": {},
+    "it": {
+        "search.date_posted": "pubblicato su {source} il {date}",
+        "search.date_created": "creato su {source} il {date}",
+        "search.date_listed": "inserito su {source} il {date}",
+        "search.date_updated": "aggiornato il {date}",
+        "search.date_first_seen": "visto da wwft per la prima volta il {date}",
+    },
+}
 LOCALE = "en"
 
 

@@ -87,9 +87,7 @@ class ResultRow(BaseModel):
     remote: str
     work_mode_evidence: list[str] | None
     salary: str | None
-    posted_at: str | None
-    updated_at: str | None = None
-    first_seen_at: str | None = None  # when wwft first saw the job
+    date: str  # the job's earliest date, labelled for what it is
     sources: list[SourceLink]
     flags: list[str]
     score: int | None = None

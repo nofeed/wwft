@@ -2,9 +2,12 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from wwft import messages
 from wwft.budget import Budget, record_fetch
 from wwft.jobs import (
+    age_day,
     current_job_ids,
+    dates,
     dedupe_key,
     load_jobs,
     matching_ids,
@@ -15,8 +18,14 @@ from wwft.jobs import (
 from wwft.sources import Job
 from wwft.sources.adzuna import Adzuna
 from wwft.sources.arbeitnow import Arbeitnow
+from wwft.sources.greenhouse import Greenhouse
 from wwft.sources.lever import Lever
 from wwft.sources.remotive import Remotive
+from wwft.sources.workable import Workable
+
+INFOS = {
+    adapter.info.id: adapter.info for adapter in (Adzuna, Arbeitnow, Greenhouse, Lever, Remotive, Workable)
+}
 
 
 def _listing(source, **fields):
@@ -51,6 +60,53 @@ def test_a_job_keeps_the_earliest_posted_and_the_latest_updated_date(store):
     _save(store, Lever.info, _listing("lever", posted_at=date(2026, 11, 12), updated_at=date(2026, 11, 25)))
     _save(store, Lever.info, _listing("lever"))
     assert (_job(store)["posted_at"], _job(store)["updated_at"]) == ("2026-11-10", "2026-11-25")
+
+
+def _dates(store, infos=INFOS):
+    return [message.render() for message in dates(_job(store), infos)]
+
+
+@pytest.mark.parametrize(
+    ("adapter", "verb"),
+    [(Greenhouse, "posted"), (Workable, "posted"), (Lever, "created"), (Adzuna, "listed"),
+     (Arbeitnow, "listed"), (Remotive, "listed")],
+)  # fmt: skip
+def test_each_source_date_is_labelled_for_what_it_is(store, adapter, verb):
+    _save(store, adapter.info, _listing(adapter.info.id, posted_at=date(2026, 11, 10)))
+    assert _dates(store) == [f"{verb} on {adapter.info.name} 2026-11-10", "first seen by wwft 2026-12-04"]
+
+
+def test_dates_run_earliest_first_and_age_is_the_earlier_of_source_date_and_first_sighting(store):
+    _save(
+        store,
+        Greenhouse.info,
+        _listing("greenhouse", posted_at=date(2026, 12, 6), updated_at=date(2026, 12, 1)),
+    )
+    assert _dates(store) == [
+        "updated 2026-12-01", "first seen by wwft 2026-12-04", "posted on Greenhouse career pages 2026-12-06",
+    ]  # fmt: skip
+    assert age_day(_job(store)) == "2026-12-04"
+    _save(store, Adzuna.info, _listing("adzuna", posted_at=date(2026, 11, 30)))
+    assert age_day(_job(store)) == "2026-11-30"
+
+
+def test_a_source_no_longer_installed_gives_its_date_no_label(store):
+    _save(store, Lever.info, _listing("lever", posted_at=date(2026, 11, 10)))
+    assert _dates(store, {}) == ["first seen by wwft 2026-12-04"]
+
+
+def test_dates_read_in_italian(store, monkeypatch):
+    monkeypatch.setattr(messages, "LOCALE", "it")
+    _save(store, Lever.info, _listing("lever", posted_at=date(2026, 11, 10), updated_at=date(2026, 11, 20)))
+    _save(store, Adzuna.info, _listing("adzuna", posted_at=date(2026, 11, 12)))
+    _save(store, Greenhouse.info, _listing("greenhouse", posted_at=date(2026, 11, 14)))
+    assert _dates(store) == [
+        "creato su Lever career pages il 2026-11-10",
+        "inserito su Adzuna il 2026-11-12",
+        "pubblicato su Greenhouse career pages il 2026-11-14",
+        "aggiornato il 2026-11-20",
+        "visto da wwft per la prima volta il 2026-12-04",
+    ]
 
 
 def test_aggregators_that_disagree_keep_the_first_value_and_say_so(store):

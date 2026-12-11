@@ -280,11 +280,11 @@ async def test_a_search_keeps_every_posting_of_one_workable_shortcode(ready):
 
 
 @respx.mock
-async def test_workable_date_falls_back_to_created_at_cut_to_the_day(source_client):
+async def test_workable_created_at_is_never_taken_as_posted(source_client):
     posting = {"published_on": None, "created_at": "2026-11-16T10:00:00Z"}
     respx.get(WORKABLE).respond(json=_workable_board(posting))
     (job,) = await check_adapter(Workable({}, source_client), SearchQuery(company=MONEYFARM))
-    assert str(job.posted_at) == "2026-11-16"
+    assert job.posted_at is None
 
 
 @respx.mock
@@ -295,8 +295,8 @@ async def test_a_greenhouse_job_with_only_updated_at_shows_as_updated_not_posted
     posting |= {"title": "Backend Engineer", "location": {"name": "Milano"}}
     routes["greenhouse_shopfully"].respond(json={"jobs": [posting]})
     (row,) = (await search_jobs(ready, SearchFilters(sources=["greenhouse"])))["jobs"]
-    today = datetime.now(UTC).date().isoformat()
-    assert (row["posted_at"], row["updated_at"], row["first_seen_at"]) == (None, "2026-11-24", today)
+    assert row["date"] == "updated 2026-11-24"
+    assert not {"posted_at", "updated_at", "first_seen_at"} & set(row)
 
 
 @pytest.mark.parametrize("answer", [500, 503])

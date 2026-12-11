@@ -33,6 +33,7 @@ class Greenhouse(BoardAdapter):
         rate_limit_per_minute=60,
         ats="greenhouse",
         feed_interval=timedelta(hours=6),
+        date_kind="posted",
     )
     employer_key = "company_name"
 

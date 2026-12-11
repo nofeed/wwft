@@ -60,7 +60,7 @@ from wwft.sources import (
     SearchQuery,
     SourceAdapter,
     SourceInfo,
-    discover_sources,
+    installed_infos,
     load_sources,
     market_of,
     normalise_context,
@@ -448,14 +448,14 @@ class Judge:
 
     def _age(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         days = self.filters.posted_within_days
-        if days is None or not job["posted_at"]:
+        if days is None:
             return None
-        cutoff = self.today - timedelta(days=days)
-        old = date.fromisoformat(job["posted_at"]) < cutoff
-        return Message.of("job.too_old", "posted more than {days} days ago", days=days) if old else None
+        old = date.fromisoformat(jobs.age_day(job)) < self.today - timedelta(days=days)
+        return Message.of("job.too_old", "more than {days} days old", days=days) if old else None
 
 
-def _row(job: dict[str, Any], flags: list[Message], names: dict[str, str]) -> dict[str, Any]:
+def _row(job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInfo]) -> dict[str, Any]:
+    names = {name: info.name for name, info in sources.items()}
     source = ", ".join(dict.fromkeys(names.get(item["source"], item["source"]) for item in job["listings"]))
     if not job["description"]:  # checked here, where the source's name is known
         flags = [Message.of("job.ad_text_unavailable", AD_TEXT_UNAVAILABLE, source=source), *flags]
@@ -479,9 +479,7 @@ def _row(job: dict[str, Any], flags: list[Message], names: dict[str, str]) -> di
         "remote": job["remote"],
         "work_mode_evidence": job["remote_evidence"],
         "salary": salary,
-        "posted_at": job["posted_at"],
-        "updated_at": job["updated_at"],
-        "first_seen_at": job["first_seen_at"][:10],
+        "date": jobs.dates(job, sources)[0].render(),
         "sources": [
             {"name": names.get(item["source"], item["source"]), "url": item["url"]}
             for item in job["listings"]
@@ -680,7 +678,7 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
 
 @stage("normalise")
 async def _normalise(_: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
-    loaded = sorted(jobs.load_jobs(ctx.store.conn, ctx.ids), key=lambda j: j["posted_at"] or "", reverse=True)
+    loaded = sorted(jobs.load_jobs(ctx.store.conn, ctx.ids), key=jobs.age_day, reverse=True)
     return [Candidate(job) for job in loaded]
 
 
@@ -713,7 +711,7 @@ async def _score(candidates: list[Candidate], ctx: PipelineContext) -> list[Cand
 async def _present(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
     for c in candidates:  # Candidate.row is what search_jobs returns, and only this stage builds it
         if not c.set_aside:
-            c.row = ResultRow(**_row(c.job, c.flags, ctx.names), **c.score)
+            c.row = ResultRow(**_row(c.job, c.flags, ctx.sources), **c.score)
     return candidates
 
 
@@ -726,10 +724,10 @@ async def run_search(store: Store, requested: SearchFilters) -> tuple[SearchFilt
     filters, applied = _apply_preferences(store, requested)
     reports = await _fetch(store, filters, packs, families)
     served = [(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "cached", "partial")]
-    found = discover_sources()
+    infos = installed_infos()
     by_scope = {key: jobs.current_job_ids(store.conn, *key) for key in served}
     ids = set().union(*by_scope.values())
-    searched = {key: found[key[0]].adapter.info.filters_for(key[1]) for key in served}
+    searched = {key: infos[key[0]].filters_for(key[1]) for key in served}
     queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
     ctx = PipelineContext(
         store,
@@ -737,7 +735,7 @@ async def run_search(store: Store, requested: SearchFilters) -> tuple[SearchFilt
         ids,
         _judge(store, filters, packs, queried),
         families,
-        {name: installed.adapter.info.name for name, installed in found.items()},
+        infos,
     )
     candidates = await pipeline.run(ctx)
     kept = [c.row.output() for c in candidates if c.row]

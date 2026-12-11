@@ -33,6 +33,7 @@ from wwft.settings import (
     setup_complete,
     undo_change,
 )
+from wwft.sources import installed_infos
 
 ALWAYS_ALLOWED = frozenset({"setup", "update_preferences", "undo_change", "status"})
 SETUP_REQUIRED = "wwft is not set up yet: run `wwft init` in a terminal, or call the `setup` tool."
@@ -214,12 +215,13 @@ def get_config(profile: str | None = None, search: str | None = None) -> dict[st
 
 
 def get_job(job_id: int) -> dict[str, Any]:
-    """Full detail for one job: description, salary, every source listing with its link and dates."""
+    """Full detail for one job: description, salary, every source listing with its link, and every date
+    labelled for what it is."""
     with open_store() as store:
         found = jobs.load_jobs(store.conn, {job_id})
     if not found:
         raise ToolError(f"no job with id {job_id}")
-    return found[0]
+    return found[0] | {"dates": [message.render() for message in jobs.dates(found[0], installed_infos())]}
 
 
 def list_sources() -> dict[str, list[dict[str, Any]]]:

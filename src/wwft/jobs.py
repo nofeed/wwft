@@ -10,6 +10,7 @@ from wwft.claims import normalize
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
+from wwft.messages import Message
 from wwft.packs import WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode
 
@@ -238,3 +239,32 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
         listing["fields"] = json.loads(listing["fields"] or "{}")
         jobs[listing.pop("job_id")]["listings"].append(listing)
     return list(jobs.values())
+
+
+def age_day(job: dict[str, Any]) -> str:
+    """A job ages from the earlier of its source date and wwft's first sighting (spec 04)."""
+    seen: str = job["first_seen_at"][:10]
+    return min(job["posted_at"] or seen, seen)
+
+
+def _source_date(info: SourceInfo, day: str) -> Message:
+    match info.date_kind:
+        case "posted":
+            return Message.of("search.date_posted", "posted on {source} {date}", source=info.name, date=day)
+        case "created":
+            return Message.of("search.date_created", "created on {source} {date}", source=info.name, date=day)
+        case "listed":
+            return Message.of("search.date_listed", "listed on {source} {date}", source=info.name, date=day)
+
+
+def dates(job: dict[str, Any], sources: dict[str, SourceInfo]) -> list[Message]:
+    """Every date of a job, labelled for what it is, earliest first; a removed source's date has no label."""
+    stated = [
+        (item["posted_at"], sources.get(item["source"])) for item in job["listings"] if item["posted_at"]
+    ]
+    found = [_source_date(info, day) for day, info in stated if info]
+    if job["updated_at"]:
+        found.append(Message.of("search.date_updated", "updated {date}", date=job["updated_at"]))
+    seen = job["first_seen_at"][:10]
+    found.append(Message.of("search.date_first_seen", "first seen by wwft {date}", date=seen))
+    return list(dict.fromkeys(sorted(found, key=lambda message: dict(message.values)["date"])))

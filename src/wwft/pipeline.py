@@ -9,6 +9,7 @@ from wwft.contracts import ResultRow, SearchFilters
 from wwft.messages import Message
 from wwft.packs import RoleFamily
 from wwft.settings import Store
+from wwft.sources import SourceInfo
 
 if TYPE_CHECKING:
     from wwft.search import Judge
@@ -31,7 +32,7 @@ class PipelineContext:
     ids: set[int]
     judge: "Judge"
     families: list[RoleFamily]
-    names: dict[str, str]  # source id -> display name
+    sources: dict[str, SourceInfo]  # every installed source by id
     ranking: dict[str, str] = field(default_factory=dict)  # what the score stage reports about itself
 
 

@@ -62,7 +62,8 @@ def test_a_locale_catalog_replaces_the_default_without_touching_the_call_site(mo
 def test_result_row_leaves_unfilled_fields_out_and_carries_the_new_ones():
     base = {
         "id": 1, "title": "T", "company": None, "location": None, "remote": "remote",
-        "work_mode_evidence": None, "salary": None, "posted_at": None, "sources": [], "flags": [],
+        "work_mode_evidence": None, "salary": None, "date": "first seen by wwft 2026-12-04", "sources": [],
+        "flags": [],
     }  # fmt: skip
     assert list(ResultRow(**base).output()) == list(base)
     assert ResultRow(**base).output() == base
@@ -216,7 +217,7 @@ class _Judge:
 @pytest.fixture
 def stub_stages(monkeypatch):
     monkeypatch.setattr(pipeline, "STAGES", dict.fromkeys(pipeline.STAGE_ORDER, pipeline.pass_through))
-    ctx = SimpleNamespace(judge=_Judge(), names={})
+    ctx = SimpleNamespace(judge=_Judge(), sources={})
 
     @pipeline.stage("normalise")
     async def normalise(_, ctx):

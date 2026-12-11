@@ -51,6 +51,7 @@ class Workable(BoardAdapter):
         rate_limit_per_minute=20,
         ats="workable",
         feed_interval=timedelta(hours=6),
+        date_kind="posted",
     )
     employer_key = "account_name"
 
@@ -86,7 +87,7 @@ class Workable(BoardAdapter):
             country=places.get("countryCode"),
             remote="remote" if raw.get("telecommuting") else "unknown",
             employment_type=raw.get("employment_type") or None,
-            posted_at=day_of(raw.get("published_on") or raw.get("created_at")),
+            posted_at=day_of(raw.get("published_on")),
             raw=raw,
             description=html_to_text(raw.get("description") or ""),
         )

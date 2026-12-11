@@ -43,6 +43,7 @@ class Lever(BoardAdapter):
         rate_limit_per_minute=60,
         ats="lever",
         feed_interval=timedelta(hours=6),
+        date_kind="created",
     )
 
     @staticmethod
