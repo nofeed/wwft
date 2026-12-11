@@ -26,6 +26,19 @@ def run(description: str, title: str = "Engineer", company: str | None = None):
         ("Jahreszielgehalt von bis zu 100.000 €", (None, 100000, "EUR", "year", None, False)),
         ("Compensation EUR 75,000–92,000 per year", (75000, 92000, "EUR", "year", None, False)),
         ("Tariffa 450 €/giorno", (450, 450, "EUR", "day", None, False)),
+        ("RAL compresa tra €25.000 e €30.000", (25000, 30000, "EUR", "year", "gross", True)),
+        ("RAL € 45/55.000", (45000, 55000, "EUR", "year", "gross", True)),
+        ("inquadramento retributivo tra i 25/29.000€", (25000, 29000, "EUR", "year", None, False)),
+        (
+            "pacchetto retributivo commisurato all'esperienza (intorno ai 130.000,00 €)",
+            (130000, 130000, "EUR", "year", None, False),
+        ),
+        ("Range retributivo: 23.000€ - 26.000€", (23000, 26000, "EUR", "year", None, False)),
+        ("Retribuzione: € 1.600 netti al mese", (1600, 1600, "EUR", "month", "net", False)),
+        (
+            "Range retributivo: € 22.000 –€ 25.000 lordi annui",
+            (22000, 25000, "EUR", "year", "gross", False),
+        ),
     ],
 )
 def test_salary_forms(text, expected):

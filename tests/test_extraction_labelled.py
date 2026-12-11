@@ -3,14 +3,15 @@ from support.labelled import PUBLIC, evaluate, job_of, load, report
 
 from wwft.extraction import extract, listing_text
 
-# field: (precision target, recall floor, fewest said, fewest labelled). Measured recall is 91-100% on salary
-# and 91-94% on contract_type; the floors sit below it so a field that goes silent fails, not a tuning step.
-TARGETS = {"salary": (0.95, 0.8, 30, 30), "contract_type": (0.95, 0.75, 8, 8)}
+# field: (precision target, recall floor, fewest said, fewest labelled). The floor sits below the measured
+# recall so a field that goes silent fails, not a tuning step.
+TARGETS = {"salary": (0.95, 0.8, 30, 30)}
 MEAN_MILLISECONDS = 250
 REQUIRED_LANGUAGE_PRECISION = 0.9  # the pass bar; measured 92%
 REQUIRED_LANGUAGE_MINIMUM = 30
-# Reported only: skills.requirement has no pass bar.
+# Reported only: contract_type until T3 makes it multi-valued; skills.requirement has no pass bar.
 REPORTED_ONLY = (
+    "contract_type",
     "spoken_languages.marker",
     "skills.requirement",
     "skills.required",

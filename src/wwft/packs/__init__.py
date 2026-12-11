@@ -119,6 +119,11 @@ class MarketPack(BaseModel):
     remote_search_words: list[NonEmpty] = Field(default_factory=list)
     places: list[Place] = Field(default_factory=list)
     salary: SalaryConvention | None = None
+    # Words extraction reads pay by: a salary word, the words between it and the amount, gross and net.
+    salary_words: list[NonEmpty] = Field(default_factory=list)
+    salary_lead_words: list[NonEmpty] = Field(default_factory=list)
+    gross_words: list[NonEmpty] = Field(default_factory=list)
+    net_words: list[NonEmpty] = Field(default_factory=list)
     places_source: str | None = None
     # More names for core's countries and hiring regions (country code or region id -> names).
     region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
@@ -166,7 +171,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     )
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
-        "remote_search_words",
+        "remote_search_words", "salary_words", "salary_lead_words", "gross_words", "net_words",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {

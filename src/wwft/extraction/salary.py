@@ -2,8 +2,12 @@
 
 import re
 from bisect import bisect_right
+from collections.abc import Callable
+from functools import cache
 
 from wwft.extraction.models import Salary, SalaryPeriod
+from wwft.extraction.vocabulary import any_of
+from wwft.packs import MarketPack, installed_packs
 
 _CODES = {
     "€": "EUR",
@@ -31,18 +35,15 @@ def _amount(n: str) -> str:
 
 _AMOUNTS = re.compile(
     rf"(?:(?P<open>{'|'.join(sorted(_OPEN_MIN | _OPEN_MAX))})\s+)?{_amount('a')}"
-    rf"(?:(?:\s*[-–—]\s*|\s+(?:to|bis|a|e|and)\s+){_amount('b')})?",
+    rf"(?:(?:\s*[-–—]\s*|/|\s+(?:to|bis|a|e|and)\s+){_amount('b')})?",
     re.IGNORECASE,
 )
-_KEYWORD = re.compile(
-    r"(?<!\w)(?:\w*gehalt|salary|salario|salaire|compensation|pay|wage|ral|retribuzione|stipendio|paga|"
+_KEYWORD = (
+    r"\w*gehalt|salary|salario|salaire|compensation|pay|wage|ral|retribuzione|stipendio|paga|"
     r"compenso|remuneration|range[sd]?|ranging|base|day rate|daily rate|hourly rate|tariffa|tagessatz|"
-    r"stundensatz)(?![a-z])",
-    re.IGNORECASE,
+    r"stundensatz"
 )
-_AFTER_KEYWORD = re.compile(
-    r"(?:[\W_]|ote|is|of|between|von|tra|from|ab|della|di|for this role)*\Z", re.IGNORECASE
-)
+_AFTER_KEYWORD = r"[\W_]|ote|is|of|between|von|tra|from|ab|della|di|for this role"
 _PERIOD_BEFORE_WORDS: dict[SalaryPeriod, str] = {
     "year": r"annual|yearly|jahres|jährlich|annuo|annua|annuale",
     "day": r"day rate|daily rate|tariffa giornaliera|tagessatz",
@@ -72,14 +73,33 @@ _NOT_PAY_BEFORE = re.compile(
     r"reimburs)[^\n]{0,25}$",
     re.I,
 )
-_GROSS = re.compile(r"gross|brutt[oa]|lord[oa]|(?<![A-Za-z])RAL(?![A-Za-z])", re.IGNORECASE)
-_NET = re.compile(r"(?<![a-z])net(?![a-z])|netto", re.IGNORECASE)
+_GROSS = r"gross|brutt[oa]|lord[oa]|(?<![A-Za-z])RAL(?![A-Za-z])"
+_NET = r"(?<![a-z])net(?![a-z])|netto"
 _RAL = re.compile(r"(?<![A-Za-z])RAL(?![A-Za-z])")
 _AMBIGUOUS = re.compile(r"\s?[A-Z]{3}/[A-Z]{3}")
 _FIELD_LABEL = re.compile(r"(?:^|(?<=\n))Salary:[ \t]*\Z")
 LOOKBEHIND = 90
 LOOKAHEAD = 60
 FIELD_REACH = 30
+
+
+@cache
+def _pack_words() -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
+    """(salary word, what may sit between it and the amount, gross, net) from core and the installed packs."""
+    packs = installed_packs()
+    picks: tuple[Callable[[MarketPack], list[str]], ...] = (
+        lambda pack: pack.salary_words,
+        lambda pack: pack.salary_lead_words,
+        lambda pack: pack.gross_words,
+        lambda pack: pack.net_words,
+    )
+    keyword, lead, gross, net = (any_of(word for pack in packs for word in pick(pack)) for pick in picks)
+    return (
+        re.compile(rf"(?<!\w)(?:{_KEYWORD}|{keyword})(?![a-z])", re.IGNORECASE),
+        re.compile(rf"(?:{_AFTER_KEYWORD}|{lead})*\Z", re.IGNORECASE),
+        re.compile(rf"{_GROSS}|(?<!\w)(?:{gross})(?!\w)", re.IGNORECASE),
+        re.compile(rf"{_NET}|(?<!\w)(?:{net})(?!\w)", re.IGNORECASE),
+    )
 
 
 def parse_number(raw: str) -> float:
@@ -93,7 +113,10 @@ def parse_number(raw: str) -> float:
 
 
 def _amounts_of(match: re.Match[str]) -> tuple[float, float | None, str | None] | None:
-    """(low, high, currency); a "k" ends a range's thousands for both ends, and a lone "k" is unsure."""
+    """(low, high, currency); a "k" ends a range's thousands for both ends, and a lone "k" is unsure.
+
+    "45/55.000" is 45,000 to 55,000: a low end under a thousand that is below the high end's thousands.
+    """
     low = parse_number(match["a"])
     high = parse_number(match["b"]) if match["b"] else None
     code = match["ac"] or match["as"] or match["bc"] or match["bs"]
@@ -104,6 +127,8 @@ def _amounts_of(match: re.Match[str]) -> tuple[float, float | None, str | None] 
         low, high = low * 1000, high * 1000
     elif thousands:
         return None
+    elif low < min(1000, high / 1000):
+        low *= 1000
     return low, high, _CODES[code.lower()] if code else None
 
 
@@ -143,6 +168,7 @@ def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
     period = stated or ("year" if currency and biggest >= ANNUAL_SIZE else None)
     currency = None if _AMBIGUOUS.match(after) else currency
     context = before[-70:] + match.group(0) + after
+    _, _, gross, net = _pack_words()
     return Salary(
         quote=match.group(0),
         confidence=0.9 if keyword and currency else 0.75,
@@ -150,7 +176,7 @@ def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
         max=upper,
         currency=currency,
         period=period,
-        gross_net="gross" if _GROSS.search(context) else "net" if _NET.search(context) else None,
+        gross_net="gross" if gross.search(context) else "net" if net.search(context) else None,
         ral=bool(_RAL.search(context)),
         doubtful=_doubtful(biggest, currency, period, stated is not None),
     )
@@ -165,14 +191,15 @@ def salary(text: str) -> Salary | None:
 
     None when the best source states two different amounts.
     """
+    keywords, after_keyword, _, _ = _pack_words()
     tiers: list[list[Salary]] = [[], [], []]
-    ends = [m.end() for m in _KEYWORD.finditer(text)]
+    ends = [m.end() for m in keywords.finditer(text)]
     for match in _AMOUNTS.finditer(text):
         nearest = bisect_right(ends, match.start()) - 1
         keyword = (
             nearest >= 0
             and match.start() - ends[nearest] <= LOOKBEHIND
-            and _AFTER_KEYWORD.match(text, ends[nearest], match.start()) is not None
+            and after_keyword.match(text, ends[nearest], match.start()) is not None
         )
         if not (keyword or match["ac"] or match["as"] or match["bc"] or match["bs"]):
             continue

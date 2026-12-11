@@ -1,6 +1,7 @@
 """The words that make something optional or required, and the language names, shared by the extractors."""
 
 import re
+from collections.abc import Iterable
 
 OPTIONAL_WORDS = (
     r"nice[- ]to[- ]haves?|a plus|is a plus|are a plus|\bplus\b|a bonus|bonus|an advantage|preferred|"
@@ -15,6 +16,12 @@ REQUIRED_WORDS = (
 PROSE_SKILLS = frozenset({"spark"})
 TECH_BEFORE = r"apache\s+$"
 TECH_AFTER = r"^\s+(?:sql|streaming|mllib|jobs?|clusters?|applications?|dataframes?)\b"
+
+
+def any_of(words: Iterable[str]) -> str:
+    """A pattern matching any of the words literally; one matching nothing when there are none."""
+    return "|".join(re.escape(word) for word in words) or r"(?!)"
+
 
 REQUIRED_START = re.compile(
     r"\b(?:requirements?|required(?: skills)?|must haves?|what you(?:['’]ll)? (?:need|bring)|qualifications?|"

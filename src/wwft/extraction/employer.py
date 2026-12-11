@@ -5,6 +5,7 @@ from functools import cache
 
 from wwft.companies import legal_forms, normalize_company
 from wwft.extraction.models import Stated
+from wwft.extraction.vocabulary import any_of
 from wwft.packs import installed_packs
 
 _BRANCH_WORDS = frozenset({"filiale", "branch", "divisione", "division", "sede", "office"})
@@ -40,7 +41,7 @@ def _pack_words() -> tuple[re.Pattern[str], list[list[str]], frozenset[str]]:
     packs = installed_packs()
     forms = legal_forms(packs)
     phrases = [w for pack in packs for w in pack.agency_phrases]
-    pattern = "|".join(rf"(?<!\w){re.escape(w)}(?!\w)" for w in phrases) or r"(?!)"
+    pattern = rf"(?<!\w)(?:{any_of(phrases)})(?!\w)"
     names = [normalize_company(n, forms).split() for pack in packs for n in pack.agency_names]
     return re.compile(pattern, re.IGNORECASE), names, forms
 

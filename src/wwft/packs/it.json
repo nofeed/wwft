@@ -17,6 +17,28 @@
     "basis": "gross",
     "term": "RAL"
   },
+  "salary_words": [
+    "retributivo",
+    "retributiva"
+  ],
+  "salary_lead_words": [
+    "compresa",
+    "compreso",
+    "tra i",
+    "intorno ai",
+    "intorno a",
+    "commisurato all'esperienza",
+    "commisurata all'esperienza"
+  ],
+  "gross_words": [
+    "lordi",
+    "lorde"
+  ],
+  "net_words": [
+    "netti",
+    "nette",
+    "netta"
+  ],
   "legal_suffixes": [
     "S.p.A.",
     "S.r.l.",
