@@ -1,0 +1,662 @@
+import re
+from importlib import import_module
+
+import pytest
+
+from wwft.extraction import employer, extract, listing_text
+from wwft.extraction.language import ad_language
+from wwft.extraction.salary import parse_number
+from wwft.skills import find_skills
+
+JOB = {"title": "Senior Backend Developer", "company": None, "description": ""}
+
+
+def run(description: str, title: str = "Engineer", company: str | None = None):
+    job = {"title": title, "company": company, "description": description}
+    found = extract(job)
+    text = listing_text(job)
+    assert all(quote in text for quote in found.quotes())  # never a value without its quote
+    return found
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("RAL: €37,000 - €46,000", (37000, 46000, "EUR", "year", "gross", True)),
+        ("Salary: $50-$75 /hour", (50, 75, "USD", "hour", None, False)),
+        ("Fascia di RAL: 30.000 – 35.000 €", (30000, 35000, "EUR", "year", "gross", True)),
+        ("Jahreszielgehalt von bis zu 100.000 €", (None, 100000, "EUR", "year", None, False)),
+        ("Compensation EUR 75,000–92,000 per year", (75000, 92000, "EUR", "year", None, False)),
+        ("Tariffa 450 €/giorno", (450, 450, "EUR", "day", None, False)),
+        ("RAL compresa tra €25.000 e €30.000", (25000, 30000, "EUR", "year", "gross", True)),
+        ("RAL € 45/55.000", (45000, 55000, "EUR", "year", "gross", True)),
+        ("inquadramento retributivo tra i 25/29.000€", (25000, 29000, "EUR", "year", None, False)),
+        (
+            "pacchetto retributivo commisurato all'esperienza (intorno ai 130.000,00 €)",
+            (130000, 130000, "EUR", "year", None, False),
+        ),
+        ("Range retributivo: 23.000€ - 26.000€", (23000, 26000, "EUR", "year", None, False)),
+        ("Retribuzione: € 1.600 netti al mese", (1600, 1600, "EUR", "month", "net", False)),
+        (
+            "Range retributivo: € 22.000 –€ 25.000 lordi annui",
+            (22000, 25000, "EUR", "year", "gross", False),
+        ),
+    ],
+)
+def test_salary_forms(text, expected):
+    pay = run(text).salary
+    assert pay is not None
+    assert (pay.min, pay.max, pay.currency, pay.period, pay.gross_net, pay.ral) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We raised €50 million in funding.",
+        "Initial compensation is up to $0.06 per word.",
+        "Coworking allowance: $200/month",
+        "Ruby (5+ years, expert-level)",
+    ],
+)
+def test_no_salary_where_none_is_stated(text):
+    assert run(text).salary is None
+
+
+def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
+    raw = run("Company: X\nSalary: 28 - 36").salary
+    assert raw and (raw.min, raw.max, raw.currency, raw.period, raw.doubtful) == (28, 36, None, None, True)
+    words = run("RAL: €30.000 - €35.000\nSalary: 25 - 35").salary
+    assert words and (words.min, words.max) == (30000, 35000)
+
+
+@pytest.mark.parametrize(
+    ("title", "level"),
+    [("Senior Java Developer", "senior"), ("Junior Claims Handler", "junior"), ("Frontend Intern", "intern"),
+     ("Lead Data Engineer", "lead"), ("Senior Accountant Lead", "senior"), ("Lead Generation Manager", None),
+     ("Junior / Senior Developer", None), ("Director of Sales", None)],
+)  # fmt: skip
+def test_seniority_stated_is_a_level_word_in_the_title(title, level):
+    found = run("", title).seniority_stated
+    assert (found.value if found else None) == level
+
+
+@pytest.mark.parametrize(
+    ("text", "years", "level"),
+    [
+        ("Minimum 2 years of dedicated claims handling experience", 2, "mid"),
+        ("Almeno un anno di esperienza in un ruolo analogo", 1, "junior"),
+        ("5+ years of experience in sales", 5, "senior"),
+        ("Experience: 2–5 years in marketing", 2, None),
+        ("3+ years of experience as a developer. 5+ years of experience as a lead.", None, None),
+        ("5 years of experience is a plus", None, None),
+        ("For over 20 years of experience we have grown", None, None),
+    ],
+)
+def test_experience_years_and_the_level_they_imply(text, years, level):
+    found = run(text)
+    assert (found.min_experience_years.value if found.min_experience_years else None) == years
+    assert (found.seniority_inferred.value if found.seniority_inferred else None) == level
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("Permanent contract (full-time)", "permanent"),
+        ("Tipo di contratto: Tempo determinato", "fixed-term"),
+        ("This is a freelance, project-based role", "freelance"),
+        ("Contratto in partita IVA", "b2b"),
+        ("Stage extracurriculare di 6 mesi", "internship"),
+        ("Permanent or fixed-term contract", None),
+        ("Teilzeit oder Freelance", None),
+        ("Our B2B customers love us", None),
+    ],
+)
+def test_contract_type_needs_one_unambiguous_wording(text, kind):
+    found = run(text).contract_type
+    assert (found.value if found else None) == kind
+
+
+def test_ad_language():
+    ads = {
+        "EN": "We are looking for a developer to join our team. You will work with the team on your skills. ",
+        "IT": "Cerchiamo uno sviluppatore che si unisca al nostro team. Con la tua esperienza di sviluppo e "
+        "le competenze. ",
+        "DE": "Wir suchen einen Entwickler für unser Team. Du bist mit der Arbeit vertraut und hast "
+        "Erfahrung. ",
+    }
+    for value, ad in ads.items():
+        found = run(ad * 2).ad_language
+        assert found and found.value == value
+    assert run("Hi").ad_language is None
+
+
+def test_employer_and_agency():
+    own = run("We build things.", company="Acme")
+    assert own.employer and own.employer.value == "Acme" and own.agency_name is None
+    agency = run("Randstad seleziona per conto di Intellico S.r.l. un DevOps.", company="Randstad Italia")
+    assert agency.agency_name and agency.agency_name.value == "Randstad Italia"
+    assert agency.employer and agency.employer.value.startswith("Intellico")
+    unnamed = run("Per azienda cliente cerchiamo un contabile.", company="Adecco Italia")
+    assert unnamed.employer is None and unnamed.agency_name
+
+
+def test_spoken_languages_one_entry_per_language_with_the_marker_the_ad_states():
+    found = run(
+        "Fluency in English and Spanish, Portuguese is a plus. German C1 required, native speakers welcome."
+    )
+    marks = {s.language: (s.required, s.level) for s in found.spoken_languages}
+    assert marks == {
+        "English": ("required", None),
+        "Spanish": ("required", None),
+        "Portuguese": ("optional", None),
+        "German": ("required", "C1"),
+    }
+    assert run("Italian: native speaker").spoken_languages[0].level == "C2"
+    assert run("Find more English Speaking Jobs in Germany on Arbeitnow").spoken_languages == []
+    assert run("We are an English-speaking team.").spoken_languages == []
+
+
+def test_skills_are_marked_by_the_words_around_them():
+    text = (
+        "What you will do\nBuild services in Kafka.\nRequirements\n- Strong Python skills\n"
+        "- Experience with cloud tools such as AWS or Azure\nNice to have\n- Rust\n"
+    )
+    found = {s.id: s.requirement for s in run(text).skills}
+    assert found == {
+        "kafka": "unknown",
+        "python": "required",
+        "aws": "example",
+        "azure": "example",
+        "rust": "desirable",
+    }
+
+
+def test_a_stack_in_a_developer_title_is_required_and_a_company_name_is_not():
+    assert [s.id for s in run("", "Senior Java Developer").primary_stack] == ["java"]
+    assert run("", "Developer - Java Cafe", company="Java Cafe").primary_stack == []
+    assert run("", "Barista - Swift Cafe").primary_stack == []
+    assert [s.id for s in run("Requirements: Golang and SQL").primary_stack] == ["go"]
+
+
+def test_region_restriction():
+    found = run("You must be based in the EU to apply.").region_restriction
+    assert found and found.value == "must be based in the EU to apply"
+    assert run("Remote across Europe").region_restriction is None
+
+
+@pytest.mark.parametrize(
+    ("text", "bounds"),
+    [
+        ("Salary: 50-60k per year", (50000, 60000)),
+        ("Salary: £40-50K a year", (40000, 50000)),
+        ("salary range 50 to 60k per year", (50000, 60000)),
+        ("Salary: €1.000,50 per month", (1000.5, 1000.5)),
+        ("Salary: €1,000.50 per month", (1000.5, 1000.5)),
+        ("Salary: 1 000 € al mese", (1000, 1000)),
+        ("Salary: 1 000 000 € per year", (1000000, 1000000)),
+        ("Gehalt: 4.500,00 € brutto/Monat", (4500, 4500)),
+        ("Day rate: £450", (450, 450)),
+        ("tariffa: €50/h", (50, 50)),
+        ("Salary: 12,5 €/h", (12.5, 12.5)),
+    ],
+)
+def test_amounts_read_to_the_right_magnitude(text, bounds):
+    pay = run(text).salary
+    assert pay is not None
+    assert (pay.min, pay.max) == bounds
+
+
+@pytest.mark.parametrize(
+    ("text", "period"),
+    [("Day rate: £450", "day"), ("tariffa: €50/h", "hour"), ("Salary: 12,5 €/h", "hour")],
+)
+def test_a_rate_names_its_period(text, period):
+    assert run(text).salary.period == period
+
+
+@pytest.mark.parametrize(
+    "text", ["Salary: 50k-60 per year", "Salary: 500-60k per year", "Salary: 0 € per year"]
+)
+def test_an_unsure_amount_is_unknown_never_a_wrong_magnitude(text):
+    assert run(text).salary is None
+
+
+@pytest.mark.parametrize(
+    ("description", "company"),
+    [
+        ("You will act on behalf of our shareholders.", "Acme Corp"),
+        ("Lavoro per conto proprio non previsto", "Acme Spa"),
+        ("Hiring on behalf of the Board", "Spotify"),
+        ("Build things", "Talent Garden"),
+        ("Build things", "Agenzia delle Entrate"),
+        ("We are the Talent team", "Acme Corp"),
+    ],
+)
+def test_a_direct_employer_is_not_an_agency(description, company):
+    found = run(description, company=company)
+    assert found.agency_name is None
+    assert found.employer and found.employer.value == company
+
+
+@pytest.mark.parametrize(
+    ("description", "company"),
+    [
+        ("Our client is a leader in fintech.", "Foo"),
+        ("Per conto di un nostro cliente cerchiamo uno sviluppatore.", "Foo"),
+        ("We recruit on behalf of our clients.", "Foo"),
+        ("Build things", "Bar Recruitment"),
+        ("Build things", "Hays"),
+    ],
+)
+def test_an_agency_cue_flags_the_post(description, company):
+    assert run(description, company=company).agency_name
+
+
+def test_a_named_client_stays_on_its_line_and_accepts_a_capital_per_conto():
+    found = run("Per conto di Acme Srl\nSviluppatore Python", company="Hays")
+    assert found.employer and found.employer.value == "Acme Srl"
+
+
+def test_a_blank_company_is_no_company():
+    found = run("Python developer", company="  ")
+    assert found.employer is None and found.agency_name is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Our company has 10 years of experience in the market.",
+        "About us: 10 years of experience in the market",
+        "Requirements: Since 2015 we have 10 years of history",
+        "About us\nWe have 10 years of experience building software.\nRequirements\n- Python",
+        "Chi siamo\nHa 10 anni di esperienza sul mercato.",
+    ],
+)
+def test_company_history_is_not_the_experience_asked_for(text):
+    found = run(text)
+    assert found.min_experience_years is None and found.seniority_inferred is None
+
+
+def test_experience_asked_of_the_candidate_still_reads_after_an_about_part():
+    found = run("About us\nWe have 10 years of history.\nRequirements\n- 3 years of experience with Python")
+    assert found.min_experience_years and found.min_experience_years.value == 3
+
+
+@pytest.mark.parametrize(
+    ("title", "company", "level"),
+    [
+        ("Developer at Junior Achievement", "Junior Achievement", None),
+        ("Nurse, Senior Living", "Senior Living", None),
+        ("Senior Nurse, Senior Living", "Senior Living", "senior"),
+        ("Stage Manager", None, None),
+        ("Stage in marketing", None, "intern"),
+    ],
+)
+def test_seniority_stated_ignores_the_company_name_and_stage_manager(title, company, level):
+    found = run("", title, company).seniority_stated
+    assert (found.value if found else None) == level
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You do not need to be located in the EU.",
+        "We are not open to candidates based in the US.",
+        "Candidates need not be based in Italy.",
+        "No need to be based in Germany.",
+    ],
+)
+def test_a_negated_restriction_is_none(text):
+    assert run(text).region_restriction is None
+
+
+def test_an_affirmed_restriction_still_reads():
+    found = run("You must be based in the EU. Not open to students.").region_restriction
+    assert found and found.value.startswith("must be based in the EU")
+
+
+def test_a_language_naming_a_market_is_not_a_spoken_language():
+    assert run("We sell to the Spanish speaking market.").spoken_languages == []
+    found = run("Spanish speaking market. English fluency required.").spoken_languages
+    assert [(s.language, s.required) for s in found] == [("English", "required")]
+
+
+def test_two_languages_in_one_sentence_get_their_own_marker():
+    found = run("English fluency is required but German knowledge is a plus.").spoken_languages
+    assert {s.language: s.required for s in found} == {"English": "required", "German": "optional"}
+
+
+def test_liking_a_skill_is_not_an_example_of_it():
+    kinds = {s.id: s.requirement for s in run("We like Python. Strong Java required.", "Chef").skills}
+    assert kinds == {"python": "unknown", "java": "required"}
+    assert run("Cloud tools like AWS", "Chef").skills[0].requirement == "example"
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Our client is a leader in fintech.",
+        "We recruit on behalf of our clients.",
+        "Unsere Kunden suchen einen Entwickler.",
+        "Im Auftrag von einem Kunden.",
+        "Il nostro cliente cerca un contabile.",
+        "Notre client recherche un comptable.",
+        "Per conto di un nostro cliente cerchiamo.",
+        "Importante azienda cliente cerca.",
+        "Per un nostro cliente cerchiamo.",
+        "We hire for one of our clients.",
+        "Selezioniamo per conto di un nostro cliente un contabile.",
+        "Per conto di un importante gruppo italiano ricerchiamo un Project Manager.",
+        "PHP Developer Per cliente in ambito finanziario ricerchiamo 1 sviluppatore.",
+    ],
+)
+def test_every_client_cue_flags_an_agency_post(description):
+    assert run(description, company="Foo").agency_name
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [("Salary: €2,500 net per month", "net"), ("Stipendio 2.000 euro netto al mese", "net"),
+     ("Salary: €60,000 gross per year", "gross")],
+)  # fmt: skip
+def test_pay_says_whether_it_is_net_or_gross(text, kind):
+    assert run(text).salary.gross_net == kind
+
+
+def test_an_annual_sum_defaults_to_a_year_only_from_ten_thousand():
+    assert run("Salary: €10,000").salary.period == "year"
+    assert run("Salary: €9,999").salary.period is None
+
+
+def test_a_range_given_high_to_low_is_read_low_to_high():
+    pay = run("salary: 40000 - 30000 EUR").salary
+    assert (pay.min, pay.max) == (30000, 40000)
+
+
+def test_two_different_amounts_in_the_best_source_state_none_but_a_repeat_states_one():
+    assert run("The salary is €50,000 per year. The pay is €60,000 per year.").salary is None
+    repeated = run("The salary is €50,000 per year. The pay is €50,000 per year.").salary
+    assert repeated and repeated.min == 50000
+
+
+def test_core_alone_does_not_read_ral_as_pay(monkeypatch):
+    assert run("RAL 30.000").salary is not None
+    salary = import_module("wwft.extraction.salary")
+    salary._patterns.cache_clear()
+    try:
+        monkeypatch.setattr(salary, "installed_packs", lambda: [])
+        assert run("RAL 30.000").salary is None
+    finally:
+        monkeypatch.undo()
+        salary._patterns.cache_clear()
+
+
+def test_parse_number_tells_thousands_from_decimals():
+    assert [parse_number(n) for n in ("30.000", "30,000", "16,5", "16.50", "1.000,50", "1,000.50")] == [
+        30000, 30000, 16.5, 16.5, 1000.5, 1000.5,
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "text", ["Remote, US only.", "Europe-only role", "Candidates must be based in Spain"]
+)
+def test_each_restriction_form_reads(text):
+    assert run(text).region_restriction
+
+
+def test_the_pack_phrases_flag_an_agency_post(monkeypatch):
+    monkeypatch.setattr(employer, "_pack_words", lambda: (re.compile("zzz"), [], frozenset()))
+    assert run("Build things, zzz.", company="Foo").agency_name
+
+
+def test_a_direct_employer_saying_per_conto_di_is_not_an_agency():
+    found = run("Lavoriamo per conto di enti pubblici e cerchiamo un contabile.", company="Acme Spa")
+    assert found.agency_name is None and found.employer and found.employer.value == "Acme Spa"
+
+
+def test_ad_language_needs_eight_hits_and_a_clear_lead():
+    english = "the and of to in for with you our is are will have your be as on that this"
+    italian = "il lo gli che una di per il lo gli"
+    assert ad_language(" ".join(english.split()[:7])) is None
+    assert ad_language(" ".join(english.split()[:8])).value == "EN"
+    assert ad_language(" ".join(english.split()[:12] + italian.split())) is None
+    assert ad_language(" ".join(english.split()[:13] + italian.split())).value == "EN"
+
+
+@pytest.mark.parametrize(
+    "text", ["Ready to spark your growth with us?", "A spark of creativity", "Spark joy"]
+)
+def test_the_word_spark_in_prose_is_not_the_skill(text):
+    assert run(text, "Chef").skills == []
+
+
+@pytest.mark.parametrize("text", ["Apache Spark", "PySpark jobs", "Spark SQL and Spark Streaming"])
+def test_spark_named_with_its_tech_context_is_the_skill(text):
+    assert "spark" in [s.id for s in run(text, "Chef").skills]
+
+
+def test_a_title_makes_only_a_stack_skill_required():
+    assert {s.id: s.requirement for s in run("", "Machine Learning Engineer in Python").skills} == {
+        "machine_learning": "unknown",
+        "python": "required",
+    }
+    assert {s.id: s.requirement for s in run("", "Python Barista").skills} == {"python": "unknown"}
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "company", "stack"),
+    [
+        (
+            "Backend Engineer",
+            "Our team of Java experts builds a Java platform; you will use Java daily.",
+            None,
+            set(),
+        ),
+        ("Backend Engineer", "Requirements: you know Java. We offer: Kotlin pizza.", None, {"java"}),
+        (
+            "Backend Engineer",
+            "The role: you will work with Java. Candidates must have strong Java skills.",
+            None,
+            {"java"},
+        ),
+        (
+            "Backend Engineer",
+            "We are a Java shop. Strong knowledge of Java required for the team lead.",
+            None,
+            set(),
+        ),
+        ("Backend Engineer", "Experience with Java is a must.", None, {"java"}),
+        ("Backend Engineer", "you have experience with Java", None, {"java"}),
+        (
+            "Backend Engineer",
+            "Requirements:\n- Experience with Docker\nResponsibilities:\n- Ship Java services",
+            None,
+            set(),
+        ),
+        ("Backend Engineer", "We love Go. You will use Java daily.", None, set()),
+        ("Backend Engineer", "Requirements: PHP. Nice to have: Go", None, {"php"}),
+        ("Backend Engineer", "Il tuo profilo: Java. Costituisce un plus: Go", None, {"java"}),
+        ("Backend Engineer", "Preferred: Java\nRequired: Linux", None, set()),
+        ("Backend Engineer", "Requirements:\n- Java\n- SQL\nNice to have:\n- Go", None, {"java"}),
+        (
+            "Senior Backend Engineer",
+            "We offer: Java, Python and a nice office. Requirements: teamwork",
+            None,
+            set(),
+        ),
+        ("Backend Engineer", "Knowledge of Java and Python would be great.", None, set()),
+        ("Marketing Developer Advocate", "Requirements: Python, JavaScript", None, {"python", "javascript"}),
+        ("Office Manager", "Requirements: Java", None, set()),
+        ("Engineer", "About us: we are the Ruby group. Requirements: Linux", None, set()),
+        ("Developer", "Requirements: Linux", "Python Solutions Srl", set()),
+    ],
+)
+def test_the_required_stack_follows_what_is_asked_of_the_candidate(title, description, company, stack):
+    found = run(description, title, company)
+    assert {s.id for s in found.primary_stack} == stack
+
+
+def test_spark_in_a_skills_list_is_the_skill_for_a_resume_and_a_listing():
+    from wwft.skills import find_skills
+
+    assert "spark" in find_skills("Skills: Python, Spark, Hadoop")
+    assert "spark" in [s.id for s in run("Skills: Python, Spark, Hadoop", "Chef").skills]
+    assert "spark" in find_skills("Ready to spark your growth")  # the shared taxonomy keeps the bare alias
+
+
+@pytest.mark.parametrize(
+    ("description", "company"),
+    [
+        ("Offriamo assistenza per cliente h24.", "Acme"),
+        ("Il nostro cliente ideale è chi cerca qualità.", "Acme"),
+        ("Our client is the center of everything we do.", "Acme"),
+        ("Build things", "Hays Travel Ltd"),
+        ("Build things", "Clinica Umana Srl"),
+        ("Build things", "Experis Academy"),
+    ],
+)
+def test_a_client_word_or_a_brand_inside_a_name_is_not_an_agency(description, company):
+    assert run(description, company=company).agency_name is None
+
+
+@pytest.mark.parametrize(
+    "company",
+    ["Randstad Italia", "Hays", "Gi Group Holding S.p.A.", "Michael Page International", "Umana Spa"],
+)
+def test_a_listed_agency_by_its_name_is_an_agency(company):
+    assert run("Build things", company=company).agency_name
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [("RAL 30.000 € netti", "net"), ("RAL 900/1.100 € netti mensili", "net"),
+     ("Senior .NET Developer\nSalary: €50,000 per year", None)],
+)  # fmt: skip
+def test_a_net_or_gross_word_beats_the_ral_default_and_net_is_a_word(text, kind):
+    assert run(text).salary.gross_net == kind
+
+
+def test_pay_without_a_currency_is_doubtful():
+    assert run("Salary: 50000 per year").salary.doubtful
+
+
+def test_a_currency_pair_after_the_amount_leaves_the_currency_unknown():
+    assert run("Salary: $120,000 CAD/USD per year").salary.currency is None
+
+
+def test_an_annual_size_amount_is_a_year_with_a_currency_or_the_ral_term():
+    assert run("Salary: 50000").salary.period is None
+    assert run("RAL 35/50.000").salary.period == "year"
+
+
+def test_a_branch_of_a_listed_agency_is_an_agency():
+    assert run("Build things", company="Manpower Filiale di Milano").agency_name
+
+
+@pytest.mark.parametrize("company", ["Ali Professional", "Ali Lavoro", "MCS"])
+def test_the_seed_agency_boards_are_agencies(company):
+    found = run("Cerchiamo un magazziniere.", company=company)
+    assert found.agency_name and found.agency_name.value == company and found.employer is None
+
+
+def test_ad_language_reads_the_description_not_the_title():
+    title = "We are looking for a developer to join our team and you will work with the team on the skills"
+    assert run("Hi", title=title).ad_language is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Requisiti:\n- Età compresa tra i 25 e i 35 anni", "Requisiti:\n- apprendistato, under 29 anni",
+     "Requirements:\n- at least 18 years old"],
+)  # fmt: skip
+def test_an_age_limit_is_not_experience(text):
+    assert run(text).min_experience_years is None
+
+
+@pytest.mark.parametrize(
+    ("title", "description"),
+    [
+        ("Addetto magazzino", "Conoscenza SAP richiesta."),
+        ("Account Executive", "You must sell to Java teams."),
+    ],
+)
+def test_only_a_tech_role_has_a_primary_stack(title, description):
+    assert run(description, title=title).primary_stack == []
+
+
+@pytest.mark.parametrize(
+    ("title", "level"),
+    [("Middle Office Analyst", None), ("Sales Manager Middle East", None), ("Stage Technician", None),
+     ("Stage curriculare Marketing", "intern"), ("Stagista Marketing", "intern")],
+)  # fmt: skip
+def test_middle_is_no_level_and_stage_is_intern_only_as_a_contract(title, level):
+    found = run("", title).seniority_stated
+    assert (found.value if found else None) == level
+
+
+def test_the_company_line_is_only_for_the_employer():
+    found = run("We build things.", company="Freelance.com")
+    assert found.contract_type is None
+    assert found.employer and found.employer.value == "Freelance.com"
+
+
+def test_the_structured_pay_is_read_and_the_description_beats_it():
+    job = {"title": "Chef", "company": None, "salary_min": 30000.0, "salary_max": 40000.0, "currency": "EUR"}
+    found = extract(job | {"description": "Cook things."}).salary
+    assert found and (found.min, found.max, found.currency, found.period) == (30000, 40000, "EUR", "year")
+    assert found.quote in listing_text(job | {"description": "Cook things."})
+    stated = extract(job | {"description": "RAL: €35.000"}).salary
+    assert stated and (stated.min, stated.max) == (35000, 35000)
+
+
+@pytest.mark.parametrize(
+    ("fields", "bounds"),
+    [({"salary_min": 30000.0}, (30000, None)), ({"salary_max": 12.5, "currency": "EUR"}, (None, 12.5))],
+)
+def test_one_sided_structured_pay_keeps_its_open_end(fields, bounds):
+    found = extract({"title": "Chef", "company": None, "description": "Cook."} | fields).salary
+    assert found and (found.min, found.max) == bounds
+
+
+def test_a_board_name_with_a_tagline_gives_the_name_alone():
+    found = run("Cerchiamo addetti vendita.", company="Pot-Pourrì | Fashion Home Lifestyle").employer
+    assert found and found.value == "Pot-Pourrì"
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [("Sede di lavoro: Grosseto. Retribuzione: 1.400 € netti al mese", "net"),
+     ("Sede: Grosseto - Stipendio 1.400 € al mese", None),
+     ("Salary: €40,000 net. Gross margin targets apply", "net"),
+     ("Salary: €40,000 gross; the net depends on your tax code", "gross"),
+     ("Net of taxes is up to you. Salary €40,000 gross", "gross"),
+     ("net €3,000/month, gross more", "net")],
+)  # fmt: skip
+def test_gross_is_a_word_and_the_basis_word_nearest_the_figure_wins(text, kind):
+    assert run(text).salary.gross_net == kind
+
+
+@pytest.mark.parametrize(
+    ("text", "skill"),
+    [("Java­Script", "javascript"), ("Kuber-\nnetes", "kubernetes"), ("ＰＹＴＨＯＮ", "python")],
+)
+def test_find_skills_reads_soft_hyphens_line_break_hyphens_and_full_width(text, skill):
+    assert set(find_skills(text)) == {skill}
+
+
+def test_the_company_line_never_reaches_the_salary_reader():
+    assert run("We cook.", company="RAL 30.000 Srl").salary is None
+
+
+def test_a_title_in_an_it_family_without_a_role_word_is_a_tech_role():
+    assert [s.id for s in run("Requisiti: Java", title="Sistemista").primary_stack] == ["java"]
+
+
+def test_two_contract_types_without_an_or_state_none():
+    assert run("Contratto a tempo indeterminato. Collaborazione freelance.").contract_type is None
+
+
+def test_blanking_the_company_keeps_the_offsets_of_the_title():
+    found = run("Python is nice to have", title="Data Engineer at Acmeworks", company="Acmeworks")
+    assert [(s.id, s.requirement) for s in found.skills] == [("python", "desirable")]
+    assert found.primary_stack == []

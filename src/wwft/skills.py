@@ -29,22 +29,24 @@ def taxonomy() -> dict[str, Skill]:
 def _patterns() -> dict[str, re.Pattern[str]]:
     def pattern(skill: Skill) -> re.Pattern[str]:
         words = "|".join(
-            re.escape(normalize(alias)) for alias in sorted(skill.aliases, key=len, reverse=True)
+            re.escape(normalize(alias)).replace(r"\ ", r"[\s-]+")
+            for alias in sorted(skill.aliases, key=len, reverse=True)
         )
-        return re.compile(rf"(?<![a-z0-9])(?:{words})(?![a-z0-9+#])")
+        return re.compile(rf"(?<![a-z0-9])(?:{words})(?![a-z0-9+#])", re.IGNORECASE)
 
     return {skill_id: pattern(skill) for skill_id, skill in taxonomy().items()}
+
+
+def skill_spans(text: str) -> list[tuple[str, int, int]]:
+    """(skill id, start, end) of every mention in the text as written, in order of appearance."""
+    found = [(skill_id, m.start(), m.end()) for skill_id, p in _patterns().items() for m in p.finditer(text)]
+    return sorted(found, key=lambda span: span[1])
 
 
 def find_skills(text: str) -> dict[str, str]:
     """Skill id -> the words that named it, for every known skill the text mentions."""
     haystack = normalize(text)
-    found = {}
-    for skill_id, pattern in _patterns().items():
-        match = pattern.search(haystack)
-        if match:
-            found[skill_id] = match[0]
-    return found
+    return {skill_id: m[0] for skill_id, pattern in _patterns().items() if (m := pattern.search(haystack))}
 
 
 def canonical(name: str) -> str:
@@ -57,45 +59,3 @@ def canonical(name: str) -> str:
 def display(skill_id: str) -> str:
     skill = taxonomy().get(skill_id)
     return skill.name if skill else skill_id
-
-
-_REQUIRED_START = re.compile(
-    r"\b(?:requirements?|required(?: skills)?|must haves?|what you(?:'ll)? (?:need|bring)|qualifications?|"
-    r"your profile|about you|who you are|requisiti(?: richiesti)?|competenze richieste|cosa cerchiamo|"
-    r"il tuo profilo|anforderungen|dein profil|ihr profil|das bringst du mit)\b",
-    re.IGNORECASE,
-)
-_REQUIRED_END = re.compile(
-    r"\b(?:nice to haves?|bonus(?: points)?|preferred|a plus|pluses|benefits|perks|what we offer|we offer|"
-    r"costituisce un plus|sarà un plus|graditi?|offriamo|cosa offriamo|wir bieten|was wir bieten|"
-    r"von vorteil|w[üu]nschenswert)\b",
-    re.IGNORECASE,
-)
-REQUIRED_SECTION_CHARS = 1500
-
-
-def required_section(description: str) -> str:
-    """The description's requirements part: from its heading to the nice-to-haves or offer, if it has one."""
-    start = _REQUIRED_START.search(description)
-    if not start:
-        return ""
-    rest = description[start.end() : start.end() + REQUIRED_SECTION_CHARS]
-    end = _REQUIRED_END.search(rest)
-    return rest[: end.start()] if end else rest
-
-
-_TITLE_ROLE_WORDS = re.compile(
-    r"\b(?:developers?|dev|engineers?|programmator[ei]|sviluppator[ei]|sviluppatric[ei]"
-    r"|back ?end|front ?end|full ?stack)\b"
-)
-
-
-def has_role_word(title: str) -> bool:
-    """Whether a title names a developer role, so its stack words are requirements."""
-    return bool(_TITLE_ROLE_WORDS.search(normalize(title)))
-
-
-def required_stack(title: str, description: str) -> set[str]:
-    """Languages and platforms the job requires: named in its title or its requirements section."""
-    named = find_skills(title) | find_skills(required_section(description))
-    return {skill_id for skill_id in named if taxonomy()[skill_id].stack}

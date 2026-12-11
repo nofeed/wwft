@@ -13,7 +13,8 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, TypeAd
 from wwft import config, embeddings, jobs, skills
 from wwft.db import get_meta, inserted_id, now, open_db, set_meta
 from wwft.eligibility import country_code, region_id, work_right
-from wwft.extract import CODE_BY_NAME, cefr_level
+from wwft.extract import cefr_level
+from wwft.extraction.vocabulary import CODE_BY_NAME
 from wwft.layers import ACTIVE, GLOBAL, LayerError, check_layer, field_key, split_key
 from wwft.messages import t
 from wwft.packs import (
