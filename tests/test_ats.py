@@ -299,6 +299,21 @@ async def test_a_greenhouse_job_with_only_updated_at_shows_as_updated_not_posted
     assert not {"posted_at", "updated_at", "first_seen_at"} & set(row)
 
 
+@respx.mock
+async def test_a_greenhouse_job_updated_long_ago_is_too_old_for_a_one_week_search(ready):
+    routes = mock_sources(respx.mock)
+    posting = fixture("greenhouse_shopfully.json")["jobs"][0]
+    del posting["first_published"]
+    posting |= {
+        "title": "Backend Engineer",
+        "location": {"name": "Milano"},
+        "updated_at": "2025-01-01T09:00:00Z",
+    }
+    routes["greenhouse_shopfully"].respond(json={"jobs": [posting]})
+    result = await search_jobs(ready, SearchFilters(sources=["greenhouse"], posted_within_days=7))
+    assert (result["jobs"], result["set_aside"]) == ([], {"more than 7 days old": 1})
+
+
 @pytest.mark.parametrize("answer", [500, 503])
 @respx.mock
 async def test_liveness_is_unknown_when_the_board_cannot_say(source_client, answer):

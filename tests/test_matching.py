@@ -253,7 +253,7 @@ def test_recency(age, expected):
 
 def test_a_job_with_no_stated_date_ages_from_its_first_sighting():
     today = date(2026, 11, 27)
-    job = {"title": "x", "description": "", "company": None, "posted_at": None}
+    job = {"title": "x", "description": "", "company": None, "posted_at": None, "updated_at": None}
     fresh = rank.score(job | {"first_seen_at": "2026-11-27T08:00:00+00:00"}, set(), rank.NEUTRAL, today)
     stale = rank.score(job | {"first_seen_at": "2026-01-02T08:00:00+00:00"}, set(), rank.NEUTRAL, today)
     assert fresh["score"] - stale["score"] == round(100 * rank.RECENCY)

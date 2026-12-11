@@ -246,27 +246,29 @@ def _first_seen_day(job: dict[str, Any]) -> str:
 
 
 def age_day(job: dict[str, Any]) -> str:
-    """A job ages from the earlier of its source date and wwft's first sighting (spec 04)."""
-    seen = _first_seen_day(job)
-    return min(job["posted_at"] or seen, seen)
+    """A job ages from its earliest date: stated, updated, or wwft's first sighting (spec 04)."""
+    return str(min(filter(None, (job["posted_at"], job["updated_at"], _first_seen_day(job)))))
 
 
-def _source_date(info: SourceInfo, day: str) -> Message:
-    match info.date_kind:
+def _source_date(source: str, day: str, sources: dict[str, SourceInfo]) -> Message:
+    info = sources.get(source)  # a source no longer installed: its id, with the default kind
+    name = info.name if info else source
+    match info.date_kind if info else SourceInfo.date_kind:
         case "posted":
-            return Message.of("search.date_posted", "posted on {source} {date}", source=info.name, date=day)
+            return Message.of("search.date_posted", "posted on {source} {date}", source=name, date=day)
         case "created":
-            return Message.of("search.date_created", "created on {source} {date}", source=info.name, date=day)
+            return Message.of("search.date_created", "created on {source} {date}", source=name, date=day)
         case "listed":
-            return Message.of("search.date_listed", "listed on {source} {date}", source=info.name, date=day)
+            return Message.of("search.date_listed", "listed on {source} {date}", source=name, date=day)
 
 
 def dates(job: dict[str, Any], sources: dict[str, SourceInfo]) -> list[Message]:
-    """Every date of a job, labelled for what it is, earliest first; a removed source's date has no label."""
-    stated = [
-        (item["posted_at"], sources.get(item["source"])) for item in job["listings"] if item["posted_at"]
+    """Every date of a job, labelled for what it is, earliest first."""
+    found = [
+        _source_date(item["source"], item["posted_at"], sources)
+        for item in job["listings"]
+        if item["posted_at"]
     ]
-    found = [_source_date(info, day) for day, info in stated if info]
     if job["updated_at"]:
         found.append(Message.of("search.date_updated", "updated {date}", date=job["updated_at"]))
     found.append(Message.of("search.date_first_seen", "first seen by wwft {date}", date=_first_seen_day(job)))

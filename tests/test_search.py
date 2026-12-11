@@ -450,7 +450,7 @@ def test_age_and_work_mode_checks():
     old = (date.today() - timedelta(days=30)).isoformat()
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,
            "salary_max": None, "currency": None, "hiring_region": None, "disagree": [], "description": "x",
-           "listings": [], "first_seen_at": f"{today}T08:00:00+00:00"}  # fmt: skip
+           "listings": [], "first_seen_at": f"{today}T08:00:00+00:00", "updated_at": None}  # fmt: skip
     assert _judged(judge, job | {"posted_at": today}) == ("not hybrid or remote", [])
     assert _judged(judge, job | {"posted_at": old, "remote": "remote"}) == ("more than 7 days old", [])
     first_seen_long_ago = {"posted_at": None, "remote": "remote", "first_seen_at": f"{old}T08:00:00+00:00"}

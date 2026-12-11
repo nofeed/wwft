@@ -84,7 +84,7 @@ def test_dates_run_earliest_first_and_age_is_the_earlier_of_source_date_and_firs
     assert _dates(store) == [
         "updated 2026-12-01", "first seen by wwft 2026-12-04", "posted on Greenhouse career pages 2026-12-06",
     ]  # fmt: skip
-    assert age_day(_job(store)) == "2026-12-04"
+    assert age_day(_job(store)) == "2026-12-01"
     _save(store, Adzuna.info, _listing("adzuna", posted_at=date(2026, 11, 30)))
     assert age_day(_job(store)) == "2026-11-30"
 
@@ -108,9 +108,10 @@ def test_same_day_postings_of_one_job_on_one_source_show_one_date(store):
     assert _dates(store) == ["posted on Workable career pages 2026-11-10", "first seen by wwft 2026-12-04"]
 
 
-def test_a_source_no_longer_installed_gives_its_date_no_label(store):
+def test_a_source_no_longer_installed_lists_its_date_under_its_id(store):
     _save(store, Lever.info, _listing("lever", posted_at=date(2026, 11, 10)))
-    assert _dates(store, {}) == ["first seen by wwft 2026-12-04"]
+    assert _dates(store, {}) == ["listed on lever 2026-11-10", "first seen by wwft 2026-12-04"]
+    assert age_day(_job(store)) == "2026-11-10"
 
 
 def test_aggregators_that_disagree_keep_the_first_value_and_say_so(store):
