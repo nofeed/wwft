@@ -269,3 +269,37 @@ def test_stored_adzuna_only_jobs_lose_their_ad_text(monkeypatch):
     ]
     assert [r[0] for r in conn.execute("SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH 'Sommario'")] == []
     conn.close()
+
+
+def test_stored_greenhouse_jobs_keep_updated_at_apart_from_posted_at(monkeypatch):
+    paths = resolve_paths()
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] <= 12])
+    conn = db.open_db(paths)
+    gh_only = '{"updated_at": "2026-11-24T10:53:23-05:00"}'
+    gh_both = '{"first_published": "2026-11-15T09:00:00-05:00", "updated_at": "2026-11-20T09:00:00-05:00"}'
+    with conn:
+        conn.execute(
+            "INSERT INTO jobs (dedupe_key, title, remote, posted_at, description, first_seen_at, "
+            "last_seen_at) VALUES ('a', 'Dev', 'unknown', '2026-11-24', '', 't', 't'), "
+            "('b', 'Dev', 'unknown', '2026-11-10', '', 't', 't'), "
+            "('c', 'Dev', 'unknown', '2026-11-01', '', 't', 't')"
+        )
+        conn.execute(
+            "INSERT INTO job_sources (job_id, source, source_id, scope, url, posted_at, raw, first_seen_at, "
+            "last_seen_at) VALUES "
+            "(1, 'greenhouse', '1', 'acme', 'https://g/1', '2026-11-24', ?, 't', 't'), "
+            "(2, 'greenhouse', '2', 'acme', 'https://g/2', '2026-11-15', ?, 't', 't'), "
+            "(2, 'lever', '3', 'acme', 'https://l/3', '2026-11-10', '{}', 't', 't'), "
+            "(3, 'lever', '4', 'acme', 'https://l/4', '2026-11-01', '{}', 't', 't')",
+            (gh_only, gh_both),
+        )
+    conn.close()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    conn = db.open_db(paths)
+    assert [tuple(r) for r in conn.execute("SELECT posted_at, updated_at FROM jobs ORDER BY id")] == [
+        (None, "2026-11-24"),
+        ("2026-11-10", "2026-11-20"),
+        ("2026-11-01", None),
+    ]
+    conn.close()

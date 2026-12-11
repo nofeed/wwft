@@ -480,6 +480,8 @@ def _row(job: dict[str, Any], flags: list[Message], names: dict[str, str]) -> di
         "work_mode_evidence": job["remote_evidence"],
         "salary": salary,
         "posted_at": job["posted_at"],
+        "updated_at": job["updated_at"],
+        "first_seen_at": job["first_seen_at"][:10],
         "sources": [
             {"name": names.get(item["source"], item["source"]), "url": item["url"]}
             for item in job["listings"]

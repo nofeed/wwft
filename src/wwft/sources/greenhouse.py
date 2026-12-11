@@ -1,7 +1,7 @@
 """Greenhouse Job Board API: one company's public career board per call."""
 
 import html
-from datetime import date, timedelta
+from datetime import timedelta
 
 from wwft.sources import (
     Job,
@@ -10,6 +10,7 @@ from wwft.sources import (
     SearchQuery,
     SourceError,
     SourceInfo,
+    day_of,
     html_to_text,
 )
 from wwft.sources.ats import BoardAdapter
@@ -50,7 +51,6 @@ class Greenhouse(BoardAdapter):
         return posting
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
-        published = raw.get("first_published") or raw.get("updated_at")
         return Job(
             source=self.info.id,
             source_id=str(raw["id"]),
@@ -58,7 +58,8 @@ class Greenhouse(BoardAdapter):
             title=raw["title"].strip(),
             company=self.employer_hint(raw, ctx),
             location=(raw.get("location") or {}).get("name"),
-            posted_at=date.fromisoformat(published[:10]) if published else None,
+            posted_at=day_of(raw.get("first_published")),
+            updated_at=day_of(raw.get("updated_at")),
             raw=raw,
             description=html_to_text(html.unescape(raw.get("content") or "")),
         )

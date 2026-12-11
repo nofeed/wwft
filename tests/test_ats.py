@@ -36,7 +36,7 @@ async def test_greenhouse_jobs_read_as_a_page_with_their_own_employer(source_cli
     assert (media.company, media.location, str(media.url)) == (
         "Shopfully", "Italy", "https://job-boards.greenhouse.io/shopfully/jobs/8288872",
     )  # fmt: skip
-    assert str(media.posted_at) == "2026-11-02"
+    assert (str(media.posted_at), str(media.updated_at)) == ("2026-11-02", "2026-11-26")
     assert "\n" in media.description and "<" not in media.description and "&lt;" not in media.description
 
 
@@ -288,11 +288,15 @@ async def test_workable_date_falls_back_to_created_at_cut_to_the_day(source_clie
 
 
 @respx.mock
-async def test_greenhouse_date_falls_back_to_updated_at(source_client):
-    posting = fixture("greenhouse_shopfully.json")["jobs"][0] | {"first_published": None}
-    respx.get(GREENHOUSE).respond(json={"jobs": [posting]})
-    (job,) = await check_adapter(Greenhouse({}, source_client), SearchQuery(company=SHOPFULLY))
-    assert str(job.posted_at) == posting["updated_at"][:10]
+async def test_a_greenhouse_job_with_only_updated_at_shows_as_updated_not_posted(ready):
+    routes = mock_sources(respx.mock)
+    posting = fixture("greenhouse_shopfully.json")["jobs"][0]
+    del posting["first_published"]
+    posting |= {"title": "Backend Engineer", "location": {"name": "Milano"}}
+    routes["greenhouse_shopfully"].respond(json={"jobs": [posting]})
+    (row,) = (await search_jobs(ready, SearchFilters(sources=["greenhouse"])))["jobs"]
+    today = datetime.now(UTC).date().isoformat()
+    assert (row["posted_at"], row["updated_at"], row["first_seen_at"]) == (None, "2026-11-24", today)
 
 
 @pytest.mark.parametrize("answer", [500, 503])

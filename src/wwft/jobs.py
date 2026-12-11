@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from datetime import date
 from typing import Any
 
 from wwft.claims import normalize
@@ -143,19 +144,25 @@ def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
     return merged
 
 
+def _iso(day: date | None) -> str | None:
+    return day.isoformat() if day else None
+
+
 def _job_id(conn: sqlite3.Connection, job: Job, key: str, seen_at: str) -> int:
-    posted = job.posted_at.isoformat() if job.posted_at else None
+    posted, updated = _iso(job.posted_at), _iso(job.updated_at)
     row = conn.execute("SELECT * FROM jobs WHERE dedupe_key = ?", (key,)).fetchone()
     if row:
         earliest = min(filter(None, (row["posted_at"], posted)), default=None)
+        latest = max(filter(None, (row["updated_at"], updated)), default=None)
         conn.execute(
-            "UPDATE jobs SET last_seen_at = ?, posted_at = ? WHERE id = ?", (seen_at, earliest, row["id"])
+            "UPDATE jobs SET last_seen_at = ?, posted_at = ?, updated_at = ? WHERE id = ?",
+            (seen_at, earliest, latest, row["id"]),
         )
         return int(row["id"])
     cursor = conn.execute(
-        "INSERT INTO jobs (dedupe_key, title, company, remote, posted_at, description, first_seen_at, "
-        "last_seen_at) VALUES (?, ?, ?, 'unknown', ?, ?, ?, ?)",
-        (key, job.title, job.company, posted, job.description, seen_at, seen_at),
+        "INSERT INTO jobs (dedupe_key, title, company, remote, posted_at, updated_at, description, "
+        "first_seen_at, last_seen_at) VALUES (?, ?, ?, 'unknown', ?, ?, ?, ?, ?)",
+        (key, job.title, job.company, posted, updated, job.description, seen_at, seen_at),
     )
     return inserted_id(cursor)
 
@@ -179,7 +186,7 @@ def save_listings(
                     job.source_id,
                     scope,
                     str(job.url),
-                    job.posted_at.isoformat() if job.posted_at else None,
+                    _iso(job.posted_at),
                     json.dumps(job.raw, ensure_ascii=False, default=str),
                     json.dumps(_fields(job), ensure_ascii=False),
                     info.ats is not None,

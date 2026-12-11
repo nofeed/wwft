@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -44,6 +44,13 @@ def test_a_later_source_fills_what_the_first_left_empty(store):
     )  # fmt: skip
     assert (job["description"], job["disagree"], len(job["listings"])) == ("short", [], 2)
     assert job["employment_type"] == "full_time"
+
+
+def test_a_job_keeps_the_earliest_posted_and_the_latest_updated_date(store):
+    _save(store, Lever.info, _listing("lever", posted_at=date(2026, 11, 10), updated_at=date(2026, 11, 20)))
+    _save(store, Lever.info, _listing("lever", posted_at=date(2026, 11, 12), updated_at=date(2026, 11, 25)))
+    _save(store, Lever.info, _listing("lever"))
+    assert (_job(store)["posted_at"], _job(store)["updated_at"]) == ("2026-11-10", "2026-11-25")
 
 
 def test_aggregators_that_disagree_keep_the_first_value_and_say_so(store):

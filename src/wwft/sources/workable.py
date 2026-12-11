@@ -2,7 +2,7 @@
 
 import logging
 from collections import Counter
-from datetime import date, timedelta
+from datetime import timedelta
 
 from wwft.packs import Company
 from wwft.sources import (
@@ -12,6 +12,7 @@ from wwft.sources import (
     SearchQuery,
     SourceError,
     SourceInfo,
+    day_of,
     html_to_text,
 )
 from wwft.sources.ats import BoardAdapter
@@ -75,7 +76,6 @@ class Workable(BoardAdapter):
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         places = (raw.get("locations") or [{}])[0]
-        published = raw.get("published_on") or raw.get("created_at")
         return Job(
             source=self.info.id,
             source_id=raw["listing_id"],
@@ -86,7 +86,7 @@ class Workable(BoardAdapter):
             country=places.get("countryCode"),
             remote="remote" if raw.get("telecommuting") else "unknown",
             employment_type=raw.get("employment_type") or None,
-            posted_at=date.fromisoformat(published[:10]) if published else None,
+            posted_at=day_of(raw.get("published_on") or raw.get("created_at")),
             raw=raw,
             description=html_to_text(raw.get("description") or ""),
         )

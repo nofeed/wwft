@@ -192,7 +192,8 @@ class Job(BaseModel):
     salary_max: float | None = None
     currency: str | None = None
     employment_type: str | None = None
-    posted_at: date | None = None
+    posted_at: date | None = None  # only a date the source states as posted or published
+    updated_at: date | None = None
     description: str = ""
     raw: dict[str, Any] = Field(default_factory=dict, repr=False)
 
@@ -256,6 +257,11 @@ def work_mode_note(location: str | None) -> str | None:
         return "hybrid"
     place = _OFFICE_OPTION.sub("", text).strip(" -,:/()") if _OFFICE_OPTION.search(text) else ""
     return None if _NOT_A_PLACE.fullmatch(place) or not place else f"office:{place}"
+
+
+def day_of(stamp: str | None) -> date | None:
+    """The calendar day of an ISO timestamp as the source wrote it, in its own zone."""
+    return date.fromisoformat(stamp[:10]) if stamp else None
 
 
 def html_to_text(markup: str) -> str:
