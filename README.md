@@ -130,6 +130,9 @@ If two listings state different work modes, salaries or contract types, the job 
 disagree" until they agree again, and `get_job` shows each source's values. "Milano" and "Milano,
 Lombardia" are one place.
 
+Not covered in 0.1.0: public-sector jobs. Public competitions (concorsi pubblici on inPA or in the
+Gazzetta Ufficiale) are not searched; an inPA source may follow after a check of its terms.
+
 The MCP server and the CLI can run at the same time: rate limits and upgrades are shared through the
 database. Before an upgrade changes the database, wwft copies it to `wwft.db.bak-<version>` next to it.
 
