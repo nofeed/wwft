@@ -454,8 +454,9 @@ class Judge:
         return Message.of("job.too_old", "more than {days} days old", days=days) if old else None
 
 
-def _row(job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInfo]) -> dict[str, Any]:
-    names = {name: info.name for name, info in sources.items()}
+def _row(
+    job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInfo], names: dict[str, str]
+) -> dict[str, Any]:
     source = ", ".join(dict.fromkeys(names.get(item["source"], item["source"]) for item in job["listings"]))
     if not job["description"]:  # checked here, where the source's name is known
         flags = [Message.of("job.ad_text_unavailable", AD_TEXT_UNAVAILABLE, source=source), *flags]
@@ -709,9 +710,10 @@ async def _score(candidates: list[Candidate], ctx: PipelineContext) -> list[Cand
 
 @stage("present")
 async def _present(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
+    names = {name: info.name for name, info in ctx.sources.items()}
     for c in candidates:  # Candidate.row is what search_jobs returns, and only this stage builds it
         if not c.set_aside:
-            c.row = ResultRow(**_row(c.job, c.flags, ctx.sources), **c.score)
+            c.row = ResultRow(**_row(c.job, c.flags, ctx.sources, names), **c.score)
     return candidates
 
 

@@ -4,6 +4,7 @@ import logging
 from collections import Counter
 from dataclasses import replace
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -16,7 +17,7 @@ import wwft.search as search
 from wwft import embeddings
 from wwft.db import set_notice
 from wwft.eligibility import hiring_places
-from wwft.jobs import save_listings
+from wwft.jobs import dedupe_key, save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
 from wwft.packs import all_families, italy, load_packs
@@ -419,6 +420,30 @@ def _judge(filters, work_rights=()):
     return Judge(filters, [], list(work_rights), hiring_places([], {}), None, set(), date.today())
 
 
+async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_included(store):
+    for title, posted, seen in (
+        ("A", date(2026, 11, 1), "04"),
+        ("B", None, "03"),
+        ("C", date(2026, 12, 2), "04"),
+    ):
+        job = Job(
+            source="remotive",
+            source_id=title,
+            url=f"https://r.example/{title}",
+            title=title,
+            posted_at=posted,
+        )
+        save_listings(
+            store.conn,
+            Remotive.info,
+            [(dedupe_key(job, frozenset()), job)],
+            "remote",
+            f"2026-12-{seen}T08:00:00+00:00",
+        )
+    ctx = SimpleNamespace(store=store, ids={1, 2, 3})
+    assert [c.job["title"] for c in await search._normalise([], ctx)] == ["B", "C", "A"]
+
+
 def test_age_and_work_mode_checks():
     judge = _judge(SearchFilters(posted_within_days=7, remote="hybrid"))
     today = date.today().isoformat()
@@ -430,6 +455,9 @@ def test_age_and_work_mode_checks():
     assert _judged(judge, job | {"posted_at": old, "remote": "remote"}) == ("more than 7 days old", [])
     first_seen_long_ago = {"posted_at": None, "remote": "remote", "first_seen_at": f"{old}T08:00:00+00:00"}
     assert _judged(judge, job | first_seen_long_ago) == ("more than 7 days old", [])
+    assert _judged(judge, job | first_seen_long_ago | {"posted_at": today}) == ("more than 7 days old", [])
+    week = (date.today() - timedelta(days=7)).isoformat()
+    assert _judged(judge, job | {"posted_at": week, "remote": "remote"}) == (None, [])
     assert _judged(judge, job | {"posted_at": None, "remote": "unknown", "location": None}) == (
         None, ["work mode not stated"],
     )  # fmt: skip

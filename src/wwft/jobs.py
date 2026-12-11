@@ -180,7 +180,7 @@ def save_listings(
                 "ats, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(source, source_id) DO UPDATE SET job_id = excluded.job_id, "
                 "scope = excluded.scope, raw = excluded.raw, fields = excluded.fields, "
-                "last_seen_at = excluded.last_seen_at",
+                "posted_at = coalesce(excluded.posted_at, posted_at), last_seen_at = excluded.last_seen_at",
                 (
                     job_id,
                     job.source,
@@ -241,9 +241,13 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
     return list(jobs.values())
 
 
+def _first_seen_day(job: dict[str, Any]) -> str:
+    return str(job["first_seen_at"][:10])
+
+
 def age_day(job: dict[str, Any]) -> str:
     """A job ages from the earlier of its source date and wwft's first sighting (spec 04)."""
-    seen: str = job["first_seen_at"][:10]
+    seen = _first_seen_day(job)
     return min(job["posted_at"] or seen, seen)
 
 
@@ -265,6 +269,5 @@ def dates(job: dict[str, Any], sources: dict[str, SourceInfo]) -> list[Message]:
     found = [_source_date(info, day) for day, info in stated if info]
     if job["updated_at"]:
         found.append(Message.of("search.date_updated", "updated {date}", date=job["updated_at"]))
-    seen = job["first_seen_at"][:10]
-    found.append(Message.of("search.date_first_seen", "first seen by wwft {date}", date=seen))
+    found.append(Message.of("search.date_first_seen", "first seen by wwft {date}", date=_first_seen_day(job)))
     return list(dict.fromkeys(sorted(found, key=lambda message: dict(message.values)["date"])))

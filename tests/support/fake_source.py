@@ -41,6 +41,7 @@ class BrokenSource(FakeSource):
         terms_url="http://fake.example/terms",
         legal_basis="",
         legality="scraping",  # type: ignore[arg-type]
+        date_kind="published",  # type: ignore[arg-type]
     )
 
     async def search(self, query: SearchQuery) -> list[RawJob]:

@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 
 from wwft.sources import (
     NAME_PATTERN,
+    DateKind,
     Filter,
     Job,
     Legality,
@@ -43,6 +44,8 @@ def metadata_problems(adapter: type[SourceAdapter]) -> list[str]:
     ]
     if info.legality not in get_args(Legality):
         problems.append(f"legality must be one of {', '.join(get_args(Legality))}")
+    if info.date_kind not in get_args(DateKind):
+        problems.append(f"date_kind must be one of {', '.join(get_args(DateKind))}")
     if info.rate_limit_per_minute <= 0:
         problems.append("rate_limit_per_minute must be positive")
     unknown = sorted(info.declared_filters - set(get_args(Filter)))
