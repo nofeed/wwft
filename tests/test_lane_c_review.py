@@ -1,4 +1,5 @@
 import time
+from importlib import import_module
 
 import pytest
 from pydantic import ValidationError
@@ -9,7 +10,7 @@ from wwft.learning import Refusal
 from wwft.lists import ListChange
 from wwft.pipeline import Candidate, PipelineContext
 from wwft.search import SearchFilters
-from wwft.settings import SettingError, current, set_setting
+from wwft.settings import SettingError, current, set_setting, undo_change, unreported_changes
 
 
 def _job(job_id=1, urls=(), **fields):
@@ -99,13 +100,19 @@ async def test_simple_duplicates_need_the_same_company_and_city(store):
 
 
 @pytest.mark.parametrize(
-    ("other", "same"),
-    [("Senior Rails Developer", True), ("Rails Developer Remote Europe", False), ("Rails", False)],
+    ("first", "second", "same"),
+    [
+        ("Rails Developer", "Senior Rails Developer", True),
+        ("Junior Dev", "Lead Dev", True),
+        ("Python Developer", "Java Developer", False),
+        ("Python Developer", "Senior Python Developer (m/f/d)", True),
+        ("Python Developer", "Developer", False),
+        ("Rails Developer", "Rails Developer Remote Europe", False),
+        ("Rails Developer", "Rails", False),
+    ],
 )
-def test_title_match_threshold(other, same):
-    pair = (("Acme", "Rails Developer"), ("Acme", other))
-    forms = frozenset()
-    assert applications.same_job(*pair, forms) is same
+def test_similar_titles_ignore_seniority_and_not_stack(first, second, same):
+    assert applications.similar_titles(first, second) is same
 
 
 def test_find_application_by_job_id_and_list_filters(ready):
@@ -221,4 +228,61 @@ def test_revert_all_goes_by_change_id_newest_first(ready):
     done = learning.revert_learning(ready, "all")
     assert [r["status"] for r in done] == ["reverted", "reverted"]
     assert [r["id"] for r in done] == [first["proposals"][0]["id"], second["proposals"][0]["id"]]
+    assert lists.get_lists(ready.conn)["blacklist"] == []
+
+
+async def test_a_title_only_match_is_a_possible_duplicate_flag_not_a_set_aside(ready):
+    applications.track(ready, TrackApplication(title="Rails Developer", applied_at="2026-11-03"))
+    result = await _stage(ready, [_job(1, title="Senior Rails Developer"), _job(2, title="Chef")])
+    assert result[0].set_aside is None
+    assert [flag.render() for flag in result[0].flags] == [
+        'Possible duplicate: on 3 Nov you applied to "Rails Developer" (no company recorded)'
+    ]
+    assert result[1].flags == []
+    applications.track(ready, TrackApplication(company="Beta", title="Ops Engineer", applied_at="2026-11-04"))
+    (nameless,) = await _stage(ready, [_job(3, title="Ops Engineer", company=None)])
+    assert nameless.set_aside is None and "4 Nov" in nameless.flags[0].render()
+    (same,) = await _stage(ready, [_job(4, title="Ops Engineer", company="Beta Srl")])
+    assert same.set_aside.render() == "already applied on 4 Nov via your history"
+
+
+def test_undo_change_reverses_a_status_change_with_an_event_and_deletes_nothing(ready):
+    applications.track(ready, TrackApplication(company="A", title="B"))
+    moved = applications.track(ready, TrackApplication(company="A", title="B", status="interviewing"))
+    done = undo_change(ready, moved["change_id"])
+    assert done.value == "applied"
+    (app,) = applications.list_applications(ready.conn, None, None, None)
+    assert app["current_status"] == "applied"
+    assert [(e["status"], e["source"]) for e in app["history"]] == [
+        ("applied", "user"), ("interviewing", "user"), ("applied", "undo"),
+    ]  # fmt: skip
+    with pytest.raises(SettingError, match="already undone"):
+        undo_change(ready, moved["change_id"])
+    first = applications.track(ready, TrackApplication(company="A", title="B", status="offer"))
+    applications.track(ready, TrackApplication(company="A", title="B", status="rejected"))
+    with pytest.raises(SettingError, match="has changed since"):
+        undo_change(ready, first["change_id"])
+
+
+def test_old_deal_breakers_move_into_the_blacklist_once_with_a_learning_log_item_and_undo(ready):
+    ready.conn.execute(
+        "INSERT INTO preferences (field, value, source, updated_at) VALUES "
+        "('deal_breakers', '[\"gambling\"]', 'user', 'x'), ('platform_denylist', '[\"toptal\"]', 'user', 'x')"
+    )
+    migrate = import_module("wwft.migrations.0201_deal_breakers_to_blacklist").migrate
+    migrate(ready.conn)
+    migrate(ready.conn)  # nothing left to move
+    assert [(e["kind"], e["value"]) for e in lists.get_lists(ready.conn)["blacklist"]] == [
+        ("keyword", "gambling"), ("platform", "toptal"),
+    ]  # fmt: skip
+    assert (
+        ready.conn.execute(
+            "SELECT count(*) FROM preferences WHERE field LIKE '%denylist' OR field = 'deal_breakers'"
+        ).fetchone()[0]
+        == 0
+    )
+    (item,) = learning.list_learned(ready.conn, None, "migration")
+    assert item["status"] == "active" and item["what"].endswith("2 blacklist entries")
+    assert unreported_changes(ready.conn)[0]["source"] == "migration"
+    learning.revert_learning(ready, item["id"])
     assert lists.get_lists(ready.conn)["blacklist"] == []

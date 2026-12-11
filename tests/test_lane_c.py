@@ -44,7 +44,7 @@ async def test_a_whitelisted_match_is_flagged_and_never_hidden_by_the_blacklist(
     lists.update_list(ready, ACME.model_copy(update={"which": "whitelist"}), "user")
     result = await _search(ready)
     (job,) = [j for j in result["jobs"] if j["company"] == "Epsilon"]
-    assert job["flags"][0].startswith("whitelisted: company")
+    assert any(f.startswith("whitelisted: company") for f in job["flags"])
 
 
 def test_list_edits_refuse_duplicates_and_unknown_entries(store):

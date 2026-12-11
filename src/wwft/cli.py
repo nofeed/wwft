@@ -40,10 +40,6 @@ from wwft.settings import (
     unknown_fields,
 )
 
-# markets and work_rights are asked after these, since locations suggest them; the rest are
-# edited later with `wwft set`.
-ASKED_AT_SETUP = (*RESUME_FIELDS, "deal_breakers")
-
 
 def _show(value: Any) -> str:
     if isinstance(value, list):
@@ -138,7 +134,7 @@ def init(store: Store) -> None:
     accepted, _ = check_claims(extract_claims(text, families), text)
     claims = {claim.field: claim for claim in accepted}
     print("\nRole families: " + ", ".join(family.id for family in families))
-    for name in ASKED_AT_SETUP:
+    for name in RESUME_FIELDS:
         _ask_setting(store, name, _from_resume(claims.get(name)))
     if derive_markets(store):
         print("\nYour locations suggest these markets; press Enter to confirm or change them.")

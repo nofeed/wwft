@@ -34,6 +34,7 @@ REDACTED = "<redacted>"
 NO_DEFAULT: Any = object()
 SETUP_DONE_KEY = "setup_completed_at"
 UNSEEN_SOURCES = ("migration", "prefill")
+APPLICATION_FIELD = "application:"  # logged status changes of application <id>; undo_change reverses them
 
 Remote = Literal["onsite", "hybrid", "remote", "any"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
@@ -229,7 +230,6 @@ DECLARED: tuple[Setting, ...] = (
         TypeAdapter(list[SpokenLanguage]),
         _languages,
     ),
-    Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
     Setting(
         "work_rights",
         "where you can be hired without a permit: eu, eea or country codes, comma separated",
@@ -456,7 +456,7 @@ def unknown_fields(conn: sqlite3.Connection) -> list[str]:
     return [name for name, row in preference_rows(conn).items() if row["source"] == UNKNOWN]
 
 
-def _log(conn: sqlite3.Connection, name: str, old: str | None, new: str | None, source: str) -> int:
+def log_change(conn: sqlite3.Connection, name: str, old: str | None, new: str | None, source: str) -> int:
     """One preference_changes row; changes the user didn't make wait to be reported."""
     cursor = conn.execute(
         "INSERT INTO preference_changes (field, old_value, new_value, source, changed_at, reported) "
@@ -470,7 +470,7 @@ def _set_secret(store: Store, spec: Setting, value: str | None, source: str) -> 
     source_name, field = spec.source_and_field
     old = config.get_key(store.paths, source_name, field)
     config.set_key(store.paths, source_name, field, value)
-    return _log(store.conn, spec.name, REDACTED if old else None, REDACTED if value else None, source)
+    return log_change(store.conn, spec.name, REDACTED if old else None, REDACTED if value else None, source)
 
 
 def write_preference(
@@ -486,7 +486,7 @@ def write_preference(
         "evidence = excluded.evidence, updated_at = excluded.updated_at",
         (name, new, UNKNOWN if value is None else source, json.dumps(evidence) if evidence else None, now()),
     )
-    return _log(conn, name, old, new, source)
+    return log_change(conn, name, old, new, source)
 
 
 @dataclass(frozen=True)
@@ -523,11 +523,15 @@ def undo_change(store: Store, change_id: int) -> Change:
     row = store.conn.execute("SELECT * FROM preference_changes WHERE id = ?", (change_id,)).fetchone()
     if row is None:
         raise SettingError(t("undo.no_change", "no change {change_id}", change_id=change_id))
+    if row["undone"]:
+        raise SettingError(t("undo.done", "change {change_id} is already undone", change_id=change_id))
+    if row["field"].startswith(APPLICATION_FIELD):
+        from wwft.applications import undo_status  # applications imports this module
+
+        return undo_status(store, row)
     layer, name = split_key(row["field"])
     spec = setting(name)
     field = field_key(layer, spec.name)
-    if row["undone"]:
-        raise SettingError(t("undo.done", "change {change_id} is already undone", change_id=change_id))
     if spec.secret:
         message = "API keys are not kept in the log: set the key again with wwft set"
         raise SettingError(t("undo.secret", message))

@@ -60,6 +60,9 @@ def _proposal(
 
 
 def _describe(kind: str, payload: dict[str, Any]) -> str:
+    if kind == "migration":
+        message = "moved your old deal breakers and platform denylist into {count} blacklist entries"
+        return t("learned.migration", message, count=len(payload["entries"]))
     if kind == "list_entry":
         message = "add {kind} {value} to your {which}"
         return t(

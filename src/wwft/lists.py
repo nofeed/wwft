@@ -144,6 +144,11 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
             )
         elif black := _hit(lists["blacklist"], view, forms):
             candidate.set_aside = _blacklisted(black)
-        candidate.set_aside = candidate.set_aside or history.message(candidate.job)
+        if not candidate.set_aside and (found := history.message(candidate.job)):
+            message, aside = found
+            if aside:
+                candidate.set_aside = message
+            else:
+                candidate.flags.append(message)
     applications.set_aside_duplicates(candidates, forms)
     return candidates
