@@ -23,6 +23,7 @@ from wwft.settings import (
     apply_setting,
     current,
 )
+from wwft.sources import SourceInfo
 
 ListName = Literal["blacklist", "whitelist"]
 
@@ -88,16 +89,20 @@ class JobView:
     hosts: list[str]
 
 
-def _view(job: dict[str, Any], forms: frozenset[str], names: dict[str, str]) -> JobView:
+def _source_names(source: str, sources: dict[str, SourceInfo]) -> list[str]:
+    return [source, sources[source].name] if source in sources else [source]
+
+
+def _view(job: dict[str, Any], forms: frozenset[str], sources: dict[str, SourceInfo]) -> JobView:
     company = job["company"] or ""
     return JobView(
         normalize_company(company, forms).split(),
         normalize(company),
         normalize(f"{job['title']} {job['description']}"),
         {
-            normalize(s)
+            normalize(name)
             for listing in job["listings"]
-            for s in (listing["source"], names.get(listing["source"], ""))
+            for name in _source_names(listing["source"], sources)
         },
         [(urlsplit(listing["url"]).hostname or "").lower() for listing in job["listings"]],
     )
@@ -146,7 +151,7 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
     for candidate in candidates:
         if candidate.set_aside:  # an earlier stage's verdict stands
             continue
-        view = _view(candidate.job, forms, ctx.names)
+        view = _view(candidate.job, forms, ctx.sources)
         if white := _hit(lists["whitelist"], view, forms):
             candidate.flags.append(
                 Message.of(
