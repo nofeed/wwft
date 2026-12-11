@@ -302,7 +302,7 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
 
 
 AD_TEXT_UNAVAILABLE = (
-    "Not checked: Adzuna shares only a summary of this ad, so spoken languages, experience, stack and "
+    "Not checked: {source} shares only a summary of this ad, so spoken languages, experience, stack and "
     "seniority were not checked. Open the ad to check."
 )
 
@@ -324,8 +324,6 @@ class Judge:
         if job["disagree"]:
             fields = ", ".join(job["disagree"])
             flags.append(Message.of("job.sources_disagree", "sources disagree: {fields}", fields=fields))
-        if not job["description"]:
-            flags.append(Message.of("job.ad_text_unavailable", AD_TEXT_UNAVAILABLE))
         checks = (
             self._region,
             self._note,
@@ -453,6 +451,9 @@ class Judge:
 
 
 def _row(job: dict[str, Any], flags: list[Message], names: dict[str, str]) -> dict[str, Any]:
+    source = ", ".join(dict.fromkeys(names.get(item["source"], item["source"]) for item in job["listings"]))
+    if not job["description"]:  # checked here, where the source's name is known
+        flags = [Message.of("job.ad_text_unavailable", AD_TEXT_UNAVAILABLE, source=source), *flags]
     salary = None
     if job["salary_min"] or job["salary_max"]:
         low, high = (f"{amount:.0f}" if amount else "?" for amount in (job["salary_min"], job["salary_max"]))
@@ -460,7 +461,8 @@ def _row(job: dict[str, Any], flags: list[Message], names: dict[str, str]) -> di
         if not job["description"]:
             salary = t(
                 "search.pay_unchecked",
-                "Pay on Adzuna: {low} - {high} (unit not stated, open the ad to check)",
+                "Pay on {source}: {low} - {high} (unit not stated, open the ad to check)",
+                source=source,
                 low=low,
                 high=high,
             )

@@ -43,6 +43,9 @@ def _by_title(result):
     return {(job["title"], job["company"]): job for job in result["jobs"]}
 
 
+ADZUNA_NOT_CHECKED = AD_TEXT_UNAVAILABLE.format(source="Adzuna")
+
+
 @respx.mock
 async def test_one_search_merges_every_source_and_explains_what_it_set_aside(ready):
     mock_sources(respx.mock)
@@ -75,8 +78,8 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     merged = jobs[("Senior Backend Engineer", "Prima Assicurazioni")]
     assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever career pages"]
     assert merged["posted_at"] == "2025-11-24"
-    assert jobs[("Software Engineer", "Epsilon")]["flags"] == [AD_TEXT_UNAVAILABLE, "role family unclear"]
-    assert AD_TEXT_UNAVAILABLE not in merged["flags"]  # the Lever copy brings the ad text
+    assert jobs[("Software Engineer", "Epsilon")]["flags"] == [ADZUNA_NOT_CHECKED, "role family unclear"]
+    assert ADZUNA_NOT_CHECKED not in merged["flags"]  # the Lever copy brings the ad text
     pointer = jobs[
         ("Sviluppatore Backend", "Delta Srl")
     ]  # Adzuna pay below the floor is shown, never compared
@@ -864,7 +867,7 @@ async def test_an_adzuna_remote_listing_with_no_region_is_included_with_no_flag(
     routes["adzuna"].respond(json=body | {"results": [*body["results"], remote]})
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
     job = _by_title(result)[("Backend Engineer Remoto, full remote", "RemoCo")]
-    assert (job["flags"], job["remote"]) == ([AD_TEXT_UNAVAILABLE], "remote")
+    assert (job["flags"], job["remote"]) == ([ADZUNA_NOT_CHECKED], "remote")
     stored = ready.conn.execute(
         "SELECT hiring_region FROM jobs WHERE title = 'Backend Engineer Remoto, full remote'"
     )
