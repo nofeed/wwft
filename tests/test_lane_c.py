@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 import respx
 from mcp import Client
@@ -143,19 +145,46 @@ async def test_a_refusal_proposes_confirmed_changes_that_appear_in_list_learned_
     assert len(learning.list_learned(ready.conn, None, "setting")) == 0
 
 
-def test_a_salary_refusal_proposes_a_floor_just_above_the_pay_and_revert_all_resets(ready):
-    ready.conn.execute(
-        "INSERT INTO jobs (dedupe_key, title, company, remote, description, first_seen_at, "
-        "last_seen_at, salary_max, currency) VALUES ('k', 'Dev', 'Acme', 'remote', 'd', 'x', 'x', 5e4, 'EUR')"
-    )
-    ready.conn.commit()
-    done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["salary_too_low", "company"]))
-    ids = [p["id"] for p in done["proposals"]]
-    for rule_id in ids:
-        learning.confirm_learning(ready, rule_id)
-    assert current(ready.conn, "salary_floor") == {"amount": 50001, "currency": "EUR"}
+def refuse_for_pay(store, pays, currency="EUR", days_ago=0):
+    """One job per pay, each refused as too low; the proposals the last refusal made."""
+    done = {}
+    for pay in pays:
+        store.conn.execute(
+            "INSERT INTO jobs (dedupe_key, title, company, remote, description, first_seen_at, last_seen_at, "
+            "salary_max, currency) VALUES (?, 'Dev', 'Acme', 'remote', 'd', 'x', 'x', ?, ?)",
+            (f"k{pay}{currency}{days_ago}", pay, currency),
+        )
+        job_id = store.conn.execute("SELECT max(id) FROM jobs").fetchone()[0]
+        done = learning.record_refusal(store, Refusal(job_id=job_id, reasons=["salary_too_low"]))
+        stamp = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat()
+        store.conn.execute("UPDATE feedback SET created_at = ? WHERE job_id = ?", (stamp, job_id))
+        store.conn.commit()
+    return done
+
+
+def test_three_salary_refusals_propose_a_rounded_floor_naming_the_highest_pay_and_revert_all_resets(ready):
+    assert refuse_for_pay(ready, [60000, 50000])["proposals"] == []
+    done = refuse_for_pay(ready, [52000])
+    (proposal,) = done["proposals"]
+    assert proposal["proposal"].startswith("set salary_floor to") and "paid 60000" in proposal["proposal"]
+    learning.confirm_learning(ready, proposal["id"])
+    assert current(ready.conn, "salary_floor") == {"amount": 51000, "currency": "EUR"}
     assert all(r["status"] == "reverted" for r in learning.revert_learning(ready, "all"))
     assert current(ready.conn, "salary_floor") == {"amount": 45000, "currency": "EUR"}
+
+
+@pytest.mark.parametrize(
+    ("pays", "currency", "days_ago"),
+    [
+        ([60000, 50000, 44000], "EUR", 0),
+        ([60000, 50000, 52000], "USD", 0),
+        ([60000, 50000, 52000], "EUR", 91),
+    ],
+)
+def test_a_floor_is_not_proposed_below_the_floor_in_another_currency_or_after_90_days(
+    ready, pays, currency, days_ago
+):
+    assert refuse_for_pay(ready, pays, currency, days_ago)["proposals"] == []
 
 
 async def test_lane_c_tools_over_mcp(ready):

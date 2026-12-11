@@ -6,6 +6,7 @@ source `learned`, so `undo_change` and `revert_learning` share one path.
 
 import json
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -14,7 +15,7 @@ from wwft import lists
 from wwft.applications import require_job
 from wwft.db import inserted_id, now
 from wwft.messages import t
-from wwft.settings import SettingError, Store, apply_setting, current, undo_change
+from wwft.settings import SettingError, Store, apply_setting, apply_undo, current
 
 RefusalReason = Literal[
     "salary_too_low", "wrong_stack", "wrong_seniority", "location_or_remote", "contract_type", "language",
@@ -28,12 +29,29 @@ class Refusal(BaseModel):
     text: str | None = None
 
 
-def _floor_above(conn: sqlite3.Connection, job: dict[str, Any]) -> dict[str, Any] | None:
-    floor, pay = current(conn, "salary_floor"), job["salary_max"] or job["salary_min"]
-    if floor and pay and job["currency"] == floor["currency"] and pay >= floor["amount"]:
-        value = {"amount": int(pay) + 1, "currency": floor["currency"]}
-        return {"setting": "salary_floor", "value": value, "was": floor}
-    return None
+REFUSALS_FOR_A_FLOOR = 3
+FLOOR_WINDOW = timedelta(days=90)
+
+
+def _floor_above(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """A higher floor, once the last three too-low refusals within 90 days were all of jobs paying at or
+    above the floor (same currency): just above the lowest upper figure, up to the next thousand."""
+    floor = current(conn, "salary_floor")
+    since = (datetime.now(UTC) - FLOOR_WINDOW).isoformat()
+    jobs = conn.execute(
+        "SELECT coalesce(j.salary_max, j.salary_min) AS pay, j.currency FROM feedback f "
+        "JOIN jobs j ON j.id = f.job_id WHERE f.reasons LIKE '%\"salary_too_low\"%' AND f.created_at >= ? "
+        "ORDER BY f.id DESC LIMIT ?",
+        (since, REFUSALS_FOR_A_FLOOR),
+    ).fetchall()
+    # TODO(lane B): the jobs table has no pay period, so "the same basis" is only checked as the currency.
+    pays = [job["pay"] for job in jobs if job["currency"] == (floor or {}).get("currency")]
+    if not floor or len(jobs) < REFUSALS_FOR_A_FLOOR or len(pays) < len(jobs) or None in pays:
+        return None
+    if min(pays) < floor["amount"]:
+        return None
+    value = {"amount": -(-(int(min(pays)) + 1) // 1000) * 1000, "currency": floor["currency"]}
+    return {"setting": "salary_floor", "value": value, "was": floor, "highest": int(max(pays))}
 
 
 def _list_entry(kind: str, value: str | None, why: str) -> dict[str, Any] | None:
@@ -52,7 +70,7 @@ def _proposal(
     elif reason == "sector":
         entry = _list_entry("keyword", refusal.text, why)
     else:
-        floor = _floor_above(conn, job) if reason == "salary_too_low" else None
+        floor = _floor_above(conn) if reason == "salary_too_low" else None
         return ("setting", floor) if floor else None
     if entry is None or lists.has_entry(conn, lists.ListChange(**entry)):
         return None
@@ -72,12 +90,13 @@ def _describe(kind: str, payload: dict[str, Any]) -> str:
             value=payload["value"],
             which=payload["which"],
         )
-    return t(
-        "learned.setting",
-        "set {setting} to {value}",
-        setting=payload["setting"],
-        value=json.dumps(payload["value"]),
-    )
+    value = json.dumps(payload["value"])
+    if "highest" in payload:
+        message = "set {setting} to {value} (the highest of the three refused jobs paid {highest})"
+        return t(
+            "learned.floor", message, setting=payload["setting"], value=value, highest=payload["highest"]
+        )
+    return t("learned.setting", "set {setting} to {value}", setting=payload["setting"], value=value)
 
 
 def _propose(
@@ -187,8 +206,23 @@ def list_learned(conn: sqlite3.Connection, since: str | None, kind: str | None) 
     return [_report(conn, row) for row in rows]
 
 
+def _revert(store: Store, row: sqlite3.Row) -> None:
+    """Undo one applied item in the caller's transaction. A list entry is removed by itself, however the
+    list has changed since; anything else is undone as the logged change it made."""
+    if row["change_id"] is None:
+        message = "learned item {rule_id} was never applied"
+        raise SettingError(t("learned.not_applied", message, rule_id=row["id"]))
+    if row["kind"] != "list_entry":
+        apply_undo(store, row["change_id"])
+        return
+    removal = lists.ListChange(**json.loads(row["payload"]) | {"action": "remove"})
+    if lists.has_entry(store.conn, removal):
+        lists.apply_list_change(store, removal, "undo")
+    store.conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (row["change_id"],))
+
+
 def revert_learning(store: Store, target: int | Literal["all"]) -> list[dict[str, Any]]:
-    """Undo one applied item, or every applied item, latest change first."""
+    """Undo one applied item, or every applied item, latest change first. All or nothing."""
     ids = (
         [
             row["id"]
@@ -200,10 +234,7 @@ def revert_learning(store: Store, target: int | Literal["all"]) -> list[dict[str
         if target == "all"
         else [target]
     )
-    for rule_id in ids:
-        row = _rule(store.conn, rule_id)
-        if row["change_id"] is None:
-            message = "learned item {rule_id} was never applied"
-            raise SettingError(t("learned.not_applied", message, rule_id=rule_id))
-        undo_change(store, row["change_id"])
+    with store.conn:
+        for rule_id in ids:
+            _revert(store, _rule(store.conn, rule_id))
     return [_report(store.conn, _rule(store.conn, rule_id)) for rule_id in ids]

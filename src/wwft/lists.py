@@ -18,6 +18,7 @@ from wwft.settings import (
     ListKind,
     ListValue,
     SettingError,
+    Source,
     Store,
     apply_setting,
     current,
@@ -50,7 +51,7 @@ def has_entry(conn: sqlite3.Connection, change: ListChange) -> bool:
     return any(_same(entry, change) for entry in current(conn, _setting(change.which)))
 
 
-def _edited(conn: sqlite3.Connection, change: ListChange, source: Literal["user", "learned"]) -> list[Any]:
+def _edited(conn: sqlite3.Connection, change: ListChange, source: Source) -> list[Any]:
     """The list as it would be after the change, or an error when there is nothing to add or remove."""
     entries = current(conn, _setting(change.which))
     listed = has_entry(conn, change)
@@ -64,13 +65,13 @@ def _edited(conn: sqlite3.Connection, change: ListChange, source: Literal["user"
     return [entry for entry in entries if not _same(entry, change)]
 
 
-def apply_list_change(store: Store, change: ListChange, source: Literal["user", "learned"]) -> Change:
+def apply_list_change(store: Store, change: ListChange, source: Source) -> Change:
     """update_list inside the caller's transaction."""
     entries = _edited(store.conn, change, source)
     return apply_setting(store, _setting(change.which), entries, source)
 
 
-def update_list(store: Store, change: ListChange, source: Literal["user", "learned"]) -> Change:
+def update_list(store: Store, change: ListChange, source: Source) -> Change:
     """Add or remove one entry through the logged settings path; the result's change id undoes it."""
     with store.conn:
         return apply_list_change(store, change, source)

@@ -541,6 +541,12 @@ def later_changes(conn: sqlite3.Connection, fields: tuple[str, ...], change_id: 
 
 def undo_change(store: Store, change_id: int) -> Change:
     """Restore the value a logged change replaced; the undo is logged as a change of its own."""
+    with store.conn:
+        return apply_undo(store, change_id)
+
+
+def apply_undo(store: Store, change_id: int) -> Change:
+    """undo_change inside the caller's transaction, so several undos commit or roll back together."""
     row = store.conn.execute("SELECT * FROM preference_changes WHERE id = ?", (change_id,)).fetchone()
     if row is None:
         raise SettingError(t("undo.no_change", "no change {change_id}", change_id=change_id))
@@ -563,10 +569,9 @@ def undo_change(store: Store, change_id: int) -> Change:
             t("undo.later_change", LATER_CHANGE, field=field, change_id=change_id, later=later)
         )
     old = None if row["old_value"] is None else json.loads(row["old_value"])
-    with store.conn:
-        new_id = write_preference(store.conn, field, old, "undo", None)
-        store.conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (change_id,))
-        effect = spec.after(store.conn) if spec.after else {}
+    new_id = write_preference(store.conn, field, old, "undo", None)
+    store.conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (change_id,))
+    effect = spec.after(store.conn) if spec.after else {}
     return Change(field, old, new_id, effect)
 
 

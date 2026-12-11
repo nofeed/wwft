@@ -3,7 +3,7 @@ from importlib import import_module
 
 import pytest
 from pydantic import ValidationError
-from test_lane_c import _search
+from test_lane_c import _search, refuse_for_pay
 
 from wwft import applications, history, learning, lists, saved
 from wwft.applications import TrackApplication
@@ -214,8 +214,7 @@ def _stored_job(store):
 
 
 def test_confirming_a_floor_proposal_refuses_when_the_floor_changed_since(ready):
-    _stored_job(ready)
-    done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["salary_too_low"]))
+    done = refuse_for_pay(ready, [60000, 50000, 52000])
     set_setting(ready, "salary_floor", {"amount": 47000, "currency": "EUR"}, "user")
     with pytest.raises(SettingError, match="changed since"):
         learning.confirm_learning(ready, done["proposals"][0]["id"])
@@ -491,3 +490,33 @@ async def test_a_hard_filter_beats_the_whitelist(ready):
     result = await _search(ready)
     assert not any(job["company"] == "USCo" for job in result["jobs"])
     assert result["set_aside"]['region restricted ("USA Only")'] == 1
+
+
+def test_undoing_a_learned_entry_removes_just_that_entry_after_later_list_edits(ready):
+    _first_job(ready)
+    done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["company"]))
+    learning.confirm_learning(ready, done["proposals"][0]["id"])
+    _add(ready, "keyword", "gambling")
+    (reverted,) = learning.revert_learning(ready, done["proposals"][0]["id"])
+    assert reverted["status"] == "reverted"
+    assert [e["value"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["gambling"]
+
+
+def test_revert_all_changes_nothing_when_any_item_cannot_be_undone(ready):
+    _first_job(ready)
+    company = learning.record_refusal(ready, Refusal(job_id=1, reasons=["company"]))
+    floor = refuse_for_pay(ready, [60000, 50000, 52000])
+    learning.confirm_learning(ready, floor["proposals"][0]["id"])
+    learning.confirm_learning(ready, company["proposals"][0]["id"])
+    set_setting(ready, "salary_floor", {"amount": 47000, "currency": "EUR"}, "user")
+    with pytest.raises(SettingError, match="has changed since"):
+        learning.revert_learning(ready, "all")
+    assert [e["value"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["Acme"]
+    assert [r["status"] for r in learning.list_learned(ready.conn, None, None)][-2:] == ["active", "active"]
+
+
+async def test_facts_beat_the_whitelist_an_applied_job_is_set_aside_even_when_whitelisted(ready):
+    _add(ready, "company", "Acme", which="whitelist")
+    applications.track(ready, TrackApplication(company="Acme", title="Role 1", applied_at="2026-11-03"))
+    (job,) = await _stage(ready, [_job(1)])
+    assert job.set_aside.render() == 'already applied: "3 Nov via your history"'
