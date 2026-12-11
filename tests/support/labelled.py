@@ -1,0 +1,160 @@
+"""Score ML1 extraction against the labelled listing sets: per-field precision, recall and unknown rate."""
+
+import json
+import re
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from wwft.claims import normalize
+from wwft.companies import legal_forms, normalize_company
+from wwft.extraction import Extraction, extract
+from wwft.packs import load_packs
+from wwft.skills import canonical
+
+DIR = Path(__file__).parent.parent / "fixtures" / "labelled"
+PUBLIC = DIR / "listings.jsonl"
+LEGAL_FORMS = legal_forms(load_packs(["it"])) | {"se"}
+SCALARS = (
+    "salary", "seniority_stated", "seniority_inferred", "min_experience_years", "ad_language",
+    "contract_type", "employer", "agency_name",
+)  # fmt: skip
+SALARY_PARTS = ("min", "max", "currency", "period", "gross_net", "ral")
+
+
+def load(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def job_of(record: dict[str, Any]) -> dict[str, Any]:
+    """The record as the pipeline hands it over: the title, and the rest of the stored text as description."""
+    title, _, description = record["text"].partition("\n")
+    return {"title": title, "company": None, "description": description}
+
+
+@dataclass
+class Counts:
+    right: int = 0
+    wrong: int = 0  # said something the label does not have
+    missed: int = 0  # the label has a value and the extraction said nothing, or something else
+    both_unknown: int = 0
+    silent: int = 0
+    listings: int = 0
+    mistakes: list[str] = field(default_factory=list)
+
+    @property
+    def said(self) -> int:
+        return self.right + self.wrong
+
+    @property
+    def labelled(self) -> int:
+        return self.right + self.missed
+
+    @property
+    def precision(self) -> float | None:
+        return self.right / self.said if self.said else None
+
+    @property
+    def recall(self) -> float | None:
+        return self.right / self.labelled if self.labelled else None
+
+    @property
+    def unknown_rate(self) -> float:
+        """Share of listings the extraction said nothing for (meaningful for one-value fields)."""
+        return self.silent / self.listings if self.listings else 0.0
+
+    def add(self, record_id: str, said: Any, label: Any) -> None:
+        self.listings += 1
+        self.silent += said is None
+        if said is None and label is None:
+            self.both_unknown += 1
+        elif said == label:
+            self.right += 1
+        else:
+            self.wrong += said is not None
+            self.missed += label is not None
+            self.mistakes.append(f"{record_id}: said {said!r}, label {label!r}")
+
+
+def company_key(name: str) -> str:
+    """A company by its name alone: legal form, spacing and punctuation do not tell two companies apart."""
+    return re.sub(r"[^a-z0-9]", "", normalize_company(name, LEGAL_FORMS))
+
+
+def _said(name: str, found: Extraction) -> Any:
+    item = getattr(found, name)
+    if item is None:
+        return None
+    if name == "salary":
+        return tuple(getattr(item, part) for part in SALARY_PARTS)
+    return company_key(item.value) if name in {"employer", "agency_name"} else item.value
+
+
+def _labelled(name: str, labels: dict[str, Any]) -> Any:
+    value = labels[name]["value"]
+    if value == "unknown":
+        return None
+    if name == "salary":
+        return tuple(value[part] for part in SALARY_PARTS)
+    return company_key(value) if name in {"employer", "agency_name"} else value
+
+
+def _entries(found: Extraction, labels: dict[str, Any], name: str) -> tuple[dict[str, str], dict[str, str]]:
+    """{entry key: marker} the extraction and the label give for skills or spoken languages."""
+    if name == "skills":
+        return (
+            {canonical(s.name): s.requirement for s in found.skills},
+            {canonical(s["name"]): s["requirement"] for s in labels["skills"]},
+        )
+    return (
+        {normalize(s.language): s.required for s in found.spoken_languages},
+        {normalize(s["language"]): s["required"] for s in labels["spoken_languages"]},
+    )
+
+
+def _score_entries(
+    counts: dict[str, Counts], record_id: str, found: Extraction, labels: dict[str, Any]
+) -> None:
+    """Per entry: found or not; for the entries both name, the marker; and the `required` ones alone."""
+    for name, marker in (("skills", "requirement"), ("spoken_languages", "marker")):
+        said, label = _entries(found, labels, name)
+        for key in said.keys() | label.keys():
+            counts[name].add(record_id, key if key in said else None, key if key in label else None)
+        for key in said.keys() & label.keys():
+            counts[f"{name}.{marker}"].add(record_id, said[key], label[key])
+        for key in said.keys() | label.keys():
+            counts[f"{name}.required"].add(
+                record_id,
+                key if said.get(key) == "required" else None,
+                key if label.get(key) == "required" else None,
+            )
+
+
+def evaluate(records: list[dict[str, Any]]) -> tuple[dict[str, Counts], float]:
+    counts: dict[str, Counts] = defaultdict(Counts)
+    started = time.perf_counter()
+    found = [extract(job_of(record)) for record in records]
+    milliseconds = (time.perf_counter() - started) * 1000 / len(records)
+    for record, result in zip(records, found, strict=True):
+        for name in SCALARS:
+            counts[name].add(record["id"], _said(name, result), _labelled(name, record["labels"]))
+        _score_entries(counts, record["id"], result, record["labels"])
+    return counts, milliseconds
+
+
+def _percent(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.0%}"
+
+
+def report(title: str, counts: dict[str, Counts], milliseconds: float, *, mistakes: bool = False) -> str:
+    lines = [f"{title}: {milliseconds:.2f} ms per listing"]
+    lines.append(f"{'field':28}{'precision':>10}{'recall':>8}{'said':>6}{'labelled':>9}{'unknown':>9}")
+    for name, c in counts.items():
+        lines.append(
+            f"{name:28}{_percent(c.precision):>10}{_percent(c.recall):>8}{c.said:6}{c.labelled:9}"
+            f"{_percent(c.unknown_rate) if name in SCALARS else 'n/a':>9}"
+        )
+        lines += [f"    {m}" for m in c.mistakes if mistakes]
+    return "\n".join(lines)
