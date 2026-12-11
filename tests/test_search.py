@@ -77,8 +77,8 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     assert scores == sorted(scores, reverse=True)
     assert result["ranking"] == {"model": embeddings.OFF, "semantic": "off"}
     merged = jobs[("Senior Backend Engineer", "Prima Assicurazioni")]
-    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever career pages"]
-    assert merged["date"] == "created on Lever career pages 2025-11-24"
+    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever"]
+    assert merged["date"] == "created on Lever 2025-11-24"
     assert jobs[("Software Engineer", "Epsilon")]["flags"] == [ADZUNA_NOT_CHECKED, "role family unclear"]
     assert ADZUNA_NOT_CHECKED not in merged["flags"]  # the Lever copy brings the ad text
     pointer = jobs[
@@ -247,7 +247,7 @@ async def test_a_job_from_a_querying_and_a_non_querying_source_is_shown(ready):
     mock_sources(respx.mock)
     result = await search_jobs(ready, SearchFilters(query="ruby kubernetes"))
     merged = _by_title(result)[("Senior Backend Engineer", "Prima Assicurazioni")]
-    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever career pages"]
+    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever"]
 
 
 @respx.mock

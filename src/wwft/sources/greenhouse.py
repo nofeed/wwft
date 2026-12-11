@@ -21,7 +21,7 @@ API = "https://boards-api.greenhouse.io/v1/boards"
 class Greenhouse(BoardAdapter):
     info = SourceInfo(
         id="greenhouse",
-        name="Greenhouse career pages",
+        name="Greenhouse",
         homepage="https://www.greenhouse.com",
         terms_url="https://developers.greenhouse.io/job-board.html",
         legality="official_api",

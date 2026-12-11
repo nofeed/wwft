@@ -231,13 +231,10 @@ async def test_a_search_returns_ats_rows_next_to_adzuna_with_the_ats_link(ready)
     )
     links = {(s["name"], s["url"]) for job in result["jobs"] for s in job["sources"]}
     assert any(
-        n == "Greenhouse career pages" and u.startswith("https://job-boards.greenhouse.io/shopfully/")
-        for n, u in links
+        n == "Greenhouse" and u.startswith("https://job-boards.greenhouse.io/shopfully/") for n, u in links
     )
-    assert any(
-        n == "Workable career pages" and u.startswith("https://apply.workable.com/j/") for n, u in links
-    )
-    assert {name for name, _ in links} >= {"Adzuna", "Lever career pages"}
+    assert any(n == "Workable" and u.startswith("https://apply.workable.com/j/") for n, u in links)
+    assert {name for name, _ in links} >= {"Adzuna", "Lever"}
     workable_boards = sum(c.ats == "workable" for c in italy().companies)
     assert routes["workable"].call_count + routes["workable_moneyfarm"].call_count == workable_boards
     again = await search_jobs(

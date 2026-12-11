@@ -38,7 +38,7 @@ def listing_ids(jobs: list[RawJob]) -> list[str]:
 class Workable(BoardAdapter):
     info = SourceInfo(
         id="workable",
-        name="Workable career pages",
+        name="Workable",
         homepage="https://www.workable.com",
         terms_url="https://www.workable.com/terms/",
         legality="public_feed",
