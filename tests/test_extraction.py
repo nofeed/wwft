@@ -6,6 +6,7 @@ import pytest
 from wwft.extraction import employer, extract, listing_text
 from wwft.extraction.language import ad_language
 from wwft.extraction.salary import parse_number
+from wwft.skills import find_skills
 
 JOB = {"title": "Senior Backend Developer", "company": None, "description": ""}
 
@@ -620,3 +621,62 @@ def test_one_sided_structured_pay_keeps_its_open_end(fields, bounds):
 def test_a_board_name_with_a_tagline_gives_the_name_alone():
     found = run("Cerchiamo addetti vendita.", company="Pot-Pourrì | Fashion Home Lifestyle").employer
     assert found and found.value == "Pot-Pourrì"
+
+
+@pytest.mark.parametrize(
+    "text", ["Knowledge of Spanish is not required.", "La conoscenza dello spagnolo non è richiesta."]
+)
+def test_a_negated_language_requirement_is_optional(text):
+    [spanish] = run(text).spoken_languages
+    assert spanish.required == "optional"
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [("Sede di lavoro: Grosseto. Retribuzione: 1.400 € netti al mese", "net"),
+     ("Sede: Grosseto - Stipendio 1.400 € al mese", None),
+     ("Salary: €40,000 net. Gross margin targets apply", "net"),
+     ("Salary: €40,000 gross; the net depends on your tax code", "gross")],
+)  # fmt: skip
+def test_gross_is_a_word_and_the_basis_word_nearest_the_figure_wins(text, kind):
+    assert run(text).salary.gross_net == kind
+
+
+@pytest.mark.parametrize(
+    ("description", "company"),
+    [
+        ("On behalf of Our Client, a leading bank", "Hays"),
+        ("Gi Group, per conto di Cliente del settore GDO", "Gi Group"),
+    ],
+)
+def test_a_generic_client_word_is_never_the_employer(description, company):
+    found = run(description, company=company)
+    assert found.agency_name and found.employer is None
+
+
+@pytest.mark.parametrize(
+    "description", ["We deliver projects on behalf of our clients.", "You will work for one of our clients."]
+)
+def test_a_consultancy_serving_clients_is_not_an_agency(description):
+    found = run(description, company="Accenture")
+    assert found.agency_name is None and found.employer and found.employer.value == "Accenture"
+
+
+@pytest.mark.parametrize(
+    ("text", "skill"),
+    [("Java­Script", "javascript"), ("Kuber-\nnetes", "kubernetes"), ("ＰＹＴＨＯＮ", "python")],
+)
+def test_find_skills_reads_soft_hyphens_line_break_hyphens_and_full_width(text, skill):
+    assert set(find_skills(text)) == {skill}
+
+
+def test_the_company_line_never_reaches_the_salary_reader():
+    assert run("We cook.", company="RAL 30.000 Srl").salary is None
+
+
+def test_a_title_in_an_it_family_without_a_role_word_is_a_tech_role():
+    assert [s.id for s in run("Requisiti: Java", title="Sistemista").primary_stack] == ["java"]
+
+
+def test_two_contract_types_without_an_or_state_none():
+    assert run("Contratto a tempo indeterminato. Collaborazione freelance.").contract_type is None

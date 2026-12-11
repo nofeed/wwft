@@ -56,7 +56,7 @@ _NOT_PAY_AFTER = (
 _NOT_PAY_BEFORE = (
     r"bonus|revenue|funding|raised|valuation|budget|voucher|equity|allowance|stipend(?![a-z])|reimburs"
 )
-_GROSS = r"gross"
+_GROSS = r"(?<!\w)gross(?!\w)"
 _NET = r"(?<![\w.])net(?!\w)"
 _AMBIGUOUS = re.compile(r"\s?[A-Z]{3}/[A-Z]{3}")
 _FIELD_LABEL = re.compile(r"(?:^|(?<=\n))Salary:[ \t]*\Z")
@@ -164,13 +164,13 @@ def _doubtful(biggest: float, currency: str | None, period: str | None, unit_sta
     return not unit_stated or currency is None or (period in {"year", "month"} and biggest < 1000)
 
 
-def _basis(patterns: _Patterns, context: str) -> Literal["gross", "net"] | None:
-    """A gross or net word beside the amount, else the gross a market's term (RAL) implies."""
-    if patterns.gross.search(context):
-        return "gross"
-    if patterns.net.search(context):
-        return "net"
-    return "gross" if patterns.gross_term.search(context) else None
+def _basis(patterns: _Patterns, context: str, start: int, end: int) -> Literal["gross", "net"] | None:
+    """The gross or net word nearest the figure, else the gross a market's term (RAL) implies."""
+    bases: dict[Literal["gross", "net"], re.Pattern[str]] = {"gross": patterns.gross, "net": patterns.net}
+    found = [
+        (max(m.start() - end, start - m.end()), b) for b, p in bases.items() for m in p.finditer(context)
+    ]
+    return min(found)[1] if found else "gross" if patterns.gross_term.search(context) else None
 
 
 def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
@@ -201,7 +201,9 @@ def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
         max=upper,
         currency=currency,
         period=period,
-        gross_net=_basis(patterns, context),
+        gross_net=_basis(
+            patterns, context, len(context) - len(after) - len(match[0]), len(context) - len(after)
+        ),
         ral=ral,
         doubtful=_doubtful(biggest, currency, period, stated is not None),
     )

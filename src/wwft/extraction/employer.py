@@ -17,13 +17,13 @@ _AGENCY_NAME = re.compile(
 )
 _CLIENT_PHRASES = re.compile(
     r"\bour client (?:is|has|are) (?:a|an|one)\b|"
-    r"\bon behalf of (?:our|one of our|a|an|the) (?:client|customer)s?\b|"
+    r"\b(?:recruit\w*|hir(?:e|ing)|search(?:ing)? for|looking for)\b[^.\n]{0,40}?"
+    r"\b(?:on behalf of|for) (?:our|one of our|a|an|the) (?:client|customer)s?\b|"
     r"unser(?:en|em|e)? (?:kunden|mandanten|klienten) (?:suchen|ist)|"
     r"im auftrag (?:von|eines|einer)|\bil nostro cliente (?:è|cerca|ricerca)\b|"
     r"\bnotre client (?:est|recherche|cherche)\b|"
     r"\bper conto di (?:un|una|uno)\s(?:\w+\s){0,3}?(?:cliente|azienda|gruppo|società)\b|"
-    r"\bper (?:un (?:nostro )?)?cliente\b[^.\n]{0,60}\b(?:ricerchiamo|cerchiamo|selezioniamo)\b|"
-    r"\bfor one of our clients\b",
+    r"\bper (?:un (?:nostro )?)?cliente\b[^.\n]{0,60}\b(?:ricerchiamo|cerchiamo|selezioniamo)\b",
     re.IGNORECASE,
 )
 _GENERIC_NAME_WORDS = frozenset(
@@ -32,6 +32,7 @@ _GENERIC_NAME_WORDS = frozenset(
 _NAMED_CLIENT = re.compile(
     r"(?i:per conto di|on behalf of)[ \t]+((?:[A-Z][\w.&-]*)(?:[ \t]+(?:[A-Z][\w.&-]*|S\.r\.l\.|S\.p\.A\.))*)"
 )
+_CLIENT_WORDS = re.compile(r"\b(?:our|the|il|nostro|client[ei]?|customer)\b", re.IGNORECASE)
 CONFIDENCE = 0.85
 
 
@@ -82,5 +83,6 @@ def employer_and_agency(text: str, company: str | None) -> tuple[Stated[str] | N
         return Stated(value=name, quote=name, confidence=CONFIDENCE), None
     agency = Stated(value=name, quote=name, confidence=CONFIDENCE)
     client = _NAMED_CLIENT.search(text)
-    employer = Stated(value=client[1], quote=client[1], confidence=0.7) if client else None
+    named = client[1] if client and not _CLIENT_WORDS.search(client[1]) else None
+    employer = Stated(value=named, quote=named, confidence=0.7) if named else None
     return employer, agency

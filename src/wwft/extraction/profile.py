@@ -5,9 +5,10 @@ from functools import cache
 from itertools import islice
 
 from wwft.extraction.models import ContractType, Inferred, Seniority, Stated
-from wwft.extraction.requirements import blank, clause_bounds, headings, section_at
+from wwft.extraction.requirements import clause_bounds, headings, section_at
 from wwft.extraction.vocabulary import OPTIONAL, REQUIRED_WORDS, any_of
 from wwft.packs import installed_packs
+from wwft.rank import without_company
 
 _WORD = r"(?<![\w-]){}(?![\w-])"
 _LEVEL_WORDS: dict[Seniority, str] = {
@@ -76,7 +77,7 @@ def _age() -> re.Pattern[str]:
 
 def seniority_stated(title: str, text: str, company: str | None) -> Stated[Seniority] | None:
     """A level word in the title (or a "Level:" label); two different levels state none."""
-    bare = blank(title, company)
+    bare = without_company(title, company)
     found = {level: m[0] for level, p in _LEVELS.items() if (m := p.search(bare))}
     if len(found) == 2 and set(found) == {"senior", "lead"}:
         del found["lead"]

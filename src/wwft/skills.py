@@ -44,11 +44,9 @@ def skill_spans(text: str) -> list[tuple[str, int, int]]:
 
 
 def find_skills(text: str) -> dict[str, str]:
-    """Skill id -> the words that named it (folded like a claim), for every skill the text mentions."""
-    found: dict[str, str] = {}
-    for skill_id, start, end in skill_spans(text):
-        found.setdefault(skill_id, normalize(text[start:end]))
-    return {skill_id: found[skill_id] for skill_id in taxonomy() if skill_id in found}
+    """Skill id -> the words that named it, for every known skill the text mentions."""
+    haystack = normalize(text)
+    return {skill_id: m[0] for skill_id, pattern in _patterns().items() if (m := pattern.search(haystack))}
 
 
 def canonical(name: str) -> str:

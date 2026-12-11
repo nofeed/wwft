@@ -18,6 +18,7 @@ from wwft.extraction.vocabulary import (
     TECH_BEFORE,
 )
 from wwft.packs import RoleFamily, all_families, family_hits, installed_packs, with_subfamilies
+from wwft.rank import without_company
 from wwft.skills import display, skill_spans, taxonomy
 
 _APOSTROPHE = "['’]"
@@ -90,12 +91,6 @@ def is_tech_title(title: str) -> bool:
     return bool(_TITLE_ROLE_WORDS.search(normalize(title))) or any(
         f in it_ids for _, f, _ in family_hits(title, _families())
     )
-
-
-def blank(text: str, company: str | None) -> str:
-    if not company:
-        return text
-    return re.sub(rf"(?<!\w){re.escape(company)}(?!\w)", lambda m: " " * len(m[0]), text, flags=re.IGNORECASE)
 
 
 def headings(text: str) -> list[tuple[int, str]]:
@@ -180,11 +175,11 @@ def _strongest(kinds: list[Requirement]) -> Requirement:
 
 def skills(title: str, description: str, company: str | None) -> list[Skill]:
     """Every taxonomy skill the listing names; one with a quote per skill, the strongest marker wins."""
-    text = blank(f"{title}\n{description}", company)
+    text = without_company(f"{title}\n{description}", company)
     boundary = len(title)
     masked = _ABBREVIATION.sub(lambda m: m[0].replace(".", "·"), text)
     marks = headings(text)
-    tech_title = is_tech_title(blank(title, company))
+    tech_title = is_tech_title(without_company(title, company))
     kinds: dict[str, list[Requirement]] = {}
     quotes: dict[str, str] = {}
     spans = skill_spans(text)
@@ -215,6 +210,6 @@ def skills(title: str, description: str, company: str | None) -> list[Skill]:
 
 def primary_stack(found: list[Skill], title: str, company: str | None) -> list[Skill]:
     """The languages and platforms a tech role requires; any other role has none."""
-    if not is_tech_title(blank(title, company)):
+    if not is_tech_title(without_company(title, company)):
         return []
     return [s for s in found if s.requirement == "required" and taxonomy()[s.id].stack]

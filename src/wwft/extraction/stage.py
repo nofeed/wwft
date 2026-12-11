@@ -28,7 +28,7 @@ def _data_fingerprint() -> str:
 
 
 def _content_hash(job: dict[str, Any]) -> str:
-    parts = (str(EXTRACTOR_VERSION), _data_fingerprint(), job["company"] or "", listing_text(job))
+    parts = (str(EXTRACTOR_VERSION), _data_fingerprint(), listing_text(job))
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
 

@@ -6,7 +6,8 @@ from collections.abc import Iterable
 OPTIONAL_WORDS = (
     r"nice[- ]to[- ]haves?|a plus|is a plus|are a plus|\bplus\b|a bonus|bonus|an advantage|preferred|"
     r"preferably|ideally|desirable|optional|would be great|gradit\w*|deseable|costituisce un plus|"
-    r"sarà un plus|è un plus|preferenzial\w*|apprezzat\w*|von vorteil|w[üu]nschenswert"
+    r"sarà un plus|è un plus|preferenzial\w*|apprezzat\w*|von vorteil|w[üu]nschenswert|"
+    r"not (?:required|needed)|non (?:è |sono )?richiest\w*|nicht erforderlich"
 )
 OPTIONAL = re.compile(OPTIONAL_WORDS, re.IGNORECASE)
 REQUIRED_WORDS = (
