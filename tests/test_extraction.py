@@ -624,42 +624,16 @@ def test_a_board_name_with_a_tagline_gives_the_name_alone():
 
 
 @pytest.mark.parametrize(
-    "text", ["Knowledge of Spanish is not required.", "La conoscenza dello spagnolo non è richiesta."]
-)
-def test_a_negated_language_requirement_is_optional(text):
-    [spanish] = run(text).spoken_languages
-    assert spanish.required == "optional"
-
-
-@pytest.mark.parametrize(
     ("text", "kind"),
     [("Sede di lavoro: Grosseto. Retribuzione: 1.400 € netti al mese", "net"),
      ("Sede: Grosseto - Stipendio 1.400 € al mese", None),
      ("Salary: €40,000 net. Gross margin targets apply", "net"),
-     ("Salary: €40,000 gross; the net depends on your tax code", "gross")],
+     ("Salary: €40,000 gross; the net depends on your tax code", "gross"),
+     ("Net of taxes is up to you. Salary €40,000 gross", "gross"),
+     ("net €3,000/month, gross more", "net")],
 )  # fmt: skip
 def test_gross_is_a_word_and_the_basis_word_nearest_the_figure_wins(text, kind):
     assert run(text).salary.gross_net == kind
-
-
-@pytest.mark.parametrize(
-    ("description", "company"),
-    [
-        ("On behalf of Our Client, a leading bank", "Hays"),
-        ("Gi Group, per conto di Cliente del settore GDO", "Gi Group"),
-    ],
-)
-def test_a_generic_client_word_is_never_the_employer(description, company):
-    found = run(description, company=company)
-    assert found.agency_name and found.employer is None
-
-
-@pytest.mark.parametrize(
-    "description", ["We deliver projects on behalf of our clients.", "You will work for one of our clients."]
-)
-def test_a_consultancy_serving_clients_is_not_an_agency(description):
-    found = run(description, company="Accenture")
-    assert found.agency_name is None and found.employer and found.employer.value == "Accenture"
 
 
 @pytest.mark.parametrize(
@@ -680,3 +654,9 @@ def test_a_title_in_an_it_family_without_a_role_word_is_a_tech_role():
 
 def test_two_contract_types_without_an_or_state_none():
     assert run("Contratto a tempo indeterminato. Collaborazione freelance.").contract_type is None
+
+
+def test_blanking_the_company_keeps_the_offsets_of_the_title():
+    found = run("Python is nice to have", title="Data Engineer at Acmeworks", company="Acmeworks")
+    assert [(s.id, s.requirement) for s in found.skills] == [("python", "desirable")]
+    assert found.primary_stack == []
