@@ -2,12 +2,12 @@
 
 import re
 from bisect import bisect_right
-from collections.abc import Callable
-from functools import cache
+from functools import cache, reduce
+from typing import NamedTuple
 
-from wwft.extraction.models import Salary, SalaryPeriod
+from wwft.extraction.models import Salary
 from wwft.extraction.vocabulary import any_of
-from wwft.packs import MarketPack, installed_packs
+from wwft.packs import PayWords, SalaryPeriod, installed_packs, union_words
 
 _CODES = {
     "€": "EUR",
@@ -22,8 +22,8 @@ _CODES = {
 _CURRENCY = r"€|\$|£|EUR(?:O)?|USD|GBP|CHF"
 _GROUP = "[.,'’ \u00a0\u202f]"
 _NUMBER = rf"(?<![\d.,'’])(?:[1-9]\d{{0,2}}(?:{_GROUP}\d{{3}})+(?:[.,]\d{{1,2}})?|\d+(?:[.,]\d+)?)(?!\d)"
-_OPEN_MIN = {"from", "ab", "da", "starting at"}
-_OPEN_MAX = {"up to", "bis zu", "fino a"}
+_OPEN_MIN = r"from|ab|starting at"
+_OPEN_MAX = r"up to|bis zu"
 
 
 def _amount(n: str) -> str:
@@ -33,49 +33,31 @@ def _amount(n: str) -> str:
     )
 
 
-_AMOUNTS = re.compile(
-    rf"(?:(?P<open>{'|'.join(sorted(_OPEN_MIN | _OPEN_MAX))})\s+)?{_amount('a')}"
-    rf"(?:(?:\s*[-–—]\s*|/|\s+(?:to|bis|a|e|and)\s+){_amount('b')})?",
-    re.IGNORECASE,
-)
 _KEYWORD = (
-    r"\w*gehalt|salary|salario|salaire|compensation|pay|wage|ral|retribuzione|stipendio|paga|"
-    r"compenso|remuneration|range[sd]?|ranging|base|day rate|daily rate|hourly rate|tariffa|tagessatz|"
-    r"stundensatz"
+    r"\w*gehalt|salary|salaire|compensation|pay|wage|remuneration|range[sd]?|ranging|base|day rate|"
+    r"daily rate|hourly rate|tagessatz|stundensatz"
 )
-_AFTER_KEYWORD = r"[\W_]|ote|is|of|between|von|tra|from|ab|della|di|for this role"
+_AFTER_KEYWORD = r"[\W_]|ote|is|of|between|von|from|ab|for this role"
 _PERIOD_BEFORE_WORDS: dict[SalaryPeriod, str] = {
-    "year": r"annual|yearly|jahres|jährlich|annuo|annua|annuale",
-    "day": r"day rate|daily rate|tariffa giornaliera|tagessatz",
-    "hour": r"hourly rate|tariffa oraria|stundensatz",
+    "year": r"annual|yearly|jahres|jährlich",
+    "day": r"day rate|daily rate|tagessatz",
+    "hour": r"hourly rate|stundensatz",
 }
-_PERIOD_BEFORE = {period: re.compile(words, re.IGNORECASE) for period, words in _PERIOD_BEFORE_WORDS.items()}
 ANNUAL_SIZE = 10_000
 _PERIOD_WORDS: dict[SalaryPeriod, str] = {
-    "year": r"per year|a year|/\s?year|/\s?yr|annual|annum|p\.a\.|"
-    r"yearly|jährlich|pro jahr|all'anno|annui|"
-    r"annuo",
-    "hour": r"per hour|an hour|/\s?hour|/\s?hr|/h(?![a-z])|hourly|all'ora|pro stunde|/ora",
-    "month": r"per month|a month|/\s?month|monthly|al mese|mensil[ie]|pro monat",
-    "day": r"per day|a day|/\s?day|daily|al giorno|/giorno|tagessatz|pro tag|day rate",
+    "year": r"per year|a year|/\s?year|/\s?yr|annual|annum|p\.a\.|yearly|jährlich|pro jahr",
+    "hour": r"per hour|an hour|/\s?hour|/\s?hr|/h(?![a-z])|hourly|pro stunde",
+    "month": r"per month|a month|/\s?month|monthly|pro monat",
+    "day": r"per day|a day|/\s?day|daily|tagessatz|pro tag|day rate",
 }
-_PERIODS = {
-    period: re.compile(rf"^[^\n\d]{{0,12}}?(?:{words})", re.IGNORECASE)
-    for period, words in _PERIOD_WORDS.items()
-}
-_NOT_PAY_AFTER = re.compile(
-    r"^\s?(?:million|mln|mil\b|bn|billion|m\b|employees|users|customers|dipendenti|per (?:word|task|"
-    r"article|\d|click|page))",
-    re.I,
+_NOT_PAY_AFTER = (
+    r"million|mln|mil\b|bn|billion|m\b|employees|users|customers|per (?:word|task|article|\d|click|page)"
 )
-_NOT_PAY_BEFORE = re.compile(
-    r"(?:bonus|revenue|funding|raised|valuation|fatturato|budget|voucher|equity|allowance|stipend(?![a-z])|"
-    r"reimburs)[^\n]{0,25}$",
-    re.I,
+_NOT_PAY_BEFORE = (
+    r"bonus|revenue|funding|raised|valuation|budget|voucher|equity|allowance|stipend(?![a-z])|reimburs"
 )
-_GROSS = r"gross|brutt[oa]|lord[oa]|(?<![A-Za-z])RAL(?![A-Za-z])"
-_NET = r"(?<![a-z])net(?![a-z])|netto"
-_RAL = re.compile(r"(?<![A-Za-z])RAL(?![A-Za-z])")
+_GROSS = r"gross"
+_NET = r"(?<![a-z])net(?![a-z])"
 _AMBIGUOUS = re.compile(r"\s?[A-Z]{3}/[A-Z]{3}")
 _FIELD_LABEL = re.compile(r"(?:^|(?<=\n))Salary:[ \t]*\Z")
 LOOKBEHIND = 90
@@ -83,22 +65,55 @@ LOOKAHEAD = 60
 FIELD_REACH = 30
 
 
+class _Patterns(NamedTuple):
+    amounts: re.Pattern[str]
+    open_min: re.Pattern[str]
+    keyword: re.Pattern[str]
+    after_keyword: re.Pattern[str]
+    period_after: dict[SalaryPeriod, re.Pattern[str]]
+    period_before: dict[SalaryPeriod, re.Pattern[str]]
+    not_pay_after: re.Pattern[str]
+    not_pay_before: re.Pattern[str]
+    gross: re.Pattern[str]
+    net: re.Pattern[str]
+    term: re.Pattern[str]
+
+
+def _periods(
+    core: dict[SalaryPeriod, str], pack: dict[SalaryPeriod, list[str]], form: str
+) -> dict[SalaryPeriod, re.Pattern[str]]:
+    return {
+        period: re.compile(form.format(f"{core.get(period, '(?!)')}|{any_of(pack.get(period, []))}"), re.I)
+        for period in dict.fromkeys([*core, *pack])
+    }
+
+
 @cache
-def _pack_words() -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
-    """(salary word, what may sit between it and the amount, gross, net) from core and the installed packs."""
+def _patterns() -> _Patterns:
+    """Core's words and the installed packs': the market's language reads through its pack."""
     packs = installed_packs()
-    picks: tuple[Callable[[MarketPack], list[str]], ...] = (
-        lambda pack: pack.salary_words,
-        lambda pack: pack.salary_lead_words,
-        lambda pack: pack.gross_words,
-        lambda pack: pack.net_words,
-    )
-    keyword, lead, gross, net = (any_of(word for pack in packs for word in pick(pack)) for pick in picks)
-    return (
-        re.compile(rf"(?<!\w)(?:{_KEYWORD}|{keyword})(?![a-z])", re.IGNORECASE),
-        re.compile(rf"(?:{_AFTER_KEYWORD}|{lead})*\Z", re.IGNORECASE),
-        re.compile(rf"{_GROSS}|(?<!\w)(?:{gross})(?!\w)", re.IGNORECASE),
-        re.compile(rf"{_NET}|(?<!\w)(?:{net})(?!\w)", re.IGNORECASE),
+    pay = reduce(union_words, (pack.pay_words for pack in packs), PayWords())
+    terms = [(pack.salary.term, pack.salary.basis) for pack in packs if pack.salary and pack.salary.term]
+    gross_terms = any_of(term for term, basis in terms if basis == "gross")
+    open_min, open_max = f"{_OPEN_MIN}|{any_of(pay.open_min)}", f"{_OPEN_MAX}|{any_of(pay.open_max)}"
+    return _Patterns(
+        amounts=re.compile(
+            rf"(?:(?P<open>{open_min}|{open_max})\s+)?{_amount('a')}"
+            rf"(?:(?:\s*[-–—]\s*|/|\s+(?:to|bis|and|{any_of(pay.joins)})\s+){_amount('b')})?",
+            re.IGNORECASE,
+        ),
+        open_min=re.compile(open_min, re.IGNORECASE),
+        keyword=re.compile(rf"(?<!\w)(?:{_KEYWORD}|{any_of(pay.keywords)})(?![a-z])", re.IGNORECASE),
+        after_keyword=re.compile(rf"(?:{_AFTER_KEYWORD}|{any_of(pay.lead)})*\Z", re.IGNORECASE),
+        period_after=_periods(_PERIOD_WORDS, pay.period_after, r"^[^\n\d]{{0,12}}?(?:{})"),
+        period_before=_periods(_PERIOD_BEFORE_WORDS, pay.period_before, "{}"),
+        not_pay_after=re.compile(rf"^\s?(?:{_NOT_PAY_AFTER}|{any_of(pay.not_pay_after)})", re.I),
+        not_pay_before=re.compile(rf"(?:{_NOT_PAY_BEFORE}|{any_of(pay.not_pay_before)})[^\n]{{0,25}}$", re.I),
+        gross=re.compile(
+            rf"{_GROSS}|(?<!\w)(?:{any_of(pay.gross)})|(?<![A-Za-z])(?:{gross_terms})(?![A-Za-z])", re.I
+        ),
+        net=re.compile(rf"{_NET}|(?<!\w)(?:{any_of(pay.net)})", re.I),
+        term=re.compile(rf"(?<![A-Za-z])(?:{any_of(term for term, _ in terms)})(?![A-Za-z])"),
     )
 
 
@@ -133,16 +148,16 @@ def _amounts_of(match: re.Match[str]) -> tuple[float, float | None, str | None] 
 
 
 def _bounds(match: re.Match[str], low: float, high: float | None) -> tuple[float | None, float | None]:
-    opening = (match.group("open") or "").lower()
+    opening = match.group("open")
     if high is not None:
         return min(low, high), max(low, high)
-    if opening in _OPEN_MIN:
-        return low, None
-    return (None, low) if opening in _OPEN_MAX else (low, low)
+    if opening is None:
+        return low, low
+    return (low, None) if _patterns().open_min.fullmatch(opening) else (None, low)
 
 
-def _period_after(after: str) -> SalaryPeriod | None:
-    return next((period for period, pattern in _PERIODS.items() if pattern.search(after)), None)
+def _stated_period(patterns: dict[SalaryPeriod, re.Pattern[str]], text: str) -> SalaryPeriod | None:
+    return next((period for period, pattern in patterns.items() if pattern.search(text)), None)
 
 
 def _doubtful(biggest: float, currency: str | None, period: str | None, unit_stated: bool) -> bool:
@@ -156,10 +171,11 @@ def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
     low, high, currency = amounts
     before = text[max(0, match.start() - LOOKBEHIND) : match.start()]
     after = text[match.end() : match.end() + LOOKAHEAD]
-    if _NOT_PAY_AFTER.match(after) or _NOT_PAY_BEFORE.search(before):
+    patterns = _patterns()
+    if patterns.not_pay_after.match(after) or patterns.not_pay_before.search(before):
         return None
-    stated = _period_after(after) or next(
-        (period for period, pattern in _PERIOD_BEFORE.items() if pattern.search(before[-40:])), None
+    stated = _stated_period(patterns.period_after, after) or _stated_period(
+        patterns.period_before, before[-40:]
     )
     if not (keyword or (currency and stated)):
         return None
@@ -168,7 +184,6 @@ def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
     period = stated or ("year" if currency and biggest >= ANNUAL_SIZE else None)
     currency = None if _AMBIGUOUS.match(after) else currency
     context = before[-70:] + match.group(0) + after
-    _, _, gross, net = _pack_words()
     return Salary(
         quote=match.group(0),
         confidence=0.9 if keyword and currency else 0.75,
@@ -176,8 +191,12 @@ def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
         max=upper,
         currency=currency,
         period=period,
-        gross_net="gross" if gross.search(context) else "net" if net.search(context) else None,
-        ral=bool(_RAL.search(context)),
+        gross_net="gross"
+        if patterns.gross.search(context)
+        else "net"
+        if patterns.net.search(context)
+        else None,
+        ral=bool(patterns.term.search(context)),
         doubtful=_doubtful(biggest, currency, period, stated is not None),
     )
 
@@ -191,15 +210,15 @@ def salary(text: str) -> Salary | None:
 
     None when the best source states two different amounts.
     """
-    keywords, after_keyword, _, _ = _pack_words()
+    patterns = _patterns()
     tiers: list[list[Salary]] = [[], [], []]
-    ends = [m.end() for m in keywords.finditer(text)]
-    for match in _AMOUNTS.finditer(text):
+    ends = [m.end() for m in patterns.keyword.finditer(text)]
+    for match in patterns.amounts.finditer(text):
         nearest = bisect_right(ends, match.start()) - 1
         keyword = (
             nearest >= 0
             and match.start() - ends[nearest] <= LOOKBEHIND
-            and after_keyword.match(text, ends[nearest], match.start()) is not None
+            and patterns.after_keyword.match(text, ends[nearest], match.start()) is not None
         )
         if not (keyword or match["ac"] or match["as"] or match["bc"] or match["bs"]):
             continue

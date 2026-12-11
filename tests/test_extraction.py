@@ -1,4 +1,5 @@
 import re
+from importlib import import_module
 
 import pytest
 
@@ -375,6 +376,18 @@ def test_two_different_amounts_in_the_best_source_state_none_but_a_repeat_states
     assert run("The salary is €50,000 per year. The pay is €60,000 per year.").salary is None
     repeated = run("The salary is €50,000 per year. The pay is €50,000 per year.").salary
     assert repeated and repeated.min == 50000
+
+
+def test_core_alone_does_not_read_ral_as_pay(monkeypatch):
+    assert run("RAL 30.000").salary is not None
+    salary = import_module("wwft.extraction.salary")
+    salary._patterns.cache_clear()
+    try:
+        monkeypatch.setattr(salary, "installed_packs", lambda: [])
+        assert run("RAL 30.000").salary is None
+    finally:
+        monkeypatch.undo()
+        salary._patterns.cache_clear()
 
 
 def test_parse_number_tells_thousands_from_decimals():

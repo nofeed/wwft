@@ -4,11 +4,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from wwft.packs import SalaryPeriod
+
 Requirement = Literal["required", "desirable", "example", "unknown"]
 Seniority = Literal["intern", "junior", "mid", "senior", "lead"]
 ContractType = Literal["permanent", "fixed-term", "b2b", "freelance", "internship"]
 AdLanguage = Literal["IT", "EN", "other"]
-SalaryPeriod = Literal["year", "month", "day", "hour"]
 
 
 class Quoted(BaseModel):

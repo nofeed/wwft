@@ -94,9 +94,35 @@ class WorkModePhrases(BaseModel):
     hybrid: list[NonEmpty] = Field(default_factory=list)
 
 
+SalaryPeriod = Literal["year", "month", "day", "hour"]
+
+
+class PayWords(BaseModel):
+    """The words extraction reads pay by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    keywords: list[NonEmpty] = Field(default_factory=list)
+    # What may sit between a salary word and its amount ("compresa tra").
+    lead: list[NonEmpty] = Field(default_factory=list)
+    # What joins a range's two ends.
+    joins: list[NonEmpty] = Field(default_factory=list)
+    # A one-sided amount: "from" (a minimum) and "up to" (a maximum).
+    open_min: list[NonEmpty] = Field(default_factory=list)
+    open_max: list[NonEmpty] = Field(default_factory=list)
+    # Read as word starts: "brutto" also in "Bruttogehalt".
+    gross: list[NonEmpty] = Field(default_factory=list)
+    net: list[NonEmpty] = Field(default_factory=list)
+    period_after: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
+    period_before: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
+    # Amounts that are not pay: the words after them ("dipendenti") and before them ("fatturato").
+    not_pay_after: list[NonEmpty] = Field(default_factory=list)
+    not_pay_before: list[NonEmpty] = Field(default_factory=list)
+
+
 class SalaryConvention(BaseModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    period: Literal["year", "month", "day", "hour"]
+    period: SalaryPeriod
     basis: Literal["gross", "net"]
     term: str | None = None
 
@@ -119,11 +145,7 @@ class MarketPack(BaseModel):
     remote_search_words: list[NonEmpty] = Field(default_factory=list)
     places: list[Place] = Field(default_factory=list)
     salary: SalaryConvention | None = None
-    # Words extraction reads pay by: a salary word, the words between it and the amount, gross and net.
-    salary_words: list[NonEmpty] = Field(default_factory=list)
-    salary_lead_words: list[NonEmpty] = Field(default_factory=list)
-    gross_words: list[NonEmpty] = Field(default_factory=list)
-    net_words: list[NonEmpty] = Field(default_factory=list)
+    pay_words: PayWords = Field(default_factory=PayWords)
     places_source: str | None = None
     # More names for core's countries and hiring regions (country code or region id -> names).
     region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
@@ -147,6 +169,19 @@ def _union[T](base: list[T], extra: list[T]) -> list[T]:
     return base + [item for item in extra if item not in base]
 
 
+def _union_map[K, T](base: dict[K, list[T]], extra: dict[K, list[T]]) -> dict[K, list[T]]:
+    return {key: _union(base.get(key, []), extra.get(key, [])) for key in base | extra}
+
+
+def union_words[W: BaseModel](base: W, extra: W) -> W:
+    """Every list of two word models joined, and every list in their maps."""
+    update: dict[str, Any] = {}
+    for name in type(base).model_fields:
+        mine, theirs = getattr(base, name), getattr(extra, name)
+        update[name] = _union_map(mine, theirs) if isinstance(mine, dict) else _union(mine, theirs)
+    return base.model_copy(update=update)
+
+
 def _boards(base: list[Company], extra: list[Company]) -> list[Company]:
     """One entry per board: a plugin listing a seeded company again adds nothing."""
     known = {(company.ats, company.slug) for company in base}
@@ -165,23 +200,17 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
             known.extend(word for word in words if word not in known)
         keywords = families[family.id].keywords
         keywords.extend(word for word in family.keywords if word not in keywords)
-    phrases = WorkModePhrases(
-        remote=_union(base.work_mode_phrases.remote, extra.work_mode_phrases.remote),
-        hybrid=_union(base.work_mode_phrases.hybrid, extra.work_mode_phrases.hybrid),
-    )
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
-        "remote_search_words", "salary_words", "salary_lead_words", "gross_words", "net_words",
+        "remote_search_words",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {
         "role_families": list(families.values()),
-        "work_mode_phrases": phrases,
+        "work_mode_phrases": union_words(base.work_mode_phrases, extra.work_mode_phrases),
+        "pay_words": union_words(base.pay_words, extra.pay_words),
         "companies": _boards(base.companies, extra.companies),
-        "region_names": {
-            key: _union(base.region_names.get(key, []), extra.region_names.get(key, []))
-            for key in base.region_names | extra.region_names
-        },
+        "region_names": _union_map(base.region_names, extra.region_names),
     }
     return base.model_copy(update=update)
 
