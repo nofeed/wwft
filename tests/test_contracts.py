@@ -200,7 +200,7 @@ def _row_job(number):
     return {
         "id": number, "title": f"Job {number}", "company": None, "location": None, "remote": "remote",
         "remote_evidence": None, "salary_min": None, "salary_max": None, "currency": None,
-        "posted_at": None, "listings": [],
+        "posted_at": None, "listings": [], "description": "x",
     }  # fmt: skip
 
 

@@ -47,8 +47,9 @@ async def test_adzuna(source_client):
     assert (params["what_or"], params["max_days_old"], params["app_key"]) == ("backend", "7", "test-key")
     first = jobs[0]
     assert (first.title, first.company, first.location, first.remote) == (
-        "Senior Backend Engineer", "Acme Italia", "Milano", "unknown",
+        "Senior Backend Engineer, ibrido", "Acme Italia", "Milano", "unknown",
     )  # fmt: skip
+    assert first.description == ""  # a pointer: the API snippet is not kept
     assert str(first.url).startswith("https://www.adzuna.it/")
     assert (first.salary_min, first.currency, first.posted_at) == (50000, "EUR", date(2026, 11, 20))
     assert jobs[1].currency is None

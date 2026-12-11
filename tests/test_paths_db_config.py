@@ -234,3 +234,38 @@ def test_a_second_process_waits_for_the_upgrade_and_finds_nothing_left(monkeypat
     assert list(paths.data_dir.glob("wwft.db.bak-*")) == []
     first.close()
     second.close()
+
+
+def test_stored_adzuna_only_jobs_lose_their_ad_text(monkeypatch):
+    paths = resolve_paths()
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] <= 11])
+    conn = db.open_db(paths)
+    with conn:
+        conn.execute(
+            "INSERT INTO jobs (dedupe_key, title, remote, description, first_seen_at, last_seen_at) VALUES "
+            "('a', 'Dev', 'unknown', 'Sommario Adzuna', 't', 't'), "
+            "('b', 'Dev', 'unknown', 'Testo Lever', 't', 't')"
+        )
+        conn.execute(
+            "INSERT INTO job_sources (job_id, source, source_id, scope, url, raw, first_seen_at, "
+            "last_seen_at, fields) VALUES "
+            "(1, 'adzuna', '1', 'it', 'https://a/1', '{}', 't', 't', '{\"description\": \"Sommario A\"}'), "
+            "(2, 'adzuna', '2', 'it', 'https://a/2', '{}', 't', 't', '{\"description\": \"Sommario\"}'), "
+            "(2, 'lever', '3', 'prima', 'https://l/3', '{}', 't', 't', '{\"description\": \"Testo Lever\"}')"
+        )
+    conn.close()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    conn = db.open_db(paths)
+    assert [tuple(r) for r in conn.execute("SELECT dedupe_key, description FROM jobs ORDER BY id")] == [
+        ("a", ""),
+        ("b", "Testo Lever"),  # an ATS copy keeps its text
+    ]
+    fields = conn.execute("SELECT source, fields FROM job_sources ORDER BY id")
+    assert [(r["source"], json.loads(r["fields"])["description"]) for r in fields] == [
+        ("adzuna", ""),
+        ("adzuna", ""),
+        ("lever", "Testo Lever"),
+    ]
+    assert [r[0] for r in conn.execute("SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH 'Sommario'")] == []
+    conn.close()
