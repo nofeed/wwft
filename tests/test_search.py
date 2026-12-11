@@ -4,6 +4,7 @@ import logging
 from collections import Counter
 from dataclasses import replace
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -16,7 +17,7 @@ import wwft.search as search
 from wwft import embeddings
 from wwft.db import set_notice
 from wwft.eligibility import hiring_places
-from wwft.jobs import save_listings
+from wwft.jobs import dedupe_key, save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
 from wwft.packs import all_families, italy, load_packs
@@ -76,8 +77,8 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     assert scores == sorted(scores, reverse=True)
     assert result["ranking"] == {"model": embeddings.OFF, "semantic": "off"}
     merged = jobs[("Senior Backend Engineer", "Prima Assicurazioni")]
-    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever career pages"]
-    assert merged["posted_at"] == "2025-11-24"
+    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever"]
+    assert merged["date"] == "created on Lever 2025-11-24"
     assert jobs[("Software Engineer", "Epsilon")]["flags"] == [ADZUNA_NOT_CHECKED, "role family unclear"]
     assert ADZUNA_NOT_CHECKED not in merged["flags"]  # the Lever copy brings the ad text
     pointer = jobs[
@@ -246,7 +247,7 @@ async def test_a_job_from_a_querying_and_a_non_querying_source_is_shown(ready):
     mock_sources(respx.mock)
     result = await search_jobs(ready, SearchFilters(query="ruby kubernetes"))
     merged = _by_title(result)[("Senior Backend Engineer", "Prima Assicurazioni")]
-    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever career pages"]
+    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever"]
 
 
 @respx.mock
@@ -419,15 +420,44 @@ def _judge(filters, work_rights=()):
     return Judge(filters, [], list(work_rights), hiring_places([], {}), None, set(), date.today())
 
 
+async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_included(store):
+    for title, posted, seen in (
+        ("A", date(2026, 11, 1), "04"),
+        ("B", None, "03"),
+        ("C", date(2026, 12, 2), "04"),
+    ):
+        job = Job(
+            source="remotive",
+            source_id=title,
+            url=f"https://r.example/{title}",
+            title=title,
+            posted_at=posted,
+        )
+        save_listings(
+            store.conn,
+            Remotive.info,
+            [(dedupe_key(job, frozenset()), job)],
+            "remote",
+            f"2026-12-{seen}T08:00:00+00:00",
+        )
+    ctx = SimpleNamespace(store=store, ids={1, 2, 3})
+    assert [c.job["title"] for c in await search._normalise([], ctx)] == ["B", "C", "A"]
+
+
 def test_age_and_work_mode_checks():
     judge = _judge(SearchFilters(posted_within_days=7, remote="hybrid"))
     today = date.today().isoformat()
     old = (date.today() - timedelta(days=30)).isoformat()
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,
            "salary_max": None, "currency": None, "hiring_region": None, "disagree": [], "description": "x",
-           "listings": []}  # fmt: skip
+           "listings": [], "first_seen_at": f"{today}T08:00:00+00:00", "updated_at": None}  # fmt: skip
     assert _judged(judge, job | {"posted_at": today}) == ("not hybrid or remote", [])
-    assert _judged(judge, job | {"posted_at": old, "remote": "remote"}) == ("posted more than 7 days ago", [])
+    assert _judged(judge, job | {"posted_at": old, "remote": "remote"}) == ("more than 7 days old", [])
+    first_seen_long_ago = {"posted_at": None, "remote": "remote", "first_seen_at": f"{old}T08:00:00+00:00"}
+    assert _judged(judge, job | first_seen_long_ago) == ("more than 7 days old", [])
+    assert _judged(judge, job | first_seen_long_ago | {"posted_at": today}) == ("more than 7 days old", [])
+    week = (date.today() - timedelta(days=7)).isoformat()
+    assert _judged(judge, job | {"posted_at": week, "remote": "remote"}) == (None, [])
     assert _judged(judge, job | {"posted_at": None, "remote": "unknown", "location": None}) == (
         None, ["work mode not stated"],
     )  # fmt: skip
@@ -461,6 +491,9 @@ async def test_search_tools_over_mcp(ready):
         job_id = found["jobs"][0]["id"]
         job = (await client.call_tool("get_job", {"job_id": job_id})).structured_content
         assert job["description"] and job["listings"][0]["url"].startswith("https://")
+        assert found["jobs"][0]["date"] == job["dates"][0] and job["dates"][-1].startswith(
+            "first seen by wwft"
+        )
         missing = await client.call_tool("get_job", {"job_id": 99999})
         assert missing.is_error
         groups = (await client.call_tool("list_sources", {})).structured_content

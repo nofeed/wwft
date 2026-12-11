@@ -30,7 +30,7 @@ WORKPLACE: dict[str, WorkMode] = {
 class Lever(BoardAdapter):
     info = SourceInfo(
         id="lever",
-        name="Lever career pages",
+        name="Lever",
         homepage="https://www.lever.co",
         terms_url="https://github.com/lever/postings-api",
         legality="official_api",
@@ -43,6 +43,7 @@ class Lever(BoardAdapter):
         rate_limit_per_minute=60,
         ats="lever",
         feed_interval=timedelta(hours=6),
+        date_kind="created",
     )
 
     @staticmethod

@@ -1,8 +1,17 @@
 """Remotive remote jobs: a feed fetched at most four times a day and searched from the local cache."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
-from wwft.sources import Job, NormaliseContext, RawJob, SearchQuery, SourceAdapter, SourceInfo, html_to_text
+from wwft.sources import (
+    Job,
+    NormaliseContext,
+    RawJob,
+    SearchQuery,
+    SourceAdapter,
+    SourceInfo,
+    day_of,
+    html_to_text,
+)
 
 API = "https://remotive.com/api/remote-jobs"
 
@@ -40,7 +49,7 @@ class Remotive(SourceAdapter):
             remote="remote",
             hiring_region=(raw.get("candidate_required_location") or "").strip() or None,
             employment_type=raw.get("job_type") or None,
-            posted_at=datetime.fromisoformat(raw["publication_date"]).date(),
+            posted_at=day_of(raw["publication_date"]),
             raw=raw,
             description=html_to_text(raw.get("description") or ""),
         )

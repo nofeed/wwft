@@ -70,6 +70,7 @@ async def test_a_broken_adapter_lists_every_problem():
         "id must be lowercase letters, digits and underscores",
         "terms_url must be an https URL",
         "legality must be one of official_api, public_feed, permitted_by_terms",
+        "date_kind must be one of posted, created, listed",
         "listing 1 has source 'fake'",
         "listing 1 url is not https",
         "source_id values must be unique within one search",
