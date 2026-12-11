@@ -49,6 +49,7 @@ class ReasonCode(StrEnum):
     FAMILY_UNCLEAR = "family_unclear"
     WORK_MODE_UNKNOWN = "work_mode_unknown"
     LOCATION_UNKNOWN = "location_unknown"
+    AD_TEXT_UNAVAILABLE = "ad_text_unavailable"  # F
 
 
 class SetAside(BaseModel):

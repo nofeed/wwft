@@ -1,5 +1,6 @@
 """Conformance checks every source adapter must pass; call `check_adapter` from the adapter's tests."""
 
+import re
 from typing import get_args
 from urllib.parse import urlparse
 
@@ -13,6 +14,9 @@ from wwft.sources import (
     SourceInfo,
     normalise_context,
 )
+
+_MARKUP = re.compile(r"</?[a-z][^>]*>|&(?:[a-z]+|#\d+);", re.IGNORECASE)
+_STRUCTURED_LINE = re.compile(r"^(?:Company|Location|Contract|Salary):", re.MULTILINE)
 
 
 class ConformanceError(AssertionError):
@@ -41,10 +45,7 @@ def metadata_problems(adapter: type[SourceAdapter]) -> list[str]:
         problems.append(f"legality must be one of {', '.join(get_args(Legality))}")
     if info.rate_limit_per_minute <= 0:
         problems.append("rate_limit_per_minute must be positive")
-    declared = [info.supported_filters] + [
-        c.supported_filters or frozenset() for c in info.countries.values()
-    ]
-    unknown = sorted(set().union(*declared) - set(get_args(Filter)))
+    unknown = sorted(info.declared_filters - set(get_args(Filter)))
     if unknown:
         problems.append(f"unknown supported filters {unknown}")
     return problems
@@ -54,6 +55,16 @@ def result_problems(adapter: SourceAdapter, jobs: list[Job]) -> list[str]:
     source = adapter.info.id
     problems = [f"listing {job.source_id} has source {job.source!r}" for job in jobs if job.source != source]
     problems += [f"listing {job.source_id} url is not https" for job in jobs if job.url.scheme != "https"]
+    problems += [
+        f"listing {job.source_id} description is not plain text"
+        for job in jobs
+        if _MARKUP.search(job.description)
+    ]
+    problems += [
+        f"listing {job.source_id} description repeats a structured field"
+        for job in jobs
+        if _STRUCTURED_LINE.search(job.description)
+    ]
     ids = [job.source_id for job in jobs]
     if len(ids) != len(set(ids)):
         problems.append("source_id values must be unique within one search")

@@ -28,7 +28,10 @@ class Adzuna(SourceAdapter):
             "Adzuna's API terms list personal job search as a permitted use. Each user brings their own "
             "key; one account per person."
         ),
-        attribution='Label every listing "Adzuna", linked to the local Adzuna domain.',
+        attribution=(
+            'Label every listing "Adzuna", linked to the local Adzuna domain. '
+            "Listings are pointers: the user opens the ad to check the details."
+        ),
         # The terms state no number ("the limits are shown in your account"): a conservative default.
         rate_limit_per_minute=60,
         key_fields=("app_id", "app_key"),
@@ -83,6 +86,7 @@ class Adzuna(SourceAdapter):
         return list(found.values())
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
+        # A pointer: the API snippet is a summary, so no ad text is kept (details come from an ATS copy).
         # Adzuna fills in its own salary estimate when the ad states none; that is not stated pay.
         stated = str(raw.get("salary_is_predicted")) != "1"
         salary_min = raw.get("salary_min") if stated else None
@@ -102,5 +106,4 @@ class Adzuna(SourceAdapter):
             employment_type=raw.get("contract_time"),
             posted_at=datetime.fromisoformat(created.replace("Z", "+00:00")).date() if created else None,
             raw=raw,
-            description=raw.get("description") or "",
         )

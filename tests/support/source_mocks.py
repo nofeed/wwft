@@ -28,4 +28,14 @@ def mock_sources(mock: respx.MockRouter) -> dict[str, respx.Route]:
             json=fixture("lever_prima.json")
         ),
         "lever_musixmatch": mock.get("https://api.lever.co/v0/postings/musixmatch").respond(json=[]),
+        "lever_elty": mock.get("https://api.lever.co/v0/postings/elty").respond(json=[]),
+        "greenhouse_shopfully": mock.get("https://boards-api.greenhouse.io/v1/boards/shopfully/jobs").respond(
+            json={"jobs": []}
+        ),
+        "workable_moneyfarm": mock.get("https://apply.workable.com/api/v1/widget/accounts/moneyfarm").respond(
+            json={"name": "Moneyfarm", "jobs": []}
+        ),
+        "workable": mock.get(
+            url__regex=r"https://apply\.workable\.com/api/v1/widget/accounts/[\w-]+"
+        ).respond(json={"name": "Board", "jobs": []}),
     }

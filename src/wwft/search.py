@@ -61,6 +61,7 @@ from wwft.sources import (
     SourceAdapter,
     SourceInfo,
     discover_sources,
+    load_sources,
     market_of,
     normalise_context,
     work_mode_note,
@@ -150,7 +151,11 @@ def plan(store: Store, packs: list[MarketPack]) -> tuple[list[Task], dict[str, l
     switches = _switches(store, packs)
     tasks: list[Task] = []
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for name, found in sorted(discover_sources().items()):
+    installed, rejected = load_sources()
+    for entry, reason in rejected.items():
+        state = t("source.off.rejected", "off: not loaded, {reason}", reason=reason)
+        groups[NO_COVERAGE].append({"source": entry, "status": state})
+    for name, found in sorted(installed.items()):
         info = found.adapter.info
         missing = [field for field in info.key_fields if not config.get_key(store.paths, name, field)]
         off = _source_off(name, found, switches, missing)
@@ -301,6 +306,12 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
     return filters.model_copy(update=update), applied
 
 
+AD_TEXT_UNAVAILABLE = (
+    "Not checked: {source} shares only a summary of this ad, so spoken languages, experience, stack and "
+    "seniority were not checked. Open the ad to check."
+)
+
+
 @dataclass
 class Judge:
     filters: SearchFilters
@@ -424,7 +435,13 @@ class Judge:
 
     def _salary(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         top = job["salary_max"] or job["salary_min"]
-        if self.filters.salary_min is None or top is None or job["currency"] != self.filters.currency:
+        # Pay with no ad text around it has no stated unit: shown raw, never compared.
+        if (
+            not job["description"]
+            or self.filters.salary_min is None
+            or top is None
+            or job["currency"] != self.filters.currency
+        ):
             return None
         below = top < self.filters.salary_min
         return Message.of("job.below_salary_floor", "below your salary floor") if below else None
@@ -439,10 +456,21 @@ class Judge:
 
 
 def _row(job: dict[str, Any], flags: list[Message], names: dict[str, str]) -> dict[str, Any]:
+    source = ", ".join(dict.fromkeys(names.get(item["source"], item["source"]) for item in job["listings"]))
+    if not job["description"]:  # checked here, where the source's name is known
+        flags = [Message.of("job.ad_text_unavailable", AD_TEXT_UNAVAILABLE, source=source), *flags]
     salary = None
     if job["salary_min"] or job["salary_max"]:
         low, high = (f"{amount:.0f}" if amount else "?" for amount in (job["salary_min"], job["salary_max"]))
         salary = f"{low}-{high} {job['currency'] or ''}".strip()
+        if not job["description"]:
+            salary = t(
+                "search.pay_unchecked",
+                "Pay on {source}: {low} - {high} (unit not stated, open the ad to check)",
+                source=source,
+                low=low,
+                high=high,
+            )
     return {
         "id": job["id"],
         "title": job["title"],

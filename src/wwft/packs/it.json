@@ -87,6 +87,97 @@
       "name": "Cleafy",
       "ats": "workable",
       "slug": "cleafy"
+    },
+    {
+      "name": "Elty",
+      "ats": "lever",
+      "slug": "elty",
+      "region": "global"
+    },
+    {
+      "name": "Ali Professional",
+      "ats": "workable",
+      "slug": "aliprofessional"
+    },
+    {
+      "name": "QuiCare",
+      "ats": "workable",
+      "slug": "quicare"
+    },
+    {
+      "name": "Ali Lavoro",
+      "ats": "workable",
+      "slug": "alispa"
+    },
+    {
+      "name": "Intertek",
+      "ats": "workable",
+      "slug": "intertek"
+    },
+    {
+      "name": "CXG",
+      "ats": "workable",
+      "slug": "cxg"
+    },
+    {
+      "name": "Webranking",
+      "ats": "workable",
+      "slug": "webranking"
+    },
+    {
+      "name": "RealAdvisor",
+      "ats": "workable",
+      "slug": "realadvisor"
+    },
+    {
+      "name": "Gruppo Orsero",
+      "ats": "workable",
+      "slug": "gruppo-orsero"
+    },
+    {
+      "name": "MCS",
+      "ats": "workable",
+      "slug": "mcs"
+    },
+    {
+      "name": "Manifattura Mario Colombo",
+      "ats": "workable",
+      "slug": "manifattura-mario-colombo"
+    },
+    {
+      "name": "PTE Consulting",
+      "ats": "workable",
+      "slug": "pteconsulting"
+    },
+    {
+      "name": "Treatwell",
+      "ats": "workable",
+      "slug": "treatwell"
+    },
+    {
+      "name": "SDF Group",
+      "ats": "workable",
+      "slug": "sdfgroup"
+    },
+    {
+      "name": "Kiratech",
+      "ats": "workable",
+      "slug": "kiratech"
+    },
+    {
+      "name": "Happy.Rentals",
+      "ats": "workable",
+      "slug": "happyrentals"
+    },
+    {
+      "name": "Pot-Pourrì",
+      "ats": "workable",
+      "slug": "potpourri"
+    },
+    {
+      "name": "SG Company",
+      "ats": "workable",
+      "slug": "sg-company-sb-spa"
     }
   ],
   "places_source": "ISTAT, Elenco dei comuni italiani (CC BY 4.0), regions and provincial capitals, fetched 2026-12-04; English names added by wwft",

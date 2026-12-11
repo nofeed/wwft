@@ -16,7 +16,8 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from http import HTTPStatus
 from importlib.metadata import entry_points
 from typing import Any, ClassVar, Literal, Protocol
 
@@ -36,7 +37,16 @@ Origin = Literal["built-in", "contrib", "third-party"]
 Filter = Literal["query", "role_families", "locations", "remote", "salary_min", "posted_within_days"]
 RawJob = dict[str, Any]
 
-_TAGS = re.compile(r"<[^>]+>")
+_TAG_NAME = re.compile(r"(/?)([a-zA-Z][a-zA-Z0-9]*)")
+_SPACES = re.compile(r"\s+")
+_SKIPPED_TAGS = {"script", "style"}
+_BLOCK_TAGS = {
+    "p", "div", "br", "ul", "ol", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "dt", "dd", "hr",
+    "blockquote", "pre", "table", "section", "article", "header", "footer",
+}  # fmt: skip
+_CELL_TAGS = {"td", "th", "img"}
+DEFAULT_BACKOFF_SECONDS = 60
+MAX_BACKOFF_SECONDS = 3600
 _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _FILLER = re.compile(r"\b(?:full|fully|hybrid|flexible|job|only|first)\b|\b100\s*%", re.IGNORECASE)
@@ -81,6 +91,18 @@ class SourceInfo:
     supported_filters: frozenset[Filter] = frozenset()
     # Regions the whole feed hires from; empty when only each listing says (read per listing).
     hiring_regions: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.feed_interval and "query" in self.declared_filters:
+            raise SourceError(
+                f"{self.id}: a source that applies the query cannot be cached on a feed interval"
+            )
+
+    @property
+    def declared_filters(self) -> frozenset[Filter]:
+        return self.supported_filters.union(
+            *(c.supported_filters or frozenset() for c in self.countries.values())
+        )
 
     @property
     def scopes(self) -> list[str]:
@@ -188,7 +210,22 @@ class SourceAdapter(ABC):
 
     @abstractmethod
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
-        """Map one raw record to a Job; a value the record doesn't state stays empty."""
+        """Map one raw record to a Job; a value the record doesn't state stays empty.
+
+        `description` is the listing as a page reader sees it (body, list sections, closing text) as plain
+        text; pay, company and location go in their own fields only."""
+
+    async def get(self, source_id: str, ctx: NormaliseContext) -> RawJob | None:
+        """Optional: the full record, None when the source no longer has it (or gives no detail)."""
+        return None
+
+    async def is_live(self, job: Job, ctx: NormaliseContext) -> bool | None:
+        """Optional: whether the source still lists the job; None when it can't tell."""
+        return None
+
+    def employer_hint(self, raw: RawJob, ctx: NormaliseContext) -> str | None:
+        """Optional: the employer the record names, for employer resolution."""
+        return None
 
 
 @dataclass(frozen=True)
@@ -222,7 +259,61 @@ def work_mode_note(location: str | None) -> str | None:
 
 
 def html_to_text(markup: str) -> str:
-    return " ".join(html.unescape(_TAGS.sub(" ", markup)).split())
+    """HTML as a page reader sees it: one line per block, list items as "- " lines, no script or style.
+
+    One pass with str.find, so unclosed tags or comments cost no more than the text they swallow."""
+    parts: list[str] = []
+    pos = 0
+    close = -2  # the next ">" at or after the last "<", looked up once while it is still ahead
+
+    def text(piece: str) -> str:
+        return _SPACES.sub(" ", html.unescape(piece))
+
+    while (start := markup.find("<", pos)) >= 0:
+        if markup.startswith("<!--", start):
+            end = markup.find("-->", start + 4)
+            parts.append(text(markup[pos:start]))
+            pos = len(markup) if end < 0 else end + 3
+            continue
+        if close != -1 and close < start:
+            close = markup.find(">", start)
+        named = _TAG_NAME.match(markup, start + 1)
+        if close < 0:
+            break
+        if not (named or markup.startswith(("<!", "<?"), start)):  # a bare "<" as in "5 < 6"
+            parts.append(text(markup[pos : start + 1]))
+            pos = start + 1
+            continue
+        parts.append(text(markup[pos:start]))
+        pos = close + 1
+        closing, tag = (named.group(1), named.group(2).lower()) if named else ("", "")
+        if tag in _SKIPPED_TAGS and not closing and markup[close - 1] != "/":
+            closer = re.compile(f"</{tag}", re.IGNORECASE).search(markup, pos)
+            pos = len(markup) if closer is None else closer.start()
+        elif tag in _BLOCK_TAGS:
+            parts.append("\n- " if tag == "li" and not closing else "\n")
+        elif tag in _CELL_TAGS:
+            parts.append(" ")
+    parts.append(text(markup[pos:]))
+    lines = (" ".join(line.split()) for line in "".join(parts).splitlines())
+    return "\n".join(line for line in lines if line)
+
+
+def retry_until(response: httpx.Response) -> datetime:
+    """When a 429 lets requests resume: its Retry-After seconds from now, kept between 1 s and 1 h."""
+    wait = response.headers.get("Retry-After", "")
+    try:
+        seconds = int(wait) if wait.isascii() and wait.isdecimal() else DEFAULT_BACKOFF_SECONDS
+    except ValueError:  # more digits than int() reads
+        seconds = DEFAULT_BACKOFF_SECONDS
+    return datetime.now(UTC) + timedelta(seconds=min(max(seconds, 1), MAX_BACKOFF_SECONDS))
+
+
+def checked(response: httpx.Response) -> httpx.Response:
+    """The response, or RateLimited on a 429, or its HTTP error."""
+    if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+        raise RateLimited(retry_until(response).isoformat(timespec="seconds"))
+    return response.raise_for_status()
 
 
 def origin(adapter: type[SourceAdapter]) -> Origin:
@@ -231,16 +322,29 @@ def origin(adapter: type[SourceAdapter]) -> Origin:
     return "contrib" if adapter.__module__.startswith("wwft.contrib.") else "third-party"
 
 
-def discover_sources() -> dict[str, Installed]:
+def load_sources() -> tuple[dict[str, Installed], dict[str, str]]:
+    """The adapters that load, and why each registration that doesn't was skipped (by entry point).
+
+    Built-in adapters come first, so a third-party registration of the same id can't take their slot."""
     found: dict[str, Installed] = {}
-    for entry in entry_points(group=GROUP):
-        adapter = entry.load()
-        if not (isinstance(adapter, type) and issubclass(adapter, SourceAdapter)):
-            raise SourceError(f"entry point {entry.name} ({entry.value}) is not a SourceAdapter subclass")
-        if entry.name != adapter.info.id:
-            raise SourceError(f"entry point {entry.name} loads adapter named {adapter.info.id!r}")
-        if entry.name in found:
-            raise SourceError(f"two adapters are registered as {entry.name!r}")
-        version = entry.dist.version if entry.dist else "unknown"
-        found[entry.name] = Installed(adapter, origin(adapter), version)
-    return found
+    rejected: dict[str, str] = {}
+    for entry in sorted(entry_points(group=GROUP), key=lambda e: (not e.module.startswith("wwft."), e.name)):
+        try:
+            adapter = entry.load()
+            if not (isinstance(adapter, type) and issubclass(adapter, SourceAdapter)):
+                raise SourceError(f"entry point {entry.name} ({entry.value}) is not a SourceAdapter subclass")
+            if entry.name != adapter.info.id:
+                raise SourceError(f"entry point {entry.name} loads adapter named {adapter.info.id!r}")
+            if entry.name in found:
+                raise SourceError(f"two adapters are registered as {entry.name!r}")
+        except (ImportError, AttributeError, SourceError) as exc:
+            rejected[entry.value] = str(exc)
+            continue
+        found[entry.name] = Installed(
+            adapter, origin(adapter), entry.dist.version if entry.dist else "unknown"
+        )
+    return found, rejected
+
+
+def discover_sources() -> dict[str, Installed]:
+    return load_sources()[0]
