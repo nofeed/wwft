@@ -50,9 +50,9 @@ def _header(line: str, delimiter: str) -> list[str | None] | None:
 
 def _entry(fields: dict[str, str] | None) -> dict[str, Any]:
     """One application's columns, or ValueError for a date, status or channel it can't read."""
-    if not fields or not (fields.get("company") and fields.get("title")):
+    entry: dict[str, Any] = {key: value.strip() or None for key, value in (fields or {}).items()}
+    if not (entry.get("company") and entry.get("title")):
         raise ValueError("company and title are needed")
-    entry: dict[str, Any] = {key: value.strip() or None for key, value in fields.items()}
     if entry.get("applied_at"):
         entry["applied_at"] = date.fromisoformat(entry["applied_at"]).isoformat()
     status = normalize(entry.get("current_status") or "applied").replace(" ", "_")

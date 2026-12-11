@@ -217,14 +217,18 @@ def list_sources() -> dict[str, list[dict[str, Any]]]:
 
 def update_list(change: ListChange) -> dict[str, Any]:
     """Add or remove an entry on the blacklist (matching jobs are set aside, with the reason) or the
-    whitelist (matching jobs are always shown). `kind` is company (also catches its legal forms and
-    "Acme Italia"), agency, keyword or platform. Logged: undo with undo_change."""
-    return in_store(lambda store: asdict(lists.update_list(store, change, "user")))
+    whitelist (matching jobs are flagged and never set aside by the blacklist; the search's own filters,
+    such as locations, role family, age and salary floor, still apply). `kind` is company (the whole name,
+    legal form aside: "Acme" catches "Acme S.r.l.", not "Acme Italia"), agency, keyword or platform (a source
+    id or name). `layer` is global (default), profile:<name> or search:<name>; a search uses the lists of its
+    most specific layer that has entries. The opposite call reverses an edit."""
+    return in_store(lambda store: lists.update_list(store, change))
 
 
-def get_list() -> dict[str, list[dict[str, Any]]]:
-    """Both lists, each entry with its reason, when it was added and who added it (you or wwft's learning)."""
-    return in_store(lambda store: lists.get_lists(store.conn))
+def get_list(layer: str = GLOBAL) -> dict[str, list[dict[str, Any]]]:
+    """A layer's lists, each entry with its reason, when it was added and who added it (you, wwft's
+    learning, or the move of your old deal breakers)."""
+    return in_store(lambda store: lists.layer_lists(store.conn, layer))
 
 
 def track_application(application: TrackApplication) -> dict[str, Any]:

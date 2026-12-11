@@ -34,7 +34,6 @@ REDACTED = "<redacted>"
 NO_DEFAULT: Any = object()
 SETUP_DONE_KEY = "setup_completed_at"
 UNSEEN_SOURCES = ("migration", "prefill")
-APPLICATION_FIELD = "application:"  # logged status changes of application <id>; undo_change reverses them
 
 Remote = Literal["onsite", "hybrid", "remote", "any"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
@@ -76,26 +75,6 @@ class SpokenLanguage(BaseModel):
 class SalaryFloor(BaseModel):
     amount: int = Field(gt=0)
     currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
-
-
-ListKind = Literal["company", "agency", "keyword", "platform"]
-
-
-def _has_word_characters(text: str) -> str:
-    if not re.search(r"\w", text):
-        raise ValueError("needs letters or digits")
-    return text
-
-
-ListValue = Annotated[NonEmpty, AfterValidator(_has_word_characters)]
-
-
-class ListEntry(BaseModel):
-    kind: ListKind
-    value: ListValue
-    reason: str | None = None
-    added_at: str
-    source: Literal["user", "learned"] = "user"
 
 
 def _items(text: str) -> list[str]:
@@ -152,15 +131,6 @@ def _groups(how: str) -> Callable[[str], dict[str, list[str]]]:
         return {key.strip(): _items(words) for key, words in parts}
 
     return parse
-
-
-def _entries(text: str) -> list[dict[str, Any]]:
-    groups = _groups("write list entries per kind, e.g. company: Acme, Beta; keyword: gambling")(text)
-    return [
-        {"kind": kind, "value": value, "added_at": now(), "source": "user"}
-        for kind, values in groups.items()
-        for value in values
-    ]
 
 
 @dataclass(frozen=True)
@@ -298,20 +268,6 @@ DECLARED: tuple[Setting, ...] = (
         "extra company boards as ats:slug, comma separated",
         TypeAdapter(list[CompanyRef]),
         _items,
-        default=[],
-    ),
-    Setting(
-        "lists.blacklist",
-        "companies, agencies, keywords and platforms whose jobs are set aside; use update_list to edit",
-        TypeAdapter(list[ListEntry]),
-        _entries,
-        default=[],
-    ),
-    Setting(
-        "lists.whitelist",
-        "companies, agencies, keywords and platforms whose jobs are always shown; use update_list to edit",
-        TypeAdapter(list[ListEntry]),
-        _entries,
         default=[],
     ),
     Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
@@ -456,7 +412,7 @@ def unknown_fields(conn: sqlite3.Connection) -> list[str]:
     return [name for name, row in preference_rows(conn).items() if row["source"] == UNKNOWN]
 
 
-def log_change(conn: sqlite3.Connection, name: str, old: str | None, new: str | None, source: str) -> int:
+def _log(conn: sqlite3.Connection, name: str, old: str | None, new: str | None, source: str) -> int:
     """One preference_changes row; changes the user didn't make wait to be reported."""
     cursor = conn.execute(
         "INSERT INTO preference_changes (field, old_value, new_value, source, changed_at, reported) "
@@ -470,7 +426,7 @@ def _set_secret(store: Store, spec: Setting, value: str | None, source: str) -> 
     source_name, field = spec.source_and_field
     old = config.get_key(store.paths, source_name, field)
     config.set_key(store.paths, source_name, field, value)
-    return log_change(store.conn, spec.name, REDACTED if old else None, REDACTED if value else None, source)
+    return _log(store.conn, spec.name, REDACTED if old else None, REDACTED if value else None, source)
 
 
 def write_preference(
@@ -486,7 +442,7 @@ def write_preference(
         "evidence = excluded.evidence, updated_at = excluded.updated_at",
         (name, new, UNKNOWN if value is None else source, json.dumps(evidence) if evidence else None, now()),
     )
-    return log_change(conn, name, old, new, source)
+    return _log(conn, name, old, new, source)
 
 
 @dataclass(frozen=True)
@@ -525,20 +481,6 @@ def apply_setting(
     return Change(field, REDACTED if spec.secret and clean else clean, change_id, effect)
 
 
-LATER_CHANGE = "{field} has changed since change {change_id}: undo change {later} first"
-
-
-def later_changes(conn: sqlite3.Connection, fields: tuple[str, ...], change_id: int) -> str:
-    """The ids, newest first, of changes to these fields after `change_id` that are still in force."""
-    marks = ", ".join("?" * len(fields))
-    rows = conn.execute(
-        f"SELECT id FROM preference_changes WHERE field IN ({marks}) AND id > ? AND undone = 0 "
-        "ORDER BY id DESC",
-        (*fields, change_id),
-    )
-    return ", ".join(str(r["id"]) for r in rows)
-
-
 def undo_change(store: Store, change_id: int) -> Change:
     """Restore the value a logged change replaced; the undo is logged as a change of its own."""
     with store.conn:
@@ -550,24 +492,24 @@ def apply_undo(store: Store, change_id: int) -> Change:
     row = store.conn.execute("SELECT * FROM preference_changes WHERE id = ?", (change_id,)).fetchone()
     if row is None:
         raise SettingError(t("undo.no_change", "no change {change_id}", change_id=change_id))
-    if row["undone"]:
-        raise SettingError(t("undo.done", "change {change_id} is already undone", change_id=change_id))
-    if row["field"].startswith(APPLICATION_FIELD):
-        from wwft.applications import undo_status  # applications imports this module
-
-        return undo_status(store, row)
     layer, name = split_key(row["field"])
     spec = setting(name)
     field = field_key(layer, spec.name)
+    if row["undone"]:
+        raise SettingError(t("undo.done", "change {change_id} is already undone", change_id=change_id))
     if spec.secret:
         message = "API keys are not kept in the log: set the key again with wwft set"
         raise SettingError(t("undo.secret", message))
     stored = store.conn.execute("SELECT value FROM preferences WHERE field = ?", (field,)).fetchone()
     if (stored["value"] if stored else None) != row["new_value"]:
-        later = later_changes(store.conn, (field, row["field"]), change_id)
-        raise SettingError(
-            t("undo.later_change", LATER_CHANGE, field=field, change_id=change_id, later=later)
+        later = store.conn.execute(
+            "SELECT id FROM preference_changes WHERE field IN (?, ?) AND id > ? AND undone = 0 "
+            "ORDER BY id DESC",
+            (field, row["field"], change_id),
         )
+        message = "{field} has changed since change {change_id}: undo change {later} first"
+        ids = ", ".join(str(r["id"]) for r in later)
+        raise SettingError(t("undo.later_change", message, field=field, change_id=change_id, later=ids))
     old = None if row["old_value"] is None else json.loads(row["old_value"])
     new_id = write_preference(store.conn, field, old, "undo", None)
     store.conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (change_id,))

@@ -1,9 +1,8 @@
-"""L1: the black and white lists, kept as settings (every edit logged and undoable), and the `lists` stage."""
+"""L1: the black and white lists, per layer in their own table, and the `lists` stage."""
 
 import sqlite3
 from dataclasses import dataclass
 from typing import Any, Literal
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel
 
@@ -11,71 +10,80 @@ from wwft import applications
 from wwft.claims import normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import now
+from wwft.layers import ACTIVE, GLOBAL, check_layer
 from wwft.messages import Message, t
+from wwft.packs import NonEmpty
 from wwft.pipeline import Candidate, PipelineContext
-from wwft.settings import (
-    Change,
-    ListKind,
-    ListValue,
-    SettingError,
-    Source,
-    Store,
-    apply_setting,
-    current,
-)
+from wwft.settings import SettingError, Store
 from wwft.sources import SourceInfo
 
 ListName = Literal["blacklist", "whitelist"]
+LISTS: tuple[ListName, ...] = ("blacklist", "whitelist")
+EntrySource = Literal["user", "learned", "migration"]
 
 
 class ListChange(BaseModel):
     which: ListName
     action: Literal["add", "remove"]
-    kind: ListKind
-    value: ListValue
+    kind: Literal["company", "agency", "keyword", "platform"]
+    value: NonEmpty
     reason: str | None = None
+    layer: str = GLOBAL
 
 
-def _setting(which: ListName) -> str:
-    return f"lists.{which}"
+def layer_lists(conn: sqlite3.Connection, layer: str) -> dict[str, list[dict[str, Any]]]:
+    rows = conn.execute("SELECT * FROM list_entries WHERE layer = ? ORDER BY id", (layer,))
+    found: dict[str, list[dict[str, Any]]] = {which: [] for which in LISTS}
+    for row in rows:
+        found[row["list"]].append(dict(row))
+    return found
 
 
 def get_lists(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
-    return {which: current(conn, _setting(which)) for which in ("blacklist", "whitelist")}
+    """Each list from the most specific active layer that has entries, as settings resolve."""
+    layers = [layer_lists(conn, layer) for layer in (*ACTIVE.get(), GLOBAL)]
+    return {which: next((lists[which] for lists in layers if lists[which]), []) for which in LISTS}
 
 
-def _same(entry: dict[str, Any], change: ListChange) -> bool:
-    return entry["kind"] == change.kind and normalize(entry["value"]) == normalize(change.value)
+def find_entry(conn: sqlite3.Connection, change: ListChange) -> int | None:
+    """The id of the same entry (kind and value, as normalised) on that list in that layer."""
+    return next(
+        (
+            entry["id"]
+            for entry in layer_lists(conn, change.layer)[change.which]
+            if entry["kind"] == change.kind and normalize(entry["value"]) == normalize(change.value)
+        ),
+        None,
+    )
 
 
-def has_entry(conn: sqlite3.Connection, change: ListChange) -> bool:
-    return any(_same(entry, change) for entry in current(conn, _setting(change.which)))
+def add_entry(conn: sqlite3.Connection, change: ListChange, source: EntrySource) -> None:
+    conn.execute(
+        "INSERT INTO list_entries (layer, list, kind, value, reason, added_at, source) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (change.layer, change.which, change.kind, change.value, change.reason, now(), source),
+    )
 
 
-def _edited(conn: sqlite3.Connection, change: ListChange, source: Source) -> list[Any]:
-    """The list as it would be after the change, or an error when there is nothing to add or remove."""
-    entries = current(conn, _setting(change.which))
-    listed = has_entry(conn, change)
-    if change.action == "add" and listed:
+def apply_list_change(conn: sqlite3.Connection, change: ListChange, source: EntrySource) -> None:
+    """update_list inside the caller's transaction; an error when there is nothing to add or remove."""
+    check_layer(conn, change.layer)
+    found = find_entry(conn, change)
+    if change.action == "add" and found:
         raise SettingError(t("list.exists", "{value} is already on your {which}", **change.model_dump()))
-    if change.action == "remove" and not listed:
+    if change.action == "remove" and not found:
         raise SettingError(t("list.missing", "{value} is not on your {which}", **change.model_dump()))
     if change.action == "add":
-        new = {"kind": change.kind, "value": change.value, "reason": change.reason}
-        return [*entries, new | {"added_at": now(), "source": source}]
-    return [entry for entry in entries if not _same(entry, change)]
+        add_entry(conn, change, source)
+    else:
+        conn.execute("DELETE FROM list_entries WHERE id = ?", (found,))
 
 
-def apply_list_change(store: Store, change: ListChange, source: Source) -> Change:
-    """update_list inside the caller's transaction."""
-    entries = _edited(store.conn, change, source)
-    return apply_setting(store, _setting(change.which), entries, source)
-
-
-def update_list(store: Store, change: ListChange, source: Source) -> Change:
-    """Add or remove one entry through the logged settings path; the result's change id undoes it."""
+def update_list(store: Store, change: ListChange) -> dict[str, list[dict[str, Any]]]:
+    """Add or remove one entry; the opposite call reverses it. The layer's lists as they are now."""
     with store.conn:
-        return apply_list_change(store, change, source)
+        apply_list_change(store.conn, change, "user")
+    return layer_lists(store.conn, change.layer)
 
 
 @dataclass(frozen=True)
@@ -85,8 +93,7 @@ class JobView:
     company_words: list[str]
     company_text: str
     text: str  # title and description
-    sources: set[str]
-    hosts: list[str]
+    sources: set[str]  # each listing's source id and display name
 
 
 def _source_names(source: str, sources: dict[str, SourceInfo]) -> list[str]:
@@ -104,42 +111,34 @@ def _view(job: dict[str, Any], forms: frozenset[str], sources: dict[str, SourceI
             for listing in job["listings"]
             for name in _source_names(listing["source"], sources)
         },
-        [(urlsplit(listing["url"]).hostname or "").lower() for listing in job["listings"]],
     )
 
 
-def _host_hit(value: str, host: str) -> bool:
-    """The entry is the host, one of its labels, or its parent domain: "lever" is not "clever.com"."""
-    return host == value or host.endswith(f".{value}") or value in host.split(".")
-
-
-def _matches(entry: dict[str, Any], view: JobView, forms: frozenset[str], whole: bool = True) -> bool:
-    """`whole`: a company entry must be the employer's whole name; otherwise it may only start it."""
+def _matches(entry: dict[str, Any], view: JobView, forms: frozenset[str]) -> bool:
+    """A company entry is the employer's whole name, legal form aside; a platform, the source id or name."""
     kind, value = entry["kind"], normalize(entry["value"])
     if kind == "company":
         wanted = normalize_company(entry["value"], forms).split()
-        return (
-            bool(wanted)
-            and view.company_words[: len(wanted)] == wanted
-            and (not whole or len(view.company_words) == len(wanted))
-        )
-    if not value or not whole:
-        return False
+        return bool(wanted) and view.company_words == wanted
     if kind == "platform":
-        return value in view.sources or any(_host_hit(value.replace(" ", ""), host) for host in view.hosts)
+        return value in view.sources
     text = view.company_text if kind == "agency" else view.text
     return phrase_pattern(value).search(text) is not None
 
 
-def _hit(
-    entries: list[dict[str, Any]], view: JobView, forms: frozenset[str], whole: bool = True
-) -> dict[str, Any] | None:
-    return next((entry for entry in entries if _matches(entry, view, forms, whole)), None)
+def _hit(entries: list[dict[str, Any]], view: JobView, forms: frozenset[str]) -> dict[str, Any] | None:
+    return next((entry for entry in entries if _matches(entry, view, forms)), None)
 
 
 def _blacklisted(entry: dict[str, Any]) -> Message:
     why = f" ({entry['reason']})" if entry["reason"] else ""
-    return Message.of("job.blacklisted", "blacklisted", f"{entry['kind']} {entry['value']}{why}")
+    return Message.of(
+        "job.blacklisted",
+        "blacklisted: {kind} {value}{why}",
+        kind=entry["kind"],
+        value=entry["value"],
+        why=why,
+    )
 
 
 async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
@@ -160,9 +159,6 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
             )
         elif black := _hit(lists["blacklist"], view, forms):
             candidate.set_aside = _blacklisted(black)
-        elif maybe := _hit(lists["blacklist"], view, forms, whole=False):
-            text = "possibly a blacklisted company: {value}"
-            candidate.flags.append(Message.of("job.blacklisted", text, value=maybe["value"]))
         if not candidate.set_aside and (found := history.message(candidate.job)):
             message, aside = found
             if aside:

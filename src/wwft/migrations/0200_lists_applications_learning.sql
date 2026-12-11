@@ -1,4 +1,16 @@
--- Lane C: application tracking, refusals and the learning log. Black and white lists are settings.
+-- Lane C: black and white lists, application tracking, refusals and the learning log.
+-- layer: global, profile:<name> or search:<name>; the most specific layer with entries wins.
+CREATE TABLE list_entries (
+    id INTEGER PRIMARY KEY,
+    layer TEXT NOT NULL,
+    list TEXT NOT NULL CHECK (list IN ('blacklist', 'whitelist')),
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    reason TEXT,
+    added_at TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('user', 'learned', 'migration'))
+);
+
 CREATE TABLE applications (
     id INTEGER PRIMARY KEY,
     job_id INTEGER REFERENCES jobs (id),
@@ -33,24 +45,13 @@ CREATE TABLE feedback (
     created_at TEXT NOT NULL
 );
 
--- Its status is proposed or active; reverted is read from the undone flag of its change.
+-- change_id: the settings change an applied `setting` item made; list items change list_entries.
 CREATE TABLE learned_rules (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,
     payload TEXT NOT NULL,
     evidence TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('proposed', 'active')),
+    status TEXT NOT NULL CHECK (status IN ('proposed', 'active', 'reverted')),
     change_id INTEGER REFERENCES preference_changes (id),
     created_at TEXT NOT NULL
 );
-
-CREATE TABLE preferences_new (
-    field TEXT PRIMARY KEY,
-    value TEXT,
-    source TEXT NOT NULL CHECK (source IN ('resume', 'user', 'unknown', 'migration', 'prefill', 'undo', 'learned')),
-    evidence TEXT,
-    updated_at TEXT NOT NULL
-);
-INSERT INTO preferences_new SELECT field, value, source, evidence, updated_at FROM preferences;
-DROP TABLE preferences;
-ALTER TABLE preferences_new RENAME TO preferences;
