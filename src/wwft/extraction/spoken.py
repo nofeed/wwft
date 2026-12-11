@@ -4,13 +4,8 @@ import re
 from typing import Literal
 
 from wwft.extraction.models import SpokenLanguage
-from wwft.extraction.vocabulary import (
-    LANGUAGES,
-    OPTIONAL_WORDS,
-    REQUIRED_END,
-    REQUIRED_START,
-    REQUIRED_WORDS,
-)
+from wwft.extraction.requirements import headings, section_at
+from wwft.extraction.vocabulary import CEFR, LANGUAGES, NATIVE, OPTIONAL, REQUIRED_WORDS
 
 _NAMES = {name: "|".join(words) for name, words in LANGUAGES.values()}
 _LANGUAGE = re.compile(
@@ -26,15 +21,12 @@ _PROFICIENCY = re.compile(
     r"sprachen|lingue",
     re.IGNORECASE,
 )
-_OPTIONAL = re.compile(OPTIONAL_WORDS, re.IGNORECASE)
 _REQUIRED = re.compile(
     rf"{REQUIRED_WORDS}|need|fluen|proficien|excellent|very good|sehr gut|ottima|ottimo|madrelingua|native",
     re.IGNORECASE,
 )
-_NATIVE = re.compile(
-    r"native|madrelingua|mother tongue|muttersprach|langue maternelle|lengua materna|nativo", re.I
-)
-_CEFR = re.compile(r"(?<![\w])([ABC][12])(?![\w])")
+_NATIVE = re.compile(NATIVE, re.IGNORECASE)
+_CEFR = re.compile(rf"(?<!\w)({CEFR})(?!\w)")
 _HEADING = re.compile(r"(?:^|\s)(?:languages?|lingue|sprachen|langues|idiomas)\s*:", re.IGNORECASE)
 _BOILERPLATE = re.compile(r"Find more .{0,60} Jobs in .{0,40} on Arbeitnow")
 _MARKET = re.compile(
@@ -79,18 +71,8 @@ def _parts(text: str) -> list[tuple[int, str]]:
     return merged
 
 
-def _sections(text: str) -> list[tuple[int, str]]:
-    marks = [(m.start(), "required") for m in REQUIRED_START.finditer(text)]
-    marks += [(m.start(), "other") for m in REQUIRED_END.finditer(text)]
-    return sorted(marks)
-
-
-def _section_at(marks: list[tuple[int, str]], position: int) -> str:
-    return next((kind for start, kind in reversed(marks) if start <= position), "other")
-
-
-def _marker(part: str, section: str, heading: bool) -> Literal["required", "optional", "unknown"]:
-    if _OPTIONAL.search(part):
+def _marker(part: str, section: str | None, heading: bool) -> Literal["required", "optional", "unknown"]:
+    if OPTIONAL.search(part):
         return "optional"
     if _REQUIRED.search(part) or heading or section == "required":
         return "required"
@@ -105,19 +87,19 @@ def _level(part: str) -> str | None:
 
 
 def spoken_languages(text: str) -> list[SpokenLanguage]:
-    marks = _sections(text)
+    marks = headings(text)
     found: dict[str, SpokenLanguage] = {}
     previous_valid = False
     for start, part in _parts(_blanked(text)):
         names = [next(n for n in _NAMES if m[n]) for m in _LANGUAGE.finditer(part)]
         heading = _HEADING.search(part) is not None
         valid = bool(names) and bool(
-            heading or _PROFICIENCY.search(part) or (previous_valid and _OPTIONAL.search(part))
+            heading or _PROFICIENCY.search(part) or (previous_valid and OPTIONAL.search(part))
         )
         previous_valid = valid
         if not valid:
             continue
-        marker = _marker(part, _section_at(marks, start), heading)
+        marker = _marker(part, section_at(marks, start), heading)
         for name in names:
             found.setdefault(
                 name,

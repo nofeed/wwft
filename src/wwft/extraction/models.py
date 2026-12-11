@@ -9,7 +9,7 @@ from wwft.packs import SalaryPeriod
 Requirement = Literal["required", "desirable", "example", "unknown"]
 Seniority = Literal["intern", "junior", "mid", "senior", "lead"]
 ContractType = Literal["permanent", "fixed-term", "b2b", "freelance", "internship"]
-AdLanguage = Literal["IT", "EN", "other"]
+AdLanguage = Literal["IT", "EN", "DE", "FR", "ES", "PT", "NL"]
 
 
 class Quoted(BaseModel):

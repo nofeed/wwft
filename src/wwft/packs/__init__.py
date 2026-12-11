@@ -146,6 +146,8 @@ class MarketPack(BaseModel):
     places: list[Place] = Field(default_factory=list)
     salary: SalaryConvention | None = None
     pay_words: PayWords = Field(default_factory=PayWords)
+    # Words that make a number of years an age limit, not experience (età).
+    age_words: list[NonEmpty] = Field(default_factory=list)
     places_source: str | None = None
     # More names for core's countries and hiring regions (country code or region id -> names).
     region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
@@ -202,7 +204,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
         keywords.extend(word for word in family.keywords if word not in keywords)
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
-        "remote_search_words",
+        "remote_search_words", "age_words",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {

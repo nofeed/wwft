@@ -8,6 +8,7 @@ from typing import Literal
 from wwft.claims import normalize
 from wwft.extraction.models import Requirement, Skill
 from wwft.extraction.vocabulary import (
+    OPTIONAL,
     OPTIONAL_WORDS,
     PROSE_SKILLS,
     REQUIRED_END,
@@ -20,10 +21,8 @@ from wwft.packs import RoleFamily, all_families, family_hits, installed_packs, w
 from wwft.skills import display, skill_spans, taxonomy
 
 _APOSTROPHE = "['’]"
-_DESIRABLE_WORDS = OPTIONAL_WORDS
-_DESIRABLE = re.compile(_DESIRABLE_WORDS, re.IGNORECASE)
-_DESIRABLE_AFTER = re.compile(rf"^[^\n.;]{{0,25}}?(?:{_DESIRABLE_WORDS})(?!\w)", re.IGNORECASE)
-_DESIRABLE_BEFORE = re.compile(rf"(?:{_DESIRABLE_WORDS})(?:\s+(?:with|in|on))?[\s:]*$", re.IGNORECASE)
+_DESIRABLE_AFTER = re.compile(rf"^[^\n.;]{{0,25}}?(?:{OPTIONAL_WORDS})(?!\w)", re.IGNORECASE)
+_DESIRABLE_BEFORE = re.compile(rf"(?:{OPTIONAL_WORDS})(?:\s+(?:with|in|on))?[\s:]*$", re.IGNORECASE)
 _EXAMPLE = re.compile(
     r"(?:such as|e·g·?|for example|for instance|(?<!\bwe )(?<!\byou )(?<!\bwould )like|including|z·? ?b·?|"
     r"zum beispiel|ad esempio|"
@@ -60,7 +59,7 @@ _REQUIRED_HEADING = re.compile(
 )
 _HEADING_KINDS = (
     ("required", _REQUIRED_HEADING),
-    ("desirable", _DESIRABLE),
+    ("desirable", OPTIONAL),
     ("other", _DUTIES),
     ("other", REQUIRED_END),
     ("other", _ABOUT),
@@ -152,8 +151,6 @@ def _mention(text: str, masked: str, marks: list[tuple[int, str]], start: int, e
     ):
         return "desirable"
     heading = section_at(marks, start)
-    if heading == "other":
-        return "required" if _REQUIRED_CUE.search(masked, left, right) else "unknown"
     if heading in ("required", "desirable"):
         return heading
     return "required" if _REQUIRED_CUE.search(masked, left, right) else "unknown"
@@ -216,6 +213,8 @@ def skills(title: str, description: str, company: str | None) -> list[Skill]:
     ]
 
 
-def primary_stack(found: list[Skill]) -> list[Skill]:
-    """The languages and platforms the listing requires."""
+def primary_stack(found: list[Skill], title: str, company: str | None) -> list[Skill]:
+    """The languages and platforms a tech role requires; any other role has none."""
+    if not is_tech_title(blank(title, company)):
+        return []
     return [s for s in found if s.requirement == "required" and taxonomy()[s.id].stack]

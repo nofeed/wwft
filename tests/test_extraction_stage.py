@@ -1,3 +1,5 @@
+import asyncio
+import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -8,11 +10,25 @@ from support.source_mocks import mock_sources
 
 from wwft import pipeline
 from wwft.extraction import Extraction, stage
-from wwft.extraction.stage import extract_stage, stored_extraction
+from wwft.extraction.stage import extract_stage
 from wwft.pipeline import Candidate
 from wwft.search import SearchFilters, search_jobs
 from wwft.settings import mark_setup_complete, set_setting
 from wwft.sources import Country, Job
+
+
+def stored_extraction(conn, job):
+    ctx = SimpleNamespace(store=SimpleNamespace(conn=conn))
+    [done] = asyncio.run(extract_stage([Candidate(job)], ctx))  # type: ignore[arg-type]
+    return done.job["extraction"]
+
+
+def test_extraction_runs_in_a_worker_thread_and_the_connection_stays_on_the_loop(store, monkeypatch):
+    threads = []
+    real = stage.extract
+    monkeypatch.setattr(stage, "extract", lambda job: threads.append(threading.current_thread()) or real(job))
+    stored_extraction(store.conn, _insert(store.conn))
+    assert threads and threading.main_thread() not in threads
 
 
 def test_the_stage_stores_one_extraction_per_job_until_its_text_changes(store):
@@ -79,6 +95,12 @@ def test_a_stored_extraction_is_reused_until_the_extractor_or_the_company_change
     monkeypatch.setattr(stage, "EXTRACTOR_VERSION", stage.EXTRACTOR_VERSION + 1)
     stored_extraction(store.conn, job | {"company": "Acme"})
     assert len(calls) == 3
+
+
+def test_a_change_to_the_structured_pay_recomputes_the_extraction(store):
+    job = _insert(store.conn, description="Cook.")
+    assert stored_extraction(store.conn, job).salary is None
+    assert stored_extraction(store.conn, job | {"salary_min": 30000.0, "currency": "EUR"}).salary.min == 30000
 
 
 def test_a_stored_payload_that_no_longer_validates_is_recomputed(store):

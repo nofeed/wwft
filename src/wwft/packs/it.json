@@ -105,6 +105,9 @@
       "fatturato"
     ]
   },
+  "age_words": [
+    "età"
+  ],
   "legal_suffixes": [
     "S.p.A.",
     "S.r.l.",
@@ -140,7 +143,10 @@
     "Experis",
     "Michael Page",
     "Page Personnel",
-    "Robert Walters"
+    "Robert Walters",
+    "Ali Professional",
+    "Ali Lavoro",
+    "MCS"
   ],
   "remote_search_words": ["remoto", "remote", "telelavoro"],
   "work_mode_phrases": {

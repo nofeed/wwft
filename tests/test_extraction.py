@@ -120,7 +120,7 @@ def test_ad_language():
         "EN": "We are looking for a developer to join our team. You will work with the team on your skills. ",
         "IT": "Cerchiamo uno sviluppatore che si unisca al nostro team. Con la tua esperienza di sviluppo e "
         "le competenze. ",
-        "other": "Wir suchen einen Entwickler für unser Team. Du bist mit der Arbeit vertraut und hast "
+        "DE": "Wir suchen einen Entwickler für unser Team. Du bist mit der Arbeit vertraut und hast "
         "Erfahrung. ",
     }
     for value, ad in ads.items():
@@ -485,7 +485,7 @@ def test_a_title_makes_only_a_stack_skill_required():
         ),
         ("Backend Engineer", "Knowledge of Java and Python would be great.", None, set()),
         ("Marketing Developer Advocate", "Requirements: Python, JavaScript", None, {"python", "javascript"}),
-        ("Office Manager", "Requirements: Java", None, {"java"}),
+        ("Office Manager", "Requirements: Java", None, set()),
         ("Engineer", "About us: we are the Ruby group. Requirements: Linux", None, set()),
         ("Developer", "Requirements: Linux", "Python Solutions Srl", set()),
     ],
@@ -524,3 +524,94 @@ def test_a_client_word_or_a_brand_inside_a_name_is_not_an_agency(description, co
 )
 def test_a_listed_agency_by_its_name_is_an_agency(company):
     assert run("Build things", company=company).agency_name
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [("RAL 30.000 € netti", "net"), ("RAL 900/1.100 € netti mensili", "net"),
+     ("Senior .NET Developer\nSalary: €50,000 per year", None)],
+)  # fmt: skip
+def test_a_net_or_gross_word_beats_the_ral_default_and_net_is_a_word(text, kind):
+    assert run(text).salary.gross_net == kind
+
+
+def test_pay_without_a_currency_is_doubtful():
+    assert run("Salary: 50000 per year").salary.doubtful
+
+
+def test_a_currency_pair_after_the_amount_leaves_the_currency_unknown():
+    assert run("Salary: $120,000 CAD/USD per year").salary.currency is None
+
+
+def test_an_annual_size_amount_is_a_year_with_a_currency_or_the_ral_term():
+    assert run("Salary: 50000").salary.period is None
+    assert run("RAL 35/50.000").salary.period == "year"
+
+
+def test_a_branch_of_a_listed_agency_is_an_agency():
+    assert run("Build things", company="Manpower Filiale di Milano").agency_name
+
+
+@pytest.mark.parametrize("company", ["Ali Professional", "Ali Lavoro", "MCS"])
+def test_the_seed_agency_boards_are_agencies(company):
+    found = run("Cerchiamo un magazziniere.", company=company)
+    assert found.agency_name and found.agency_name.value == company and found.employer is None
+
+
+def test_ad_language_reads_the_description_not_the_title():
+    title = "We are looking for a developer to join our team and you will work with the team on the skills"
+    assert run("Hi", title=title).ad_language is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Requisiti:\n- Età compresa tra i 25 e i 35 anni", "Requisiti:\n- apprendistato, under 29 anni",
+     "Requirements:\n- at least 18 years old"],
+)  # fmt: skip
+def test_an_age_limit_is_not_experience(text):
+    assert run(text).min_experience_years is None
+
+
+@pytest.mark.parametrize(
+    ("title", "description"),
+    [
+        ("Addetto magazzino", "Conoscenza SAP richiesta."),
+        ("Account Executive", "You must sell to Java teams."),
+    ],
+)
+def test_only_a_tech_role_has_a_primary_stack(title, description):
+    assert run(description, title=title).primary_stack == []
+
+
+@pytest.mark.parametrize(
+    ("title", "level"),
+    [("Middle Office Analyst", None), ("Sales Manager Middle East", None), ("Stage Technician", None),
+     ("Stage curriculare Marketing", "intern"), ("Stagista Marketing", "intern")],
+)  # fmt: skip
+def test_middle_is_no_level_and_stage_is_intern_only_as_a_contract(title, level):
+    found = run("", title).seniority_stated
+    assert (found.value if found else None) == level
+
+
+def test_the_company_line_is_only_for_the_employer():
+    found = run("We build things.", company="Freelance.com")
+    assert found.contract_type is None
+    assert found.employer and found.employer.value == "Freelance.com"
+
+
+def test_the_structured_pay_is_read_and_the_description_beats_it():
+    job = {"title": "Chef", "company": None, "salary_min": 30000.0, "salary_max": 40000.0, "currency": "EUR"}
+    found = extract(job | {"description": "Cook things."}).salary
+    assert found and (found.min, found.max, found.currency, found.period) == (30000, 40000, "EUR", "year")
+    assert found.quote in listing_text(job | {"description": "Cook things."})
+    stated = extract(job | {"description": "RAL: €35.000"}).salary
+    assert stated and (stated.min, stated.max) == (35000, 35000)
+
+
+@pytest.mark.parametrize(
+    ("fields", "bounds"),
+    [({"salary_min": 30000.0}, (30000, None)), ({"salary_max": 12.5, "currency": "EUR"}, (None, 12.5))],
+)
+def test_one_sided_structured_pay_keeps_its_open_end(fields, bounds):
+    found = extract({"title": "Chef", "company": None, "description": "Cook."} | fields).salary
+    assert found and (found.min, found.max) == bounds

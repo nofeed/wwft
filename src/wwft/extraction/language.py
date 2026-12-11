@@ -4,7 +4,7 @@ import re
 
 from wwft.extraction.models import AdLanguage, Stated
 
-_STOPWORDS = {
+_STOPWORDS: dict[AdLanguage, str] = {
     "EN": "the and of to in for with you we our is are will have your be as on that this an or at by from",
     "IT": "il lo la gli le di che e un una per con del della dei delle nel nella sono si non come alla ai "
     "al da su più dell siamo cerchiamo",
@@ -31,13 +31,12 @@ def _quote(description: str) -> str:
 
 
 def ad_language(description: str) -> Stated[AdLanguage] | None:
-    """IT, EN or other; None when no language clearly wins (a mix, or too little text)."""
+    """The language's code (IT, EN, DE…); None when no language clearly wins (a mix, or too little text)."""
     tokens = [t.lower() for t in _TOKEN.findall(description[:SAMPLE_CHARS])]
     scores = sorted(((sum(t in words for t in tokens), code) for code, words in _WORDS.items()), reverse=True)
     (best, code), (second, _) = scores[0], scores[1]
     if best < MIN_HITS or best < second * MARGIN:
         return None
-    value: AdLanguage = code if code in {"IT", "EN"} else "other"  # type: ignore[assignment]
     return Stated(
-        value=value, quote=_quote(description), confidence=min(0.95, 0.6 + 0.35 * (1 - second / best))
+        value=code, quote=_quote(description), confidence=min(0.95, 0.6 + 0.35 * (1 - second / best))
     )

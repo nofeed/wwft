@@ -29,9 +29,9 @@ def load(path: Path) -> list[dict[str, Any]]:
 
 
 def job_of(record: dict[str, Any]) -> dict[str, Any]:
-    """The record as the pipeline hands it over: the title, and the rest of the stored text as description."""
+    """The record as the pipeline hands it over: title, the rest of the text as description, company."""
     title, _, description = record["text"].partition("\n")
-    return {"title": title, "company": None, "description": description}
+    return {"title": title, "company": record["company"], "description": description}
 
 
 @dataclass

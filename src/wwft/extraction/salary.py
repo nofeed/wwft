@@ -3,7 +3,7 @@
 import re
 from bisect import bisect_right
 from functools import cache, reduce
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from wwft.extraction.models import Salary
 from wwft.extraction.vocabulary import any_of
@@ -57,7 +57,7 @@ _NOT_PAY_BEFORE = (
     r"bonus|revenue|funding|raised|valuation|budget|voucher|equity|allowance|stipend(?![a-z])|reimburs"
 )
 _GROSS = r"gross"
-_NET = r"(?<![a-z])net(?![a-z])"
+_NET = r"(?<![\w.])net(?!\w)"
 _AMBIGUOUS = re.compile(r"\s?[A-Z]{3}/[A-Z]{3}")
 _FIELD_LABEL = re.compile(r"(?:^|(?<=\n))Salary:[ \t]*\Z")
 LOOKBEHIND = 90
@@ -76,6 +76,7 @@ class _Patterns(NamedTuple):
     not_pay_before: re.Pattern[str]
     gross: re.Pattern[str]
     net: re.Pattern[str]
+    gross_term: re.Pattern[str]
     term: re.Pattern[str]
 
 
@@ -109,10 +110,9 @@ def _patterns() -> _Patterns:
         period_before=_periods(_PERIOD_BEFORE_WORDS, pay.period_before, "{}"),
         not_pay_after=re.compile(rf"^\s?(?:{_NOT_PAY_AFTER}|{any_of(pay.not_pay_after)})", re.I),
         not_pay_before=re.compile(rf"(?:{_NOT_PAY_BEFORE}|{any_of(pay.not_pay_before)})[^\n]{{0,25}}$", re.I),
-        gross=re.compile(
-            rf"{_GROSS}|(?<!\w)(?:{any_of(pay.gross)})|(?<![A-Za-z])(?:{gross_terms})(?![A-Za-z])", re.I
-        ),
+        gross=re.compile(rf"{_GROSS}|(?<!\w)(?:{any_of(pay.gross)})", re.I),
         net=re.compile(rf"{_NET}|(?<!\w)(?:{any_of(pay.net)})", re.I),
+        gross_term=re.compile(rf"(?<![A-Za-z])(?:{gross_terms})(?![A-Za-z])", re.I),
         term=re.compile(rf"(?<![A-Za-z])(?:{any_of(term for term, _ in terms)})(?![A-Za-z])"),
     )
 
@@ -164,6 +164,15 @@ def _doubtful(biggest: float, currency: str | None, period: str | None, unit_sta
     return not unit_stated or currency is None or (period in {"year", "month"} and biggest < 1000)
 
 
+def _basis(patterns: _Patterns, context: str) -> Literal["gross", "net"] | None:
+    """A gross or net word beside the amount, else the gross a market's term (RAL) implies."""
+    if patterns.gross.search(context):
+        return "gross"
+    if patterns.net.search(context):
+        return "net"
+    return "gross" if patterns.gross_term.search(context) else None
+
+
 def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
     amounts = _amounts_of(match)
     if amounts is None or amounts[0] <= 0:
@@ -181,9 +190,10 @@ def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
         return None
     lower, upper = _bounds(match, low, high)
     biggest = max(v for v in (lower, upper) if v is not None)
-    period = stated or ("year" if currency and biggest >= ANNUAL_SIZE else None)
-    currency = None if _AMBIGUOUS.match(after) else currency
     context = before[-70:] + match.group(0) + after
+    ral = bool(patterns.term.search(context))
+    period = stated or ("year" if (currency or ral) and biggest >= ANNUAL_SIZE else None)
+    currency = None if _AMBIGUOUS.match(after) else currency
     return Salary(
         quote=match.group(0),
         confidence=0.9 if keyword and currency else 0.75,
@@ -191,12 +201,8 @@ def _read(text: str, match: re.Match[str], keyword: bool) -> Salary | None:
         max=upper,
         currency=currency,
         period=period,
-        gross_net="gross"
-        if patterns.gross.search(context)
-        else "net"
-        if patterns.net.search(context)
-        else None,
-        ral=bool(patterns.term.search(context)),
+        gross_net=_basis(patterns, context),
+        ral=ral,
         doubtful=_doubtful(biggest, currency, period, stated is not None),
     )
 

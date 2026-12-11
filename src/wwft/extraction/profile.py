@@ -1,19 +1,21 @@
 """What a listing says about the person: stated level, years asked for, level inferred from them, contract."""
 
 import re
+from functools import cache
 from itertools import islice
 
 from wwft.extraction.models import ContractType, Inferred, Seniority, Stated
 from wwft.extraction.requirements import blank, clause_bounds, headings, section_at
-from wwft.extraction.vocabulary import OPTIONAL_WORDS, REQUIRED_WORDS
+from wwft.extraction.vocabulary import OPTIONAL, REQUIRED_WORDS, any_of
+from wwft.packs import installed_packs
 
 _WORD = r"(?<![\w-]){}(?![\w-])"
 _LEVEL_WORDS: dict[Seniority, str] = {
-    "intern": r"intern|internship|stage(?! (?:manager|hand|crew|director|design|lighting))|stagista|"
-    r"tirocinio|tirocinante|werkstudent(?:in)?|working student|"
+    "intern": r"intern|internship|stage (?:extra)?curriculare|stage (?:in|di)|(?:contratto di|in) stage|"
+    r"stagista|tirocinio|tirocinante|werkstudent(?:in)?|working student|"
     r"praktikant(?:in)?|praktikum",
     "junior": r"junior|jr\.?|entry[- ]level",
-    "mid": r"mid[- ]level|midlevel|middle",
+    "mid": r"mid[- ]level|midlevel",
     "senior": r"senior|sr\.?|sénior",
     "lead": r"lead(?! generation)|tech lead|team lead",
 }
@@ -29,7 +31,7 @@ _PERIOD_EXPERIENCE = re.compile(
 _EXPERIENCE_WORDS = re.compile(
     rf"experien|esperienz|erfahrung|expérience|praxis|track record|{REQUIRED_WORDS}", re.IGNORECASE
 )
-_OPTIONAL_WORDS = re.compile(OPTIONAL_WORDS, re.IGNORECASE)
+_AGE = r"under|aged?|years? old"
 _COMPANY_AGE = re.compile(r"(?:over|more than|oltre|mehr als)\s+$", re.IGNORECASE)
 _COMPANY_HISTORY = re.compile(
     r"(?:our|the) (?:company|firm|group|agency)|\bwe(?:['’]ve| have| are| were)\b|\bsince (?:\d{4}|\w+ ago)|"
@@ -60,9 +62,16 @@ _OR_BEFORE = re.compile(r"(?:oder|or)\s+$", re.IGNORECASE)
 _OR_AFTER = re.compile(r"^\s+(?:oder|or)\b|^\s+disclosure", re.IGNORECASE)
 type Experience = tuple[int, int | None, str]
 OPTIONAL_REACH = 25
+AGE_REACH = 30
 EXPERIENCE_MENTIONS = 100
 CONFIDENCE = 0.85
 INFERRED_CONFIDENCE = 0.6
+
+
+@cache
+def _age() -> re.Pattern[str]:
+    words = any_of(word for pack in installed_packs() for word in pack.age_words)
+    return re.compile(rf"(?<!\w)(?:{_AGE}|{words})(?!\w)", re.IGNORECASE)
 
 
 def seniority_stated(title: str, text: str, company: str | None) -> Stated[Seniority] | None:
@@ -94,7 +103,8 @@ def experience(text: str) -> Experience | None:
             or not asked_for
             or part == "other"
             or _COMPANY_HISTORY.search(clause)
-            or _OPTIONAL_WORDS.search(text[left : min(right, match.end() + OPTIONAL_REACH)])
+            or _age().search(text[max(left, match.start() - AGE_REACH) : match.end() + AGE_REACH])
+            or OPTIONAL.search(text[left : min(right, match.end() + OPTIONAL_REACH)])
         ):
             continue
         low = int(match["n"]) if match["n"] else 1

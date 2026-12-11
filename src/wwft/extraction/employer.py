@@ -22,8 +22,8 @@ _CLIENT_PHRASES = re.compile(
     r"im auftrag (?:von|eines|einer)|\bil nostro cliente (?:è|cerca|ricerca)\b|"
     r"\bnotre client (?:est|recherche|cherche)\b|"
     r"\bper conto di (?:un|una|uno)\s(?:\w+\s){0,3}?(?:cliente|azienda|gruppo|società)\b|"
-    r"\bper (?:un )?(?:nostro )?cliente\b[^.\n]{0,60}\b(?:ricerchiamo|cerchiamo|selezioniamo)\b|"
-    r"\bazienda cliente\b|\bfor one of our clients\b",
+    r"\bper (?:un (?:nostro )?)?cliente\b[^.\n]{0,60}\b(?:ricerchiamo|cerchiamo|selezioniamo)\b|"
+    r"\bfor one of our clients\b",
     re.IGNORECASE,
 )
 _GENERIC_NAME_WORDS = frozenset(

@@ -8,10 +8,17 @@ OPTIONAL_WORDS = (
     r"preferably|ideally|desirable|optional|would be great|gradit\w*|deseable|costituisce un plus|"
     r"sarà un plus|è un plus|preferenzial\w*|apprezzat\w*|von vorteil|w[üu]nschenswert"
 )
+OPTIONAL = re.compile(OPTIONAL_WORDS, re.IGNORECASE)
 REQUIRED_WORDS = (
     r"required|must|essential|mandatory|richiest\w*|obbligator\w*|necessari\w*|requisito|erforderlich|"
     r"zwingend|voraussetzung"
 )
+# Native-speaker wording, which counts as C2, and a CEFR level.
+NATIVE = (
+    r"native(?: speaker)?|mother tongue|madrelingua|lingua madre|muttersprach\w*|langue maternelle|"
+    r"lengua materna|nativo"
+)
+CEFR = r"[ABC][12]"
 # Skills whose bare name is also a common word: a mention counts only beside tech wording or other skills.
 PROSE_SKILLS = frozenset({"spark"})
 TECH_BEFORE = r"apache\s+$"
