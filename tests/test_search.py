@@ -19,7 +19,7 @@ from wwft.eligibility import hiring_places
 from wwft.jobs import save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
-from wwft.packs import all_families, load_packs
+from wwft.packs import all_families, italy, load_packs
 from wwft.search import NO_COVERAGE, Judge, SearchFilters, plan, search_jobs
 from wwft.server import build_server
 from wwft.settings import (
@@ -55,7 +55,7 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
         ("lever", "prima"): ("fetched", 1),
         ("lever", "musixmatch"): ("fetched", 0),
         ("remotive", "remote"): ("fetched", 3),
-    }
+    } | {(c.ats, c.slug): ("fetched", 0) for c in italy().companies if c.slug not in ("prima", "musixmatch")}
     assert result["set_aside"] == {
         "other role family": 1,
         "outside your locations": 1,
@@ -294,6 +294,18 @@ def test_a_source_can_be_switched_off_for_one_country(ready):
     assert [row[0] for row in log] == ['["adzuna:it"]']
 
 
+def test_a_plugin_that_does_not_load_is_listed_off_with_its_reason(in_italy, monkeypatch):
+    register_sources(
+        monkeypatch, ("bad", "support.bad_plugin:Bad"), ("fake", "support.fake_source:FakeSource")
+    )
+    _, groups = _plan(in_italy)
+    states = _states(groups)
+    assert states[(NO_COVERAGE, "support.bad_plugin:Bad")].startswith(
+        "off: not loaded, bad: a source that applies the query"
+    )
+    assert (NO_COVERAGE, "fake") in states
+
+
 def test_third_party_sources_are_off_until_enabled(in_italy, monkeypatch):
     register_sources(monkeypatch, ("fake", "support.fake_source:FakeSource"))
     set_setting(in_italy, "remote", "any", "user")
@@ -387,7 +399,7 @@ def test_own_companies_add_boards(in_italy):
     store = in_italy
     set_setting(store, "sources.companies", ["lever:acme", "lever:prima"], "user")
     tasks, _ = _plan(store)
-    assert [t.scope for t in tasks if t.adapter.info.id == "lever"] == ["prima", "musixmatch", "acme"]
+    assert [t.scope for t in tasks if t.adapter.info.id == "lever"] == ["prima", "musixmatch", "elty", "acme"]
 
 
 def _judged(judge, job):
@@ -446,7 +458,7 @@ async def test_search_tools_over_mcp(ready):
         assert missing.is_error
         groups = (await client.call_tool("list_sources", {})).structured_content
         assert {row["source"] for rows in groups.values() for row in rows} == {
-            "adzuna", "arbeitnow", "lever", "remotive",
+            "adzuna", "arbeitnow", "greenhouse", "lever", "remotive", "workable",
         }  # fmt: skip
         assert {row["source"]: row["status"] for row in groups["it"]} == {"adzuna": "active"}
 

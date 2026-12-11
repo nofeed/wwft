@@ -61,6 +61,7 @@ from wwft.sources import (
     SourceAdapter,
     SourceInfo,
     discover_sources,
+    load_sources,
     market_of,
     normalise_context,
     work_mode_note,
@@ -150,7 +151,11 @@ def plan(store: Store, packs: list[MarketPack]) -> tuple[list[Task], dict[str, l
     switches = _switches(store, packs)
     tasks: list[Task] = []
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for name, found in sorted(discover_sources().items()):
+    installed, rejected = load_sources()
+    for entry, reason in rejected.items():
+        state = t("source.off.rejected", "off: not loaded, {reason}", reason=reason)
+        groups[NO_COVERAGE].append({"source": entry, "status": state})
+    for name, found in sorted(installed.items()):
         info = found.adapter.info
         missing = [field for field in info.key_fields if not config.get_key(store.paths, name, field)]
         off = _source_off(name, found, switches, missing)

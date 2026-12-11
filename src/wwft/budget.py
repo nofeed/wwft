@@ -9,12 +9,15 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from typing import Any
 
 import httpx
 
 from wwft.db import inserted_id, now
-from wwft.sources import RateLimited
+from wwft.sources import MAX_BACKOFF_SECONDS, RateLimited, retry_until
+
+BLOCKED = "blocked:"
 
 
 def _window(per_minute: float) -> tuple[timedelta, int]:
@@ -40,12 +43,35 @@ class Budget:
         )
         return [datetime.fromisoformat(row["at"]) for row in rows]
 
+    def _blocked_until(self) -> datetime | None:
+        """The end of the longest back-off a 429 logged (request rows with status blocked:<time>), if running.
+
+        A time that doesn't parse or has no zone is ignored; one past the cap counts as the cap."""
+        now_ = datetime.now(UTC)
+        since = (now_ - timedelta(seconds=MAX_BACKOFF_SECONDS)).isoformat(timespec="microseconds")
+        rows = self.conn.execute(
+            "SELECT status FROM source_fetches WHERE source = ? AND kind = 'request' AND at >= ? "
+            "AND status LIKE 'blocked:%'",
+            (self.source, since),
+        )
+        ends = []
+        for row in rows:
+            try:
+                until = datetime.fromisoformat(row["status"].removeprefix(BLOCKED))
+            except ValueError:
+                continue
+            if until.tzinfo:
+                ends.append(min(until, now_ + timedelta(seconds=MAX_BACKOFF_SECONDS)))
+        return max((end for end in ends if end > now_), default=None)
+
     def left(self) -> int:
         _, allowed = _window(self.per_minute)
-        return max(allowed - len(self._recent()), 0)
+        return 0 if self._blocked_until() else max(allowed - len(self._recent()), 0)
 
     def next_slot(self) -> datetime:
         """When the next request is allowed: now if the budget has room."""
+        if blocked := self._blocked_until():
+            return blocked
         recent = self._recent()
         span, allowed = _window(self.per_minute)
         if len(recent) < allowed:
@@ -129,6 +155,12 @@ class RecordingClient:
                 "UPDATE source_fetches SET status = ? WHERE id = ?", (status, request_id)
             )
 
+    def _block(self, response: httpx.Response) -> None:
+        """Log the back-off a 429 asks for; Budget refuses requests until it ends."""
+        until = BLOCKED + retry_until(response).isoformat()
+        with self._budget.conn:
+            _log(self._budget.conn, self._budget.source, self._scope, "request", until, now())
+
     async def get(self, url: str, params: Mapping[str, Any] | None = None) -> httpx.Response:
         request_id = self._claim()
         try:
@@ -136,6 +168,12 @@ class RecordingClient:
                 response = await self._http.get(url, params=params)
         except (httpx.HTTPError, TimeoutError) as exc:
             self._set_status(request_id, type(exc).__name__)
+            if isinstance(exc, httpx.TimeoutException | TimeoutError):
+                self.stopped_short = True
+                raise TimeoutError(url) from exc
             raise
         self._set_status(request_id, str(response.status_code))
+        if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+            self.stopped_short = True
+            self._block(response)
         return response

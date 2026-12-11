@@ -1,4 +1,6 @@
+import time
 from dataclasses import replace
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
@@ -9,6 +11,7 @@ import wwft.sources as sources
 from wwft.sources import (
     Country,
     Installed,
+    NormaliseContext,
     SearchQuery,
     SourceError,
     discover_sources,
@@ -19,7 +22,7 @@ from wwft.sources.conformance import ConformanceError, check_adapter, metadata_p
 
 
 def test_built_in_adapters_are_registered():
-    assert set(discover_sources()) == {"adzuna", "arbeitnow", "lever", "remotive"}
+    assert set(discover_sources()) == {"adzuna", "arbeitnow", "greenhouse", "lever", "remotive", "workable"}
 
 
 def test_built_ins_know_their_origin_and_version():
@@ -33,17 +36,23 @@ def test_discovers_registered_adapters(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("entries", "message"),
+    ("entries", "message", "kept"),
     [
-        ([("fake", "support.fake_source:not_an_adapter")], "not a SourceAdapter"),
-        ([("other", "support.fake_source:FakeSource")], "loads adapter named 'fake'"),
-        ([("fake", "support.fake_source:FakeSource")] * 2, "two adapters"),
+        ([("fake", "support.fake_source:not_an_adapter")], "not a SourceAdapter", []),
+        ([("other", "support.fake_source:FakeSource")], "loads adapter named 'fake'", []),
+        ([("fake", "support.fake_source:FakeSource")] * 2, "two adapters", ["fake"]),
+        ([("bad", "support.bad_plugin:Bad")], "feed interval", []),
+        ([("gone", "support.no_such_module:Gone")], "No module named", []),
+        ([("gone", "support.fake_source:missing")], "missing", []),
+        ([("noinfo", "support.fake_source:NoInfo")], "info", []),
     ],
 )
-def test_bad_registrations(monkeypatch, entries, message):
+def test_a_bad_registration_is_skipped_with_its_reason(monkeypatch, entries, message, kept):
     register_sources(monkeypatch, *entries)
-    with pytest.raises(SourceError, match=message):
-        discover_sources()
+    found, rejected = sources.load_sources()
+    assert list(found) == kept
+    assert len(rejected) == 1 and message in next(iter(rejected.values()))
+    assert list(discover_sources()) == kept
 
 
 async def test_a_conforming_adapter_passes():
@@ -158,3 +167,152 @@ def test_only_a_location_naming_where_a_remote_hire_may_be_is_a_region(location,
 )
 def test_a_remote_location_can_add_a_work_mode_note(location, note):
     assert work_mode_note(location) == note
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("<p>Build APIs</p>", "is not plain text"),
+        ("Fish &amp; chips", "is not plain text"),
+        ("Build APIs\nSalary: 50k", "repeats a structured field"),
+        ("Build APIs\nCompany: Acme", "repeats a structured field"),
+        ("Build APIs\nLocation: Milano", "repeats a structured field"),
+        ("Build APIs\nContract: permanent", "repeats a structured field"),
+    ],
+)
+async def test_a_description_must_be_plain_text_without_structured_fields(text, problem):
+    class Marked(FakeSource):
+        def normalise(self, raw, ctx):
+            return super().normalise(raw, ctx).model_copy(update={"description": text})
+
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(ConformanceError) as info:
+            await check_adapter(Marked({}, client), SearchQuery())
+    assert set(info.value.problems) == {f"listing {n} description {problem}" for n in (1, 2)}
+
+
+def test_a_plain_description_with_an_ampersand_conforms():
+    assert sources.html_to_text("<p>Fish &amp; chips</p>") == "Fish & chips"
+
+
+@pytest.mark.parametrize(
+    ("markup", "text"),
+    [
+        ("<ul><li>A</li><li>B <b>bold</b></li></ul>", "- A\n- B bold"),
+        ("<p>One</p><p>Two<br>three<br/>four</p>", "One\nTwo\nthree\nfour"),
+        ("<h3>Head</h3>Body &amp; more", "Head\nBody & more"),
+        ("5 < 6 and 7 > 6", "5 < 6 and 7 > 6"),
+        ("A<script>var x = '<p>';</script>B<style>p {}</style>C", "ABC"),
+        ("<div>  spaced \n  out  </div>", "spaced out"),
+        ("", ""),
+    ],
+)
+def test_html_to_text_reads_a_page(markup, text):
+    assert sources.html_to_text(markup) == text
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        "<a " * 70000,
+        "<" * 200000,
+        "<li>" * 50000,
+        "&" * 200000,
+        "<!--" * 50000,
+        "<script>" * 50000,
+        "<p>" * 90000 + ">",
+        "<" * 800000 + ">",  # the old per-"<" search for ">" took 8 s here
+        "5 < 6 " * 400000 + ">",
+    ],
+)
+def test_html_to_text_is_linear_on_hostile_input(hostile):
+    started = time.monotonic()
+    sources.html_to_text(hostile)
+    assert time.monotonic() - started < 2
+
+
+class _Frozen(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 12, 10, 12, 0, 0, tzinfo=tz)
+
+
+@pytest.mark.parametrize(
+    ("header", "until"),
+    [
+        ("90", "2026-12-10T12:01:30+00:00"),
+        ("0", "2026-12-10T12:00:01+00:00"),
+        ("999999", "2026-12-10T13:00:00+00:00"),
+        ("-5", "2026-12-10T12:01:00+00:00"),
+        ("٣", "2026-12-10T12:01:00+00:00"),
+        ("1_0", "2026-12-10T12:01:00+00:00"),
+        ("9" * 5000, "2026-12-10T12:01:00+00:00"),
+        ("Wed, 21 Oct 2026 07:28:00 GMT", "2026-12-10T12:01:00+00:00"),
+        (None, "2026-12-10T12:01:00+00:00"),
+    ],
+)
+def test_a_429_waits_the_bounded_retry_after(monkeypatch, header, until):
+    monkeypatch.setattr(sources, "datetime", _Frozen)
+    headers = [(b"Retry-After", header.encode())] if header is not None else []
+    with pytest.raises(sources.RateLimited) as info:
+        sources.checked(httpx.Response(429, headers=headers))
+    assert info.value.until == until
+
+
+def test_a_feed_interval_and_a_source_side_query_exclude_each_other():
+    with pytest.raises(SourceError, match="feed interval"):
+        replace(FAKE_INFO, supported_filters=frozenset({"query"}), feed_interval=timedelta(hours=6))
+    with pytest.raises(SourceError, match="feed interval"):
+        replace(
+            FAKE_INFO,
+            countries={"it": Country("EUR", frozenset({"query"}))},
+            feed_interval=timedelta(hours=6),
+        )
+    assert replace(FAKE_INFO, feed_interval=timedelta(hours=6)).feed_interval
+
+
+async def test_the_optional_members_default_to_no_answer():
+    async with httpx.AsyncClient() as client:
+        adapter = FakeSource({}, client)
+    ctx = NormaliseContext(SearchQuery())
+    job = adapter.normalise({"id": 1, "title": "x"}, ctx)
+    assert await adapter.get("1", ctx) is None
+    assert await adapter.is_live(job, ctx) is None
+    assert adapter.employer_hint({}, ctx) is None
+
+
+def test_two_failures_with_one_name_are_both_listed(monkeypatch):
+    register_sources(
+        monkeypatch, ("x", "support.fake_source:missing"), ("x", "support.fake_source:not_an_adapter")
+    )
+    found, rejected = sources.load_sources()
+    assert found == {} and set(rejected) == {
+        "support.fake_source:missing",
+        "support.fake_source:not_an_adapter",
+    }
+
+
+def test_a_built_in_keeps_its_id_against_a_third_party_registration(monkeypatch):
+    register_sources(
+        monkeypatch,
+        ("lever", "support.fake_source:FakeLever"),
+        ("lever", "wwft.sources.lever:Lever"),
+    )
+    found, rejected = sources.load_sources()
+    assert found["lever"].origin == "built-in" and list(rejected) == ["support.fake_source:FakeLever"]
+
+
+@pytest.mark.parametrize(
+    ("markup", "text"),
+    [
+        ("<table><tr><td>A</td><td>B</td></tr><tr><th>C</th><td>D</td></tr></table>", "A B\nC D"),
+        ("<dl><dt>Term</dt><dd>Meaning</dd></dl>x<hr>y<img src=a>z", "Term\nMeaning\nx\ny z"),
+        ("<section>One</section><article>Two</article><blockquote>Three</blockquote>", "One\nTwo\nThree"),
+        ("<!-- a > b -->x", "x"),
+        ("<!DOCTYPE html>x", "x"),
+        ("A<script src=x />B<style/>C", "ABC"),
+        ("<!-- never closed", ""),
+    ],
+)
+def test_html_to_text_separates_blocks_cells_and_skips_comments(markup, text):
+    assert sources.html_to_text(markup) == text
