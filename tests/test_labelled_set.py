@@ -52,7 +52,7 @@ def quotes(record: dict) -> list[tuple[str, str | None]]:
 
 
 def test_size_and_mix(records: list[dict]) -> None:
-    assert len(records) >= 45  # lane B brings it to 100 with Italian Workable ads
+    assert len(records) >= 100
     assert sum(not r["tech"] for r in records) / len(records) >= 0.30
     assert {"IT", "EN"} <= {r["language"] for r in records}
     assert len({r["id"] for r in records}) == len(records)
