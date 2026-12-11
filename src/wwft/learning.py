@@ -14,7 +14,7 @@ from wwft import lists
 from wwft.applications import require_job
 from wwft.db import inserted_id, now
 from wwft.messages import t
-from wwft.settings import SettingError, Store, current, set_setting, undo_change
+from wwft.settings import SettingError, Store, apply_setting, current, undo_change
 
 RefusalReason = Literal[
     "salary_too_low", "wrong_stack", "wrong_seniority", "location_or_remote", "contract_type", "language",
@@ -129,7 +129,7 @@ def _report(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
     report: dict[str, Any] = {
         "id": row["id"],
         "kind": row["kind"],
-        "status": "proposed",
+        "status": row["status"],
         "what": _describe(row["kind"], payload),
         "evidence": evidence,
         "created_at": row["created_at"],
@@ -145,26 +145,36 @@ def _report(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
     return report | {"status": status, "diff": {"field": change["field"], "before": old, "after": new}} | undo
 
 
+def _apply(store: Store, row: sqlite3.Row) -> int | None:
+    """The change a proposal makes, in the caller's transaction; None when there is nothing left to change."""
+    payload = json.loads(row["payload"])
+    if row["kind"] == "list_entry":
+        entry = lists.ListChange(**payload)
+        return (
+            None
+            if lists.has_entry(store.conn, entry)
+            else lists.apply_list_change(store, entry, "learned").change_id
+        )
+    if current(store.conn, payload["setting"]) != payload["was"]:
+        message = "{setting} has changed since this was proposed: give the feedback again for a new proposal"
+        raise SettingError(t("learned.stale", message, setting=payload["setting"]))
+    evidence = [f"job {job_id}" for job_id in json.loads(row["evidence"])["job_ids"]]
+    return apply_setting(store, payload["setting"], payload["value"], "learned", evidence).change_id
+
+
 def confirm_learning(store: Store, rule_id: int) -> dict[str, Any]:
-    """Apply one proposal as a learned settings change; the report carries its one-step undo."""
+    """Apply one proposal as a learned settings change; the report carries its one-step undo.
+
+    The change and the rule's new status commit together. An entry the user has since added by hand is
+    not added twice: the proposal is just marked done.
+    """
     row = _rule(store.conn, rule_id)
     if row["status"] != "proposed":
         raise SettingError(t("learned.applied", "learned item {rule_id} is already applied", rule_id=rule_id))
-    payload = json.loads(row["payload"])
-    evidence = [f"job {job_id}" for job_id in json.loads(row["evidence"])["job_ids"]]
-    if row["kind"] == "list_entry":
-        change = lists.update_list(store, lists.ListChange(**payload), "learned")
-    else:
-        if current(store.conn, payload["setting"]) != payload["was"]:
-            message = (
-                "{setting} has changed since this was proposed: give the feedback again for a new proposal"
-            )
-            raise SettingError(t("learned.stale", message, setting=payload["setting"]))
-        change = set_setting(store, payload["setting"], payload["value"], "learned", evidence)
     with store.conn:
+        change_id = _apply(store, row)
         store.conn.execute(
-            "UPDATE learned_rules SET status = 'active', change_id = ? WHERE id = ?",
-            (change.change_id, rule_id),
+            "UPDATE learned_rules SET status = 'active', change_id = ? WHERE id = ?", (change_id, rule_id)
         )
     return _report(store.conn, _rule(store.conn, rule_id))
 

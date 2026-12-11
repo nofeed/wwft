@@ -502,6 +502,14 @@ def set_setting(
 ) -> Change:
     """Validate and store one setting, logging the change; None marks it unknown again. `name` may carry a
     layer (`profile:italy/markets`); there None unsets the override, so the layer below shows through."""
+    with store.conn:
+        return apply_setting(store, name, value, source, evidence)
+
+
+def apply_setting(
+    store: Store, name: str, value: Any, source: Source, evidence: list[str] | None = None
+) -> Change:
+    """set_setting inside the caller's transaction, so other writes can commit or roll back with it."""
     layer, name = split_key(name)
     spec = setting(name)
     field = field_key(layer, spec.name)
@@ -509,13 +517,26 @@ def set_setting(
     if spec.secret and layer != GLOBAL:
         raise LayerError(t("layer.secret", "API keys are global: set {name} without a layer", name=spec.name))
     clean = None if value is None else validate(spec.name, value, store.conn)
-    with store.conn:
-        if spec.secret:
-            change_id = _set_secret(store, spec, clean, source)
-        else:
-            change_id = write_preference(store.conn, field, clean, source, evidence)
-        effect = spec.after(store.conn) if spec.after else {}
+    if spec.secret:
+        change_id = _set_secret(store, spec, clean, source)
+    else:
+        change_id = write_preference(store.conn, field, clean, source, evidence)
+    effect = spec.after(store.conn) if spec.after else {}
     return Change(field, REDACTED if spec.secret and clean else clean, change_id, effect)
+
+
+LATER_CHANGE = "{field} has changed since change {change_id}: undo change {later} first"
+
+
+def later_changes(conn: sqlite3.Connection, fields: tuple[str, ...], change_id: int) -> str:
+    """The ids, newest first, of changes to these fields after `change_id` that are still in force."""
+    marks = ", ".join("?" * len(fields))
+    rows = conn.execute(
+        f"SELECT id FROM preference_changes WHERE field IN ({marks}) AND id > ? AND undone = 0 "
+        "ORDER BY id DESC",
+        (*fields, change_id),
+    )
+    return ", ".join(str(r["id"]) for r in rows)
 
 
 def undo_change(store: Store, change_id: int) -> Change:
@@ -537,14 +558,10 @@ def undo_change(store: Store, change_id: int) -> Change:
         raise SettingError(t("undo.secret", message))
     stored = store.conn.execute("SELECT value FROM preferences WHERE field = ?", (field,)).fetchone()
     if (stored["value"] if stored else None) != row["new_value"]:
-        later = store.conn.execute(
-            "SELECT id FROM preference_changes WHERE field IN (?, ?) AND id > ? AND undone = 0 "
-            "ORDER BY id DESC",
-            (field, row["field"], change_id),
+        later = later_changes(store.conn, (field, row["field"]), change_id)
+        raise SettingError(
+            t("undo.later_change", LATER_CHANGE, field=field, change_id=change_id, later=later)
         )
-        message = "{field} has changed since change {change_id}: undo change {later} first"
-        ids = ", ".join(str(r["id"]) for r in later)
-        raise SettingError(t("undo.later_change", message, field=field, change_id=change_id, later=ids))
     old = None if row["old_value"] is None else json.loads(row["old_value"])
     with store.conn:
         new_id = write_preference(store.conn, field, old, "undo", None)

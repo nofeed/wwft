@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from wwft import applications
 from wwft.claims import normalize, phrase_pattern
-from wwft.companies import legal_forms, normalize_company
+from wwft.companies import normalize_company
 from wwft.db import now
 from wwft.messages import Message, t
 from wwft.pipeline import Candidate, PipelineContext
@@ -19,9 +19,8 @@ from wwft.settings import (
     ListValue,
     SettingError,
     Store,
-    active_packs,
+    apply_setting,
     current,
-    set_setting,
 )
 
 ListName = Literal["blacklist", "whitelist"]
@@ -51,20 +50,30 @@ def has_entry(conn: sqlite3.Connection, change: ListChange) -> bool:
     return any(_same(entry, change) for entry in current(conn, _setting(change.which)))
 
 
-def update_list(store: Store, change: ListChange, source: Literal["user", "learned"]) -> Change:
-    """Add or remove one entry through the logged settings path; the result's change id undoes it."""
-    entries = current(store.conn, _setting(change.which))
-    listed = has_entry(store.conn, change)
+def _edited(conn: sqlite3.Connection, change: ListChange, source: Literal["user", "learned"]) -> list[Any]:
+    """The list as it would be after the change, or an error when there is nothing to add or remove."""
+    entries = current(conn, _setting(change.which))
+    listed = has_entry(conn, change)
     if change.action == "add" and listed:
         raise SettingError(t("list.exists", "{value} is already on your {which}", **change.model_dump()))
     if change.action == "remove" and not listed:
         raise SettingError(t("list.missing", "{value} is not on your {which}", **change.model_dump()))
     if change.action == "add":
         new = {"kind": change.kind, "value": change.value, "reason": change.reason}
-        entries = [*entries, new | {"added_at": now(), "source": source}]
-    else:
-        entries = [entry for entry in entries if not _same(entry, change)]
-    return set_setting(store, _setting(change.which), entries, source)
+        return [*entries, new | {"added_at": now(), "source": source}]
+    return [entry for entry in entries if not _same(entry, change)]
+
+
+def apply_list_change(store: Store, change: ListChange, source: Literal["user", "learned"]) -> Change:
+    """update_list inside the caller's transaction."""
+    entries = _edited(store.conn, change, source)
+    return apply_setting(store, _setting(change.which), entries, source)
+
+
+def update_list(store: Store, change: ListChange, source: Literal["user", "learned"]) -> Change:
+    """Add or remove one entry through the logged settings path; the result's change id undoes it."""
+    with store.conn:
+        return apply_list_change(store, change, source)
 
 
 @dataclass(frozen=True)
@@ -98,12 +107,17 @@ def _host_hit(value: str, host: str) -> bool:
     return host == value or host.endswith(f".{value}") or value in host.split(".")
 
 
-def _matches(entry: dict[str, Any], view: JobView, forms: frozenset[str]) -> bool:
+def _matches(entry: dict[str, Any], view: JobView, forms: frozenset[str], whole: bool = True) -> bool:
+    """`whole`: a company entry must be the employer's whole name; otherwise it may only start it."""
     kind, value = entry["kind"], normalize(entry["value"])
     if kind == "company":
         wanted = normalize_company(entry["value"], forms).split()
-        return bool(wanted) and view.company_words[: len(wanted)] == wanted
-    if not value:
+        return (
+            bool(wanted)
+            and view.company_words[: len(wanted)] == wanted
+            and (not whole or len(view.company_words) == len(wanted))
+        )
+    if not value or not whole:
         return False
     if kind == "platform":
         return value in view.sources or any(_host_hit(value.replace(" ", ""), host) for host in view.hosts)
@@ -111,25 +125,21 @@ def _matches(entry: dict[str, Any], view: JobView, forms: frozenset[str]) -> boo
     return phrase_pattern(value).search(text) is not None
 
 
-def _hit(entries: list[dict[str, Any]], view: JobView, forms: frozenset[str]) -> dict[str, Any] | None:
-    return next((entry for entry in entries if _matches(entry, view, forms)), None)
+def _hit(
+    entries: list[dict[str, Any]], view: JobView, forms: frozenset[str], whole: bool = True
+) -> dict[str, Any] | None:
+    return next((entry for entry in entries if _matches(entry, view, forms, whole)), None)
 
 
 def _blacklisted(entry: dict[str, Any]) -> Message:
     why = f" ({entry['reason']})" if entry["reason"] else ""
-    return Message.of(
-        "job.blacklisted",
-        "blacklisted: {kind} {value}{why}. Remove it with update_list to see this job",
-        kind=entry["kind"],
-        value=entry["value"],
-        why=why,
-    )
+    return Message.of("job.blacklisted", "blacklisted", f"{entry['kind']} {entry['value']}{why}")
 
 
 async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
     """Set aside blacklisted, already applied and duplicate jobs; flag whitelisted ones."""
     conn = ctx.store.conn
-    forms = legal_forms(active_packs(conn))
+    forms = applications.employer_forms(conn)
     lists = get_lists(conn)
     history = applications.History(applications.load_applications(conn), forms)
     for candidate in candidates:
@@ -144,11 +154,14 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
             )
         elif black := _hit(lists["blacklist"], view, forms):
             candidate.set_aside = _blacklisted(black)
+        elif maybe := _hit(lists["blacklist"], view, forms, whole=False):
+            text = "possibly a blacklisted company: {value}"
+            candidate.flags.append(Message.of("job.blacklisted", text, value=maybe["value"]))
         if not candidate.set_aside and (found := history.message(candidate.job)):
             message, aside = found
             if aside:
                 candidate.set_aside = message
             else:
                 candidate.flags.append(message)
-    applications.set_aside_duplicates(candidates, forms)
+    applications.set_aside_duplicates(candidates, history)
     return candidates

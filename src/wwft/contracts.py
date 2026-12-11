@@ -41,7 +41,7 @@ class ReasonCode(StrEnum):
     # Flags: shown with the job, never set aside.
     AD_LANGUAGE_FOREIGN = "ad_language_foreign"  # F
     REQUIRED_LANGUAGE_UNKNOWN = "required_language_unknown"  # F
-    WHITELISTED = "whitelisted"  # C: F and G never set a whitelisted job aside
+    WHITELISTED = "whitelisted"  # C: flag; soft filters and ranking respect it, hard filters do not
     SOURCES_DISAGREE = "sources_disagree"
     REGION_UNRECOGNISED = "region_unrecognised"
     HYBRID_OPTION = "hybrid_option"

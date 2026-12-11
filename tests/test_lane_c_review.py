@@ -3,14 +3,15 @@ from importlib import import_module
 
 import pytest
 from pydantic import ValidationError
+from test_lane_c import _search
 
-from wwft import applications, history, learning, lists
+from wwft import applications, history, learning, lists, saved
 from wwft.applications import TrackApplication
 from wwft.learning import Refusal
 from wwft.lists import ListChange
-from wwft.pipeline import Candidate, PipelineContext
-from wwft.search import SearchFilters
-from wwft.settings import SettingError, current, set_setting, undo_change, unreported_changes
+from wwft.pipeline import Candidate, PipelineContext, set_aside_counts
+from wwft.search import SearchFilters, _summary
+from wwft.settings import SettingError, current, parse_text, set_setting, undo_change, unreported_changes
 
 
 def _job(job_id=1, urls=(), **fields):
@@ -105,6 +106,7 @@ async def test_simple_duplicates_need_the_same_company_and_city(store):
         ("Rails Developer", "Senior Rails Developer", True),
         ("Junior Dev", "Lead Dev", True),
         ("Python Developer", "Java Developer", False),
+        ("Python Backend Software Developer", "Java Backend Software Developer", False),
         ("Python Developer", "Senior Python Developer (m/f/d)", True),
         ("Python Developer", "Developer", False),
         ("Rails Developer", "Rails Developer Remote Europe", False),
@@ -112,7 +114,7 @@ async def test_simple_duplicates_need_the_same_company_and_city(store):
     ],
 )
 def test_similar_titles_ignore_seniority_and_not_stack(first, second, same):
-    assert applications.similar_titles(first, second) is same
+    assert applications.History([], frozenset()).similar_titles(first, second) is same
 
 
 def test_find_application_by_job_id_and_list_filters(ready):
@@ -126,8 +128,9 @@ def test_find_application_by_job_id_and_list_filters(ready):
     )
     ready.conn.commit()
     row = applications.track(ready, TrackApplication(job_id=1, applied_at="2026-11-01"))
-    assert applications.find_application(ready.conn, 1, None, "ignored") == row["id"]
-    assert applications.find_application(ready.conn, 2, "Acme", "Dev") is None
+    assert applications.find_application(ready.conn, 1, None, "ignored", frozenset()) == row["id"]
+    assert applications.find_application(ready.conn, 2, "Acme", "Dev", frozenset()) == row["id"]  # by name
+    assert applications.find_application(ready.conn, 2, "Acme", "Ops", frozenset()) is None
     applications.track(ready, TrackApplication(company="Beta", title="Ops", applied_at="2026-12-01"))
     ids = lambda **kw: [a["company"] for a in applications.list_applications(ready.conn, **kw)]  # noqa: E731
     assert ids(status=None, since=None, company=None) == ["Beta", "Acme"]
@@ -243,7 +246,7 @@ async def test_a_title_only_match_is_a_possible_duplicate_flag_not_a_set_aside(r
     (nameless,) = await _stage(ready, [_job(3, title="Ops Engineer", company=None)])
     assert nameless.set_aside is None and "4 Nov" in nameless.flags[0].render()
     (same,) = await _stage(ready, [_job(4, title="Ops Engineer", company="Beta Srl")])
-    assert same.set_aside.render() == "already applied on 4 Nov via your history"
+    assert same.set_aside.render() == 'already applied: "4 Nov via your history"'
 
 
 def test_undo_change_reverses_a_status_change_with_an_event_and_deletes_nothing(ready):
@@ -286,3 +289,205 @@ def test_old_deal_breakers_move_into_the_blacklist_once_with_a_learning_log_item
     assert unreported_changes(ready.conn)[0]["source"] == "migration"
     learning.revert_learning(ready, item["id"])
     assert lists.get_lists(ready.conn)["blacklist"] == []
+
+
+def _first_job(store, company="Acme"):
+    store.conn.execute(
+        "INSERT INTO jobs (dedupe_key, title, company, remote, description, first_seen_at, last_seen_at) "
+        "VALUES ('k', 'Dev', ?, 'remote', 'd', 'x', 'x')",
+        (company,),
+    )
+    store.conn.commit()
+
+
+def _old_prefs(store, **rows):
+    marks = ", ".join(f"('{field}', '{value}', 'user', 'x')" for field, value in rows.items())
+    store.conn.execute(f"INSERT INTO preferences (field, value, source, updated_at) VALUES {marks}")
+
+
+def _migrate(store):
+    import_module("wwft.migrations.0201_deal_breakers_to_blacklist").migrate(store.conn)
+
+
+def test_the_migration_skips_values_that_make_no_entry_and_names_them(ready):
+    _old_prefs(ready, deal_breakers='["gambling", "!!!"]')
+    _migrate(ready)
+    lists.update_list(
+        ready, ListChange(which="blacklist", action="add", kind="company", value="Acme"), "user"
+    )
+    assert [e["value"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["gambling", "Acme"]
+    (item,) = learning.list_learned(ready.conn, None, "migration")
+    assert item["evidence"]["skipped"] == ["!!!"]
+
+
+def test_the_migration_moves_each_layers_old_keys_into_that_layers_blacklist(ready):
+    saved.create_profile(ready, "it")
+    _old_prefs(ready, **{"deal_breakers": '["gambling"]', "profile:it/deal_breakers": '["casino"]'})
+    _migrate(ready)
+    left = ready.conn.execute("SELECT field FROM preferences WHERE field LIKE '%deal_breakers'").fetchall()
+    assert left == []
+    layered = ready.conn.execute("SELECT value FROM preferences WHERE field = 'profile:it/lists.blacklist'")
+    assert [e["value"] for e in __import__("json").loads(layered.fetchone()["value"])] == ["casino"]
+    assert [e["value"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["gambling"]
+    assert len(learning.list_learned(ready.conn, None, "migration")) == 2
+
+
+async def test_a_company_entry_hides_only_the_whole_name_and_flags_a_longer_one(ready):
+    _add(ready, "company", "Prima S.p.A.")
+    jobs = [_job(1, company="Prima Srl"), _job(2, company="Prima Industrie SpA")]
+    exact, longer = await _stage(ready, jobs)
+    assert exact.set_aside is not None and longer.set_aside is None
+    assert [f.render() for f in longer.flags] == ["possibly a blacklisted company: Prima S.p.A."]
+
+
+async def test_an_entry_made_only_of_a_legal_form_matches_no_company(store):
+    _add(store, "company", "S.p.A.")
+    (job,) = await _stage(store, [_job(1, company="Acme S.p.A.")])
+    assert job.set_aside is None and job.flags == []
+
+
+async def test_a_keyword_is_a_whole_word(store):
+    _add(store, "keyword", "script")
+    result = await _stage(store, [_job(1, description="javascript"), _job(2, description="a script here")])
+    assert [bool(c.set_aside) for c in result] == [False, True]
+
+
+async def test_the_search_summary_has_one_line_per_reason(ready):
+    jobs = [
+        _job(n, title=f"{t} Engineer{x}")
+        for n, (t, x) in enumerate([("Rails", ""), ("Rails", " (m/f/d)"), ("Ops", ""), ("Ops", " (m/f/d)")])
+    ]
+    summary = _summary(set_aside_counts(await _stage(ready, jobs)))
+    assert list(summary.values()) == [2] and next(iter(summary)).startswith("duplicate (")
+
+
+def test_tracking_by_job_after_tracking_by_name_is_one_application(ready):
+    _first_job(ready)
+    ready.conn.execute(
+        "INSERT INTO job_sources (job_id, source, source_id, scope, url, raw, first_seen_at, last_seen_at) "
+        "VALUES (1, 'adzuna', '1', 'it', 'https://x.example', '{}', 'x', 'x')"
+    )
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", status="interviewing"))
+    applications.track(ready, TrackApplication(job_id=1))
+    (app,) = applications.list_applications(ready.conn, None, None, None)
+    assert (app["job_id"], app["current_status"]) == (1, "interviewing")
+
+
+def test_undo_of_a_status_change_refuses_while_a_later_change_stands_and_names_it(ready):
+    applications.track(ready, TrackApplication(company="A", title="B"))
+    first = applications.track(ready, TrackApplication(company="A", title="B", status="interviewing"))
+    second = applications.track(ready, TrackApplication(company="A", title="B", status="rejected"))
+    third = applications.track(ready, TrackApplication(company="A", title="B", status="interviewing"))
+    with pytest.raises(SettingError) as refused:
+        undo_change(ready, first["change_id"])
+    assert f"undo change {third['change_id']}, {second['change_id']} first" in str(refused.value)
+    undo_change(ready, third["change_id"])
+    undo_change(ready, second["change_id"])
+    assert undo_change(ready, first["change_id"]).value == "applied"
+
+
+def test_one_employer_has_one_key_across_legal_forms(ready):
+    history.import_history(ready, "Dev at Acme Srl")
+    assert history.import_history(ready, "Dev at Acme")["skipped"] == 1
+    assert history.import_history(ready, "Dev at Acme Srl\nDev at Acme Srl") == {
+        "imported": 0, "skipped": 2, "unreadable": [],
+    }  # fmt: skip
+    assert history.import_history(ready, "Ops at Beta\nOps at Beta")["imported"] == 1
+
+
+def test_common_header_names_are_read():
+    entries, bad = history.parse_history("Company Name,Job Title,Date Applied\nAcme,Dev,2026-11-03\n")
+    assert (entries[0]["company"], entries[0]["title"], entries[0]["applied_at"], bad) == (
+        "Acme",
+        "Dev",
+        "2026-11-03",
+        [],
+    )
+
+
+def test_a_hash_line_is_never_the_header():
+    entries, _ = history.parse_history("# Company,Title\nCompany,Title\nAcme,Dev")
+    assert [e["company"] for e in entries] == ["Acme"]
+
+
+def test_confirming_a_proposal_for_an_entry_added_by_hand_marks_it_done(ready):
+    _first_job(ready)
+    done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["company"]))
+    lists.update_list(
+        ready, ListChange(which="blacklist", action="add", kind="company", value="ACME"), "user"
+    )
+    report = learning.confirm_learning(ready, done["proposals"][0]["id"])
+    assert report["status"] == "active"
+    assert len(lists.get_lists(ready.conn)["blacklist"]) == 1
+    with pytest.raises(SettingError, match="already applied"):
+        learning.confirm_learning(ready, report["id"])
+
+
+def test_the_change_and_the_proposals_status_commit_together(ready, monkeypatch):
+    _first_job(ready)
+    done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["company"]))
+    real = learning._apply
+
+    def apply_then_fail(store, row):
+        real(store, row)
+        raise SettingError("boom")
+
+    monkeypatch.setattr(learning, "_apply", apply_then_fail)
+    with pytest.raises(SettingError, match="boom"):
+        learning.confirm_learning(ready, done["proposals"][0]["id"])
+    assert lists.get_lists(ready.conn)["blacklist"] == []
+    assert learning.list_learned(ready.conn, None, None)[0]["status"] == "proposed"
+
+
+def test_refusing_a_job_of_a_blacklisted_company_proposes_nothing(ready):
+    _first_job(ready)
+    lists.update_list(
+        ready, ListChange(which="blacklist", action="add", kind="company", value="Acme"), "user"
+    )
+    assert learning.record_refusal(ready, Refusal(job_id=1, reasons=["company"]))["proposals"] == []
+
+
+async def test_a_bare_title_is_a_flag_only_and_a_different_employer_is_nothing(ready):
+    applications.track(ready, TrackApplication(title="Rails Developer"))
+    applications.track(ready, TrackApplication(company="Beta", title="Chef"))
+    (nameless,) = await _stage(ready, [_job(1, title="Rails Developer", company=None)])
+    assert nameless.set_aside is None and len(nameless.flags) == 1
+    (other,) = await _stage(ready, [_job(2, title="Chef", company="Acme")])
+    assert other.flags == [] and other.set_aside is None
+
+
+def test_the_newest_application_for_a_job_speaks(ready):
+    _first_job(ready)
+    ready.conn.execute(
+        "INSERT INTO applications (job_id, company, title, applied_at, current_status) VALUES "
+        "(1, 'Acme', 'Dev', '2026-01-01', 'rejected'), (1, 'Acme', 'Dev', '2026-06-01', 'applied')"
+    )
+    history_ = applications.History(applications.load_applications(ready.conn), frozenset())
+    message, aside = history_.message(_job(1, title="Other"))
+    assert aside and message.code == "job.already_applied"
+
+
+def test_since_includes_the_day_itself(ready):
+    applications.track(ready, TrackApplication(company="A", title="B", applied_at="2026-11-01"))
+    from datetime import date
+
+    assert len(applications.list_applications(ready.conn, None, date(2026, 11, 1), None)) == 1
+    assert applications.list_applications(ready.conn, None, date(2026, 11, 2), None) == []
+
+
+def test_the_text_form_of_a_list_setting_parses_by_kind(ready):
+    entries = parse_text("lists.blacklist", "company: Acme; keyword: x, y")
+    assert [(e["kind"], e["value"]) for e in entries] == [
+        ("company", "Acme"),
+        ("keyword", "x"),
+        ("keyword", "y"),
+    ]
+    set_setting(ready, "lists.blacklist", entries, "user")
+    assert len(lists.get_lists(ready.conn)["blacklist"]) == 3
+
+
+async def test_a_hard_filter_beats_the_whitelist(ready):
+    _add(ready, "company", "USCo", which="whitelist")
+    result = await _search(ready)
+    assert not any(job["company"] == "USCo" for job in result["jobs"])
+    assert result["set_aside"]['region restricted ("USA Only")'] == 1

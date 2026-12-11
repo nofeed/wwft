@@ -29,12 +29,10 @@ async def test_a_blacklisted_company_is_set_aside_with_its_explanation_and_the_e
     change = lists.update_list(ready, ACME, "user")
     result = await _search(ready)
     assert "Software Engineer" not in _titles(result)
-    assert (
-        result["set_aside"][
-            "blacklisted: company Epsilon S.r.l. (spam). Remove it with update_list to see this job"
-        ]
-        == 1
-    )
+    assert result["set_aside"] == {
+        **{k: v for k, v in result["set_aside"].items() if not k.startswith("blacklisted")},
+        'blacklisted ("company Epsilon S.r.l. (spam)")': 1,
+    }
     undo_change(ready, change.change_id)
     assert "Software Engineer" in _titles(await _search(ready))
 
@@ -78,11 +76,11 @@ async def test_a_repost_of_an_applied_job_is_set_aside_as_already_applied(ready)
     applications.track(ready, retitled)
     result = await _search(ready)
     assert not any(j["company"] in ("Prima Assicurazioni", "Epsilon") for j in result["jobs"])
-    assert any(k.startswith("already applied on ") and "via Adzuna" in k for k in result["set_aside"])
+    assert any(k.startswith("already applied") and "via Adzuna" in k for k in result["set_aside"])
     applications.track(
         ready, TrackApplication(company="Epsilon Srl", title="Software Engineer", status="rejected")
     )
-    assert any("and rejected" in k for k in (await _search(ready))["set_aside"])
+    assert any(k.startswith("already applied and rejected") for k in (await _search(ready))["set_aside"])
 
 
 def test_tracking_keeps_a_status_history_and_filters(ready):
@@ -115,7 +113,7 @@ async def test_an_imported_history_sets_past_applications_aside(ready):
     assert history.import_history(ready, csv_rows)["unreadable"] == ["Other,Thing,bogus"]
     result = await _search(ready)
     assert not any(j["company"] in ("Epsilon", "Berlin GmbH") for j in result["jobs"])
-    assert any("already applied on 3 Nov via your history" in k for k in result["set_aside"])
+    assert any("3 Nov via your history" in k for k in result["set_aside"])
 
 
 async def test_a_refusal_proposes_confirmed_changes_that_appear_in_list_learned_and_undo_in_one_step(ready):

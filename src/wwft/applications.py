@@ -4,18 +4,26 @@ import json
 import re
 import sqlite3
 from datetime import date
-from functools import cache
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
 
 from wwft import jobs
 from wwft.claims import normalize
-from wwft.companies import normalize_company
+from wwft.companies import legal_forms, normalize_company
 from wwft.db import inserted_id
 from wwft.messages import Message, t
 from wwft.pipeline import Candidate
-from wwft.settings import APPLICATION_FIELD, Change, SettingError, Store, log_change
+from wwft.settings import (
+    APPLICATION_FIELD,
+    LATER_CHANGE,
+    Change,
+    SettingError,
+    Store,
+    active_packs,
+    later_changes,
+    log_change,
+)
 from wwft.skills import find_skills, taxonomy
 from wwft.sources import discover_sources
 
@@ -46,24 +54,17 @@ class TrackApplication(BaseModel):
     note: str | None = None  # about this status change, kept in its history
 
 
-@cache
 def _title_words(title: str) -> frozenset[str]:
     words = SINGLE_LETTERS.sub(" ", re.sub(r"[^\w\s]", " ", normalize(title))).split()
     return frozenset(words) - SENIORITY
 
 
-@cache
 def _stack(title: str) -> frozenset[str]:
     return frozenset(skill for skill in find_skills(title) if taxonomy()[skill].stack)
 
 
-def similar_titles(first: str, second: str) -> bool:
-    words, other = _title_words(first), _title_words(second)
-    return (
-        _stack(first) == _stack(second)
-        and bool(words | other)
-        and len(words & other) / len(words | other) >= TITLE_MATCH
-    )
+def employer_forms(conn: sqlite3.Connection) -> frozenset[str]:
+    return legal_forms(active_packs(conn))
 
 
 def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -83,14 +84,28 @@ class History:
 
     def __init__(self, applications: list[dict[str, Any]], forms: frozenset[str]) -> None:
         self.forms = forms
+        self._titles: dict[str, tuple[frozenset[str], frozenset[str]]] = {}  # per search: words, stack
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
         for app in applications:
             # TODO(lane E): key on the resolved employer when a job has one; until then, the posted name.
             self.by_employer.setdefault(normalize_company(app["company"] or "", forms), []).append(app)
 
+    def _read(self, title: str) -> tuple[frozenset[str], frozenset[str]]:
+        if title not in self._titles:
+            self._titles[title] = (_title_words(title), _stack(title))
+        return self._titles[title]
+
+    def similar_titles(self, first: str, second: str) -> bool:
+        (words, stack), (other, other_stack) = self._read(first), self._read(second)
+        return (
+            stack == other_stack
+            and bool(words | other)
+            and len(words & other) / len(words | other) >= TITLE_MATCH
+        )
+
     def _similar(self, job: dict[str, Any], apps: list[dict[str, Any]]) -> dict[str, Any] | None:
-        return next((app for app in apps if similar_titles(job["title"], app["title"])), None)
+        return next((app for app in apps if self.similar_titles(job["title"], app["title"])), None)
 
     def message(self, job: dict[str, Any]) -> tuple[Message, bool] | None:
         """Why a job matches your history, and whether that sets it aside.
@@ -110,15 +125,11 @@ class History:
 
     @staticmethod
     def _already(app: dict[str, Any]) -> Message:
-        when = {
-            "date": _day(app["applied_at"]),
-            "via": app["via"] or t("applied.via_history", "your history"),
-        }
+        via = app["via"] or t("applied.via_history", "your history")
+        detail = f"{_day(app['applied_at'])} via {via}"
         if app["current_status"] == "rejected":
-            return Message.of(
-                "job.already_rejected", "already applied on {date} via {via} and rejected", **when
-            )
-        return Message.of("job.already_applied", "already applied on {date} via {via}", **when)
+            return Message.of("job.already_rejected", "already applied and rejected", detail)
+        return Message.of("job.already_applied", "already applied", detail)
 
     @staticmethod
     def _possible(app: dict[str, Any]) -> Message:
@@ -126,18 +137,21 @@ class History:
         return Message.of("job.duplicate", message, date=_day(app["applied_at"]), title=app["title"])
 
 
-def set_aside_duplicates(candidates: list[Candidate], forms: frozenset[str]) -> None:
+def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
     """Of listings with the same employer, city and nearly the same title, the first stays."""
     kept: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for candidate in candidates:
         job = candidate.job
         if candidate.set_aside or not job["company"]:
             continue
-        group = kept.setdefault((normalize_company(job["company"], forms), jobs.city(job["location"])), [])
-        twin = next((other for other in group if similar_titles(other["title"], job["title"])), None)
+        group = kept.setdefault(
+            (normalize_company(job["company"], history.forms), jobs.city(job["location"])), []
+        )
+        twin = next((other for other in group if history.similar_titles(other["title"], job["title"])), None)
         if twin:
-            message = "duplicate of job {id}: {title}"
-            candidate.set_aside = Message.of("job.duplicate", message, id=twin["id"], title=twin["title"])
+            candidate.set_aside = Message.of(
+                "job.duplicate", "duplicate", f"job {twin['id']}: {twin['title']}"
+            )
         else:
             group.append(job)
 
@@ -165,22 +179,24 @@ def _event(conn: sqlite3.Connection, application_id: int, **fields: str | None) 
     )
 
 
-def application_key(company: str | None, title: str) -> tuple[str, str]:
-    return normalize(title), normalize(company or "")
+def application_key(company: str | None, title: str, forms: frozenset[str]) -> tuple[str, str]:
+    return normalize(title), normalize_company(company or "", forms)
 
 
 def find_application(
-    conn: sqlite3.Connection, job_id: int | None, company: str | None, title: str
+    conn: sqlite3.Connection, job_id: int | None, company: str | None, title: str, forms: frozenset[str]
 ) -> int | None:
+    """The application for this job, or else the one with the same employer and title."""
     if job_id is not None:
         row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
-        return row["id"] if row else None
-    key = application_key(company, title)
+        if row:
+            return int(row["id"])
+    key = application_key(company, title, forms)
     return next(
         (
             app["id"]
             for app in load_applications(conn)
-            if application_key(app["company"], app["title"]) == key
+            if application_key(app["company"], app["title"], forms) == key
         ),
         None,
     )
@@ -226,19 +242,17 @@ def _update(
 def undo_status(store: Store, row: sqlite3.Row) -> Change:
     """Undo a logged status change by appending the event that restores the old status; nothing is deleted."""
     application_id = int(row["field"].removeprefix(APPLICATION_FIELD))
-    old, new = json.loads(row["old_value"]), json.loads(row["new_value"])
+    old = json.loads(row["old_value"])
     conn = store.conn
-    if (
-        conn.execute("SELECT current_status FROM applications WHERE id = ?", (application_id,)).fetchone()[0]
-        != new
-    ):
-        message = "application {id} has changed since change {change_id}: undo the later change first"
-        raise SettingError(t("undo.application_later", message, id=application_id, change_id=row["id"]))
+    if later := later_changes(conn, (row["field"],), row["id"]):
+        raise SettingError(
+            t("undo.later_change", LATER_CHANGE, field=row["field"], change_id=row["id"], later=later)
+        )
     with conn:
         _event(conn, application_id, status=old, note=f"undo of change {row['id']}", source="undo")
         conn.execute("UPDATE applications SET current_status = ? WHERE id = ?", (old, application_id))
         new_id = log_change(conn, row["field"], row["new_value"], row["old_value"], "undo")
-        conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (row["id"],))
+        conn.execute("UPDATE preference_changes SET undone = 1 WHERE id IN (?, ?)", (row["id"], new_id))
     return Change(row["field"], old, new_id, {})
 
 
@@ -257,7 +271,7 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
         if (value := getattr(update, name)) is not None
     }
     with conn:
-        found = find_application(conn, update.job_id, company, title)
+        found = find_application(conn, update.job_id, company, title, employer_forms(conn))
         change_id = None
         if found is None:
             row = {"applied_at": date.today().isoformat(), **given}
@@ -266,6 +280,7 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
                 conn, row | {"current_status": update.status or "applied"}, update.note
             )
         else:
+            given |= {"job_id": update.job_id} if update.job_id is not None else {}
             change_id = _update(conn, found, given, update)
     return get_application(conn, found) | ({"change_id": change_id} if change_id else {})
 
