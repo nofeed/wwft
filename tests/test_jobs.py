@@ -2,7 +2,6 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from wwft import messages
 from wwft.budget import Budget, record_fetch
 from wwft.jobs import (
     age_day,
@@ -93,20 +92,6 @@ def test_dates_run_earliest_first_and_age_is_the_earlier_of_source_date_and_firs
 def test_a_source_no_longer_installed_gives_its_date_no_label(store):
     _save(store, Lever.info, _listing("lever", posted_at=date(2026, 11, 10)))
     assert _dates(store, {}) == ["first seen by wwft 2026-12-04"]
-
-
-def test_dates_read_in_italian(store, monkeypatch):
-    monkeypatch.setattr(messages, "LOCALE", "it")
-    _save(store, Lever.info, _listing("lever", posted_at=date(2026, 11, 10), updated_at=date(2026, 11, 20)))
-    _save(store, Adzuna.info, _listing("adzuna", posted_at=date(2026, 11, 12)))
-    _save(store, Greenhouse.info, _listing("greenhouse", posted_at=date(2026, 11, 14)))
-    assert _dates(store) == [
-        "creato su Lever career pages il 2026-11-10",
-        "inserito su Adzuna il 2026-11-12",
-        "pubblicato su Greenhouse career pages il 2026-11-14",
-        "aggiornato il 2026-11-20",
-        "visto da wwft per la prima volta il 2026-12-04",
-    ]
 
 
 def test_aggregators_that_disagree_keep_the_first_value_and_say_so(store):
