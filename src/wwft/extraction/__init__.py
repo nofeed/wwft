@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from typing import Any
 
+from wwft.extraction import agency, employer, profile, requirements, spoken, vocabulary
+from wwft.extraction import salary as pay
 from wwft.extraction.agency import agency_signals
 from wwft.extraction.employer import employer_and_agency
 from wwft.extraction.language import ad_language
@@ -19,7 +21,22 @@ from wwft.extraction.requirements import primary_stack, skills
 from wwft.extraction.salary import salary
 from wwft.extraction.spoken import spoken_languages
 
-__all__ = ["Extraction", "extract"]
+__all__ = ["Extraction", "clear_caches", "extract"]
+
+
+def clear_caches() -> None:
+    """Forget the words and patterns built from the installed packs; the next extraction reads them again."""
+    for cached in (
+        vocabulary.vocabulary,
+        agency._patterns,
+        requirements._patterns,
+        requirements._families,
+        spoken._patterns,
+        profile._patterns,
+        employer._pack_words,
+        pay._patterns,
+    ):
+        cached.cache_clear()
 
 
 def company_name(job: Mapping[str, Any]) -> str | None:

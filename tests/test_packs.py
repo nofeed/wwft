@@ -4,12 +4,15 @@ import pytest
 
 import wwft.packs as packs
 from wwft.packs import (
+    LanguageWords,
     PackError,
+    ProfileWords,
     installed_packs,
     load_pack,
     markets_for,
     pack_place_name,
     place_names,
+    union_words,
     wanted_locations,
 )
 
@@ -134,6 +137,40 @@ def test_plugins_extend_a_pack_without_removing_anything(monkeypatch):
     assert pack.region_names == {"de": ["Tyskland"], "europe": ["Europa"]}
     merged = packs._merge(pack, pack.model_copy(update={"region_names": {"de": ["Saksa", "Tyskland"]}}))
     assert merged.region_names == {"de": ["Tyskland", "Saksa"], "europe": ["Europa"]}
+
+
+def test_plugins_add_extraction_words():
+    pack = packs.italy()
+    extra = pack.model_copy(
+        update={
+            "branch_words": ["sede", "succursale"],
+            "language_words": LanguageWords(names={"en": ["inglese", "anglosassone"]}),
+            "profile_words": ProfileWords(years=["anni", "annualità"]),
+        }
+    )
+    merged = packs._merge(pack, extra)
+    assert merged.requirement_words == pack.requirement_words and merged.resume_words == pack.resume_words
+    assert merged.branch_words == ["filiale", "divisione", "sede", "succursale"]
+    assert merged.language_words.names["en"] == ["inglese", "anglosassone"]
+    assert merged.language_words.native == pack.language_words.native
+    assert merged.profile_words.years == ["anni", "anno", "annualità"]
+
+
+def test_word_models_join_every_pack():
+    joined = union_words(
+        ProfileWords(years=["anni"]), ProfileWords(years=["anno"]), ProfileWords(years=["ans"])
+    )
+    assert joined.years == ["anni", "anno", "ans"]
+
+
+def unknown_language_pack():
+    return PLUGIN | {"language_words": {"names": {"sv": ["svedese"]}}}
+
+
+def test_a_pack_names_only_languages_core_knows(monkeypatch):
+    _entry_points(monkeypatch, EntryPoint("it", "test_packs:unknown_language_pack", packs.GROUP))
+    with pytest.raises(PackError, match="language_words names a language wwft does not know: sv"):
+        load_pack("it")
 
 
 def broken_pack():

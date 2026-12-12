@@ -1,56 +1,80 @@
 """Languages the candidate must or may speak: one entry per language, the level only when the ad states it."""
 
 import re
-from typing import Literal
+from functools import cache
+from typing import Literal, NamedTuple
 
 from wwft.extraction.models import SpokenLanguage
 from wwft.extraction.requirements import headings, section_at
-from wwft.extraction.vocabulary import CEFR, LANGUAGES, NATIVE, OPTIONAL, REQUIRED_WORDS
+from wwft.extraction.vocabulary import CEFR, any_of, vocabulary
 
-_NAMES = {name: "|".join(words) for name, words in LANGUAGES.values()}
-_LANGUAGE = re.compile(
-    r"(?<![\w-])("
-    + "|".join(f"(?P<{name}>{words})" for name, words in _NAMES.items())
-    + r")(?:kenntnisse\w*|sprachig\w*)?(?![\w-])",
-    re.IGNORECASE,
+_PROFICIENCY = (
+    r"fluen|proficien|command|knowledge|skills?|speaker|speaking|spoken|written|kenntnisse|sprech|"
+    r"native|mother tongue|muttersprach|\b[ABC][12]\b|level|niveau|competen|languages?\b|"
+    r"advanced|intermediate|conversational|business|professional|pratique|maîtrise|connaissance|sprachen"
 )
-_PROFICIENCY = re.compile(
-    r"fluen|proficien|command|knowledge|skills?|speaker|speaking|spoken|written|kenntnisse|sprech|conoscenza|"
-    r"madrelingua|native|mother tongue|muttersprach|\b[ABC][12]\b|level|livello|niveau|competen|languages?\b|"
-    r"advanced|intermediate|conversational|business|professional|pratique|maîtrise|connaissance|"
-    r"sprachen|lingue",
-    re.IGNORECASE,
-)
-_REQUIRED = re.compile(
-    rf"{REQUIRED_WORDS}|need|fluen|proficien|excellent|very good|sehr gut|ottima|ottimo|madrelingua|native",
-    re.IGNORECASE,
-)
-_NATIVE = re.compile(NATIVE, re.IGNORECASE)
+_REQUIRED = r"need|fluen|proficien|excellent|very good|sehr gut|native"
 _CEFR = re.compile(rf"(?<!\w)({CEFR})(?!\w)")
-_HEADING = re.compile(r"(?:^|\s)(?:languages?|lingue|sprachen|langues|idiomas)\s*:", re.IGNORECASE)
+_HEADING = r"languages?|sprachen|langues|idiomas"
 _BOILERPLATE = re.compile(r"Find more .{0,60} Jobs in .{0,40} on Arbeitnow")
-_MARKET = re.compile(
-    rf"{_LANGUAGE.pattern}[- ]speaking (?:market|countr|region|customer|client|audience|world|area)\w*",
-    re.IGNORECASE,
-)
-_CONTRAST = re.compile(r"(?<!\s)\s+(?:but|while|whereas|aber|ma|mentre)\s+", re.IGNORECASE)
+_CONTRAST = r"but|while|whereas|aber"
 _BARE = re.compile(r"[\s,&]*(?:(?:and|or|e|und|oder)[\s,]*)*")
 CONFIDENCE = 0.8
 
 
+class _Patterns(NamedTuple):
+    names: list[str]
+    language: re.Pattern[str]
+    proficiency: re.Pattern[str]
+    required: re.Pattern[str]
+    native: re.Pattern[str]
+    heading: re.Pattern[str]
+    market: re.Pattern[str]
+    contrast: re.Pattern[str]
+
+
+@cache
+def _patterns() -> _Patterns:
+    """Core's words and the installed packs'."""
+    found = vocabulary()
+    words = found.language
+    names = {name: any_of(spelled) for name, spelled in found.languages.values()}
+    language = (
+        r"(?<![\w-])("
+        + "|".join(f"(?P<{name}>{words})" for name, words in names.items())
+        + r")(?:kenntnisse\w*|sprachig\w*)?(?![\w-])"
+    )
+    return _Patterns(
+        names=list(names),
+        language=re.compile(language, re.IGNORECASE),
+        proficiency=re.compile(rf"{_PROFICIENCY}|{any_of(words.proficiency)}", re.IGNORECASE),
+        required=re.compile(rf"{found.required_words}|{_REQUIRED}|{any_of(words.required)}", re.IGNORECASE),
+        native=re.compile(found.native, re.IGNORECASE),
+        heading=re.compile(rf"(?:^|\s)(?:{_HEADING}|{any_of(words.headings)})\s*:", re.IGNORECASE),
+        market=re.compile(
+            rf"{language}[- ]speaking (?:market|countr|region|customer|client|audience|world|area)\w*",
+            re.IGNORECASE,
+        ),
+        contrast=re.compile(rf"(?<!\s)\s+(?:{_CONTRAST}|{any_of(words.contrast)})\s+", re.IGNORECASE),
+    )
+
+
 def _blanked(text: str) -> str:
-    return _MARKET.sub(lambda m: " " * len(m[0]), _BOILERPLATE.sub(lambda m: " " * len(m[0]), text))
+    return _patterns().market.sub(
+        lambda m: " " * len(m[0]), _BOILERPLATE.sub(lambda m: " " * len(m[0]), text)
+    )
 
 
 def _bare(part: str) -> bool:
     """A part holding nothing but language names ("Italian"): it belongs to what follows."""
-    return bool(_LANGUAGE.search(part)) and _BARE.fullmatch(_LANGUAGE.sub("", part)) is not None
+    language = _patterns().language
+    return bool(language.search(part)) and _BARE.fullmatch(language.sub("", part)) is not None
 
 
 def _parts(text: str) -> list[tuple[int, str]]:
     """Clauses, split at sentence ends and at commas outside brackets; a bare language joins the next part."""
     parts: list[tuple[int, int]] = []
-    contrasts = {m.start(): m.end() for m in _CONTRAST.finditer(text)}
+    contrasts = {m.start(): m.end() for m in _patterns().contrast.finditer(text)}
     start, depth = 0, 0
     for i, char in enumerate(text):
         depth += (char == "(") - (char == ")" and depth > 0)
@@ -72,15 +96,15 @@ def _parts(text: str) -> list[tuple[int, str]]:
 
 
 def _marker(part: str, section: str | None, heading: bool) -> Literal["required", "optional", "unknown"]:
-    if OPTIONAL.search(part):
+    if vocabulary().optional.search(part):
         return "optional"
-    if _REQUIRED.search(part) or heading or section == "required":
+    if _patterns().required.search(part) or heading or section == "required":
         return "required"
     return "unknown"
 
 
 def _level(part: str) -> str | None:
-    if _NATIVE.search(part):
+    if _patterns().native.search(part):
         return "C2"
     cefr = _CEFR.search(part)
     return cefr[1] if cefr else None
@@ -88,13 +112,14 @@ def _level(part: str) -> str | None:
 
 def spoken_languages(text: str) -> list[SpokenLanguage]:
     marks = headings(text)
+    patterns, optional = _patterns(), vocabulary().optional
     found: dict[str, SpokenLanguage] = {}
     previous_valid = False
     for start, part in _parts(_blanked(text)):
-        names = [next(n for n in _NAMES if m[n]) for m in _LANGUAGE.finditer(part)]
-        heading = _HEADING.search(part) is not None
+        names = [next(n for n in patterns.names if m[n]) for m in patterns.language.finditer(part)]
+        heading = patterns.heading.search(part) is not None
         valid = bool(names) and bool(
-            heading or _PROFICIENCY.search(part) or (previous_valid and OPTIONAL.search(part))
+            heading or patterns.proficiency.search(part) or (previous_valid and optional.search(part))
         )
         previous_valid = valid
         if not valid:

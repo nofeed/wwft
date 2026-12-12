@@ -11,7 +11,6 @@ import re
 import sqlite3
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from functools import reduce
 from http import HTTPStatus
 from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
@@ -410,7 +409,7 @@ async def verify_stage(candidates: list[Candidate], ctx: PipelineContext) -> lis
     due = [c for c in shown[: current(conn, "verify.top_n")] if c.job["id"] not in found]
     if due:
         packs = active_packs(conn)
-        words = reduce(union_words, (pack.page_words for pack in packs), CORE_PAGE_WORDS)
+        words = union_words(CORE_PAGE_WORDS, *(pack.page_words for pack in packs))
         async with open_http(CHECK_SECONDS) as http:
             checker = Checker(
                 ctx.store,

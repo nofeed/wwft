@@ -3,9 +3,11 @@ from importlib import import_module
 
 import pytest
 
-from wwft.extraction import employer, extract, listing_text
+from wwft.extract import remote
+from wwft.extraction import clear_caches, employer, extract, listing_text
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Contract, Extraction, Salary, Stated
+from wwft.extraction.requirements import headings
 from wwft.extraction.salary import parse_number
 from wwft.skills import find_skills
 
@@ -391,6 +393,127 @@ def test_core_alone_does_not_read_ral_as_pay(monkeypatch):
         salary._patterns.cache_clear()
 
 
+def test_core_alone_does_not_read_italian_words(monkeypatch):
+    italian = "Requisiti:\nOttima conoscenza dell'inglese, 3 anni di esperienza"
+    with_pack = run(italian)
+    assert with_pack.spoken_languages and with_pack.min_experience_years
+    assert headings(italian) == [(0, "required")]
+    clear_caches()
+    try:
+        for name in ("vocabulary", "profile"):
+            monkeypatch.setattr(import_module(f"wwft.extraction.{name}"), "installed_packs", lambda: [])
+        found = run(italian)
+        assert not found.spoken_languages and found.min_experience_years is None
+        assert headings(italian) == []
+    finally:
+        monkeypatch.undo()
+        clear_caches()
+
+
+def _employer_named(found):
+    return found.agency_name is not None
+
+
+@pytest.mark.parametrize(
+    ("group", "description", "title", "company", "reads"),
+    [
+        ("agency_name_words", "We build.", "Engineer", "Agenzia per il Lavoro Rossi", _employer_named),
+        ("agency_phrases", "Il nostro cliente è un'azienda leader.", "Engineer", "Rossi", _employer_named),
+        ("agency_phrases", "Il nostro cliente ricerca un contabile.", "Engineer", "Rossi", _employer_named),
+        (
+            "contrast",
+            "Inglese fluente ma tedesco gradito",
+            "Engineer",
+            None,
+            lambda f: f.spoken_languages[0].required == "required",
+        ),
+        (
+            "contrast",
+            "Inglese fluente mentre il tedesco è gradito",
+            "Engineer",
+            None,
+            lambda f: f.spoken_languages[0].required == "required",
+        ),
+        (
+            "spoken required",
+            "Ottima conoscenza dell'inglese",
+            "Engineer",
+            None,
+            lambda f: f.spoken_languages[0].required == "required",
+        ),
+        (
+            "spoken headings",
+            "Lingue: inglese",
+            "Engineer",
+            None,
+            lambda f: f.spoken_languages[0].required == "required",
+        ),
+        (
+            "company_age",
+            "Vantiamo oltre 30 anni di esperienza.",
+            "Engineer",
+            None,
+            lambda f: f.min_experience_years is None,
+        ),
+        (
+            "company_history",
+            "La nostra storia: 30 anni di esperienza.",
+            "Engineer",
+            None,
+            lambda f: f.min_experience_years is None,
+        ),
+        ("level_labels", "Livello: Senior", "Engineer", None, lambda f: f.seniority_stated is not None),
+        (
+            "examples",
+            "Conosci linguaggi come Python o Go.",
+            "Engineer",
+            None,
+            lambda f: f.skills[0].requirement == "example",
+        ),
+        (
+            "candidate_cues",
+            "Hai lavorato con Python.",
+            "Engineer",
+            None,
+            lambda f: f.skills[0].requirement == "required",
+        ),
+        (
+            "candidate_cues",
+            "Devi conoscere Python.",
+            "Engineer",
+            None,
+            lambda f: f.skills[0].requirement == "required",
+        ),
+        (
+            "title_roles",
+            "Lavoro in team.",
+            "Sviluppatrice Python",
+            None,
+            lambda f: [s.name for s in f.primary_stack] == ["Python"],
+        ),
+    ],
+)
+def test_each_italian_word_group_reads(group, description, title, company, reads):
+    assert reads(run(description, title, company)), group
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("Chi siamo\nUn'azienda.", "other"),
+        ("Cosa offriamo\nBuoni pasto.", "other"),
+        ("Il ruolo\nSviluppo.", "other"),
+        ("Requisiti\nPython.", "required"),
+    ],
+)
+def test_italian_headings_mark_their_part(text, kind):
+    assert headings(text) == [(0, kind)]
+
+
+def test_the_resume_prefill_reads_italian_remote_wording():
+    assert remote("Lavoro da remoto")
+
+
 def test_parse_number_tells_thousands_from_decimals():
     assert [parse_number(n) for n in ("30.000", "30,000", "16,5", "16.50", "1.000,50", "1,000.50")] == [
         30000, 30000, 16.5, 16.5, 1000.5, 1000.5,
@@ -405,7 +528,8 @@ def test_each_restriction_form_reads(text):
 
 
 def test_the_pack_phrases_flag_an_agency_post(monkeypatch):
-    monkeypatch.setattr(employer, "_pack_words", lambda: (re.compile("zzz"), [], frozenset()))
+    words = employer._pack_words()._replace(phrases=re.compile("zzz"))
+    monkeypatch.setattr(employer, "_pack_words", lambda: words)
     assert run("Build things, zzz.", company="Foo").agency_name
 
 

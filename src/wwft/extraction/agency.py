@@ -1,18 +1,17 @@
 """What an agency's post says about itself: its authorisation line, and a client that hires directly."""
 
 import re
-from functools import cache, reduce
+from functools import cache
 
 from wwft.extraction.models import AgencySignal, Stated
-from wwft.extraction.vocabulary import any_of
-from wwft.packs import AgencyWords, installed_packs, union_words
+from wwft.extraction.vocabulary import any_of, vocabulary
 
 CONFIDENCE = 0.9
 
 
 @cache
 def _patterns() -> dict[AgencySignal, re.Pattern[str]]:
-    words = reduce(union_words, (pack.agency_words for pack in installed_packs()), AgencyWords())
+    words = vocabulary().agency
     authorisation, direct = (
         any_of(found).replace("'", "['’]") for found in (words.authorisation, words.direct_hire)
     )
