@@ -221,7 +221,7 @@ async def test_an_ats_job_with_no_place_joins_only_a_lone_aggregator_job(in_ital
     assert [c.job["id"] for c in out] == [ats]
 
 
-async def test_an_agency_post_with_no_company_is_already_applied_through_the_agency(in_italy):
+async def test_an_agency_post_with_no_company_is_a_possible_duplicate_through_the_agency(in_italy):
     track(in_italy, TrackApplication(company="Adecco", title="Magazziniere", status="applied"))
     post = _adzuna(
         in_italy, "1", title="Magazziniere", company=None, description="Company: Adecco\nPer azienda cliente."
@@ -229,7 +229,8 @@ async def test_an_agency_post_with_no_company_is_already_applied_through_the_age
     ctx = context(in_italy, [post])
     (shown,) = await apply_lists(await employer_stage(candidates(in_italy, post), ctx), ctx)
     assert shown.job["company"] is None and shown.job["employer"].agency == "Adecco"
-    assert shown.set_aside.render().startswith("already applied on")
+    assert shown.set_aside is None
+    assert [flag.code for flag in shown.flags] == ["job.possible_duplicate"]
 
 
 def test_urls_name_their_ats_and_site():

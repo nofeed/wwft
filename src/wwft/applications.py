@@ -95,18 +95,19 @@ class History:
         """Why a job matches your history, and whether that sets it aside.
 
         The same job, or the same employer and a close title (a repost), sets it aside; a close title of an
-        application with no company is only a possible duplicate. A job with no company matches on the agency
-        that posted it, or else only its own application.
+        application with no company is only a possible duplicate. A job with no company matches its own
+        application, and is a possible duplicate of a close title at the agency that posted it (C2).
         """
-        employer = job.get("employer")
-        posted = job["company"] or (employer.agency if employer else None)
-        company = normalize_company(posted or "", self.forms)
+        company = normalize_company(job["company"] or "", self.forms)
         found = self.by_job.get(job["id"])
         if found is None and company:
             found = self._similar(job, self.by_employer.get(company, []))
         if found:
             return self._already(found), True
-        title_only = company and self._similar(job, self.by_employer.get("", []))
+        employer = job.get("employer")
+        agency = normalize_company(employer.agency, self.forms) if employer and employer.agency else ""
+        pool = "" if company else agency
+        title_only = (company or agency) and self._similar(job, self.by_employer.get(pool, []))
         return (self._possible(title_only), False) if title_only else None
 
     @staticmethod
