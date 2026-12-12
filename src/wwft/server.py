@@ -229,19 +229,13 @@ def get_job(job_id: int) -> dict[str, Any]:
         job = found[0]
         employer = Resolver.load(store.conn, active_packs(store.conn), infos).resolve(job)
         checked = verify.stored(store.conn, {job_id}, since=None).get(job_id)
-    detail = {
-        "dates": [message.render() for message in jobs.dates(job, infos)],
-        "employer": employer.company(),
-        "employer_confidence": employer.label().render(),
-        "employer_evidence": employer.how.render(),
-    }
-    if checked:
-        detail |= {
-            "verification_category": checked.label(),
-            "verification_method": checked.method_text(),
-            "verification_explanation": checked.explanation(),
-        }
-    return job | detail
+    dates = [message.render() for message in jobs.dates(job, infos)]
+    return (
+        job
+        | {"dates": dates, "employer_evidence": employer.how.render()}
+        | employer.shown_fields()
+        | verify.shown_fields(checked)
+    )
 
 
 def set_company(

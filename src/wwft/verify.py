@@ -103,10 +103,20 @@ def _hint(category: Category) -> Message | None:
             return None
 
 
-def not_checked() -> tuple[str, str]:
-    """The label and explanation of a job outside the checked top results."""
-    why = "Only the top results of each search are checked (verify.top_n)."
-    return t("verify.not_checked", "not checked yet"), t("verify.not_checked_why", why)
+def shown_fields(found: Verification | None) -> dict[str, str]:
+    """What a result or get_job shows of a job's verification; one outside the checked top results is
+    "not checked yet"."""
+    if found is None:
+        why = "Only the top results of each search are checked (verify.top_n)."
+        return {
+            "verification_category": t("verify.not_checked", "not checked yet"),
+            "verification_explanation": t("verify.not_checked_why", why),
+        }
+    return {
+        "verification_category": found.label(),
+        "verification_method": found.method_text(),
+        "verification_explanation": found.explanation(),
+    }
 
 
 def save(conn: sqlite3.Connection, job_id: int, found: Verification) -> None:

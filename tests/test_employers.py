@@ -165,13 +165,13 @@ def test_urls_name_their_ats_and_site():
 async def test_set_company_and_get_job_over_the_tools(in_italy):
     job_id = _adzuna(in_italy, "1", company="Adecco", description="Per azienda cliente.")
     assert server.get_job(job_id)["employer_confidence"] == "agency post, employer unknown, via Adecco"
-    assert "verification_category" not in server.get_job(job_id)
+    assert server.get_job(job_id)["verification_category"] == "not checked yet"
     save(
         in_italy.conn, job_id, Verification("unverifiable", Message.of("x.y", "none"), [], "2026-12-12T10:00")
     )
     server.set_company(job_id, "Acme", "likely", "the recruiter said so")
     detail = server.get_job(job_id)
-    assert (detail["employer"], detail["employer_confidence"]) == ("Acme", "likely: Acme")
+    assert (detail["company"], detail["employer_confidence"]) == ("Acme", "likely: Acme")
     assert (detail["verification_category"], detail["verification_method"]) == (
         "Unverifiable",
         "none, 2026-12-12T10:00",

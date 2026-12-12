@@ -463,19 +463,8 @@ def _links(
 def _checked(job: dict[str, Any]) -> dict[str, Any]:
     """The employer and verification fields; a stage still a pass-through leaves its part out."""
     employer = job.get("employer")
-    found = job.get("verification")
-    if found:
-        checked = {
-            "verification_category": found.label(),
-            "verification_method": found.method_text(),
-            "verification_explanation": found.explanation(),
-        }
-    else:
-        label, why = verify.not_checked()
-        checked = {"verification_category": label, "verification_explanation": why}
-    if employer is None:
-        return checked | {"company": job["company"]}
-    return checked | {"company": employer.company(), "employer_confidence": employer.label().render()}
+    company = employer.shown_fields() if employer else {"company": job["company"]}
+    return verify.shown_fields(job.get("verification")) | company
 
 
 def _row(

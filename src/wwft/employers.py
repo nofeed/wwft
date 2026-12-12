@@ -82,6 +82,9 @@ class Employer:
             return self.name
         return t("employer.client_not_named", "client not named")
 
+    def shown_fields(self) -> dict[str, str | None]:
+        return {"company": self.company(), "employer_confidence": self.label().render()}
+
     def label(self) -> Message:
         values = {"name": self.name, "agency": self.agency}
         match self.confidence, self.agency:
