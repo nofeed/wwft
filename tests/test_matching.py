@@ -193,7 +193,7 @@ async def test_job_vectors_are_stored_once_per_model(python_resume, fake_model):
     fake_model.clear()
     await _search(python_resume)
     job_texts = [text for batch in fake_model for text in batch if "\n" in text]
-    assert stored == 3 and job_texts == []
+    assert stored == len(JOBS) and job_texts == []  # set-aside jobs are scored the same way
 
 
 def test_chunks_cover_the_whole_resume_within_the_model_limit():
@@ -241,12 +241,6 @@ def test_ranking_is_off_by_default_and_a_model_needs_the_extra(store, monkeypatc
     assert set_setting(store, "embedding_model", "off", "user").value == "off"
     with pytest.raises(SettingError, match=r"pip install 'wwft\[embeddings\]'"):
         set_setting(store, "embedding_model", embeddings.DEFAULT_MODEL, "user")
-
-
-def test_scaled_is_neutral_without_spread():
-    assert rank.scaled({1: 0.8}) == {1: rank.NEUTRAL}
-    assert rank.scaled({1: 0.8, 2: 0.8}) == {1: rank.NEUTRAL, 2: rank.NEUTRAL}
-    assert rank.scaled({1: 0.2, 2: 0.6, 3: 1.0}) == {1: 0.0, 2: pytest.approx(0.5), 3: 1.0}
 
 
 def test_canonical_keeps_unknown_skills():

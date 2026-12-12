@@ -460,6 +460,17 @@ def _check_model(name: str) -> None:
         )
 
 
+def _skill_ids(name: str, values: list[str]) -> list[str]:
+    """Canonical skill ids; for preferred_stack, only ones that can raise a score."""
+    ids = list(dict.fromkeys(skills.canonical(value) for value in values))
+    known = skills.taxonomy()
+    unscored = [v for v in ids if v not in known or not known[v].scored]
+    if name == "preferred_stack" and unscored:
+        message = "preferred_stack {unscored} never raise a score: use languages or frameworks wwft knows"
+        raise SettingError(t("setting.preferred_unscored", message, unscored=unscored))
+    return ids
+
+
 def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
     spec = setting(name)
     name = spec.name
@@ -468,7 +479,7 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
     except ValidationError as exc:
         raise SettingError(f"invalid value for {name}: {exc.errors()[0]['msg']}") from exc
     if name in ("skills", "preferred_stack"):
-        clean = list(dict.fromkeys(skills.canonical(value) for value in clean))
+        clean = _skill_ids(name, clean)
     if name == "ranking.embedding_model" and clean != embeddings.OFF:
         _check_model(clean)
     if name == "markets":

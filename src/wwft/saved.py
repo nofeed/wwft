@@ -132,7 +132,6 @@ def get_profile(conn: sqlite3.Connection, profile: str | None) -> dict[str, Any]
 def save_profile(store: Store, fields: dict[str, Any], profile: str | None) -> dict[str, Any]:
     """Set the profile fields given, globally or as overrides of a named profile; null marks one unknown."""
     layer = f"profile:{profile}" if profile else GLOBAL
-    check_layer(store.conn, layer)
     other = [name for name in fields if name not in PROFILE_FIELDS]
     message = "not a profile field; the fields are {fields}"
     refused = {name: t("profile.unknown_field", message, fields=", ".join(PROFILE_FIELDS)) for name in other}

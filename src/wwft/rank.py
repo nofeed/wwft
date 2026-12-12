@@ -1,4 +1,4 @@
-"""The match score (05): weighted parts, each unknown one left out, then the stack and listing effects."""
+"""The match score (05): weighted parts, each unknown one left out, then the preferred stack boost."""
 
 import math
 import re
@@ -14,9 +14,6 @@ if TYPE_CHECKING:
 
 NEUTRAL = 0.5
 PREFERRED_POINTS = 10  # for the first preferred stack; each later one in the list gets less
-EVERGREEN_POINTS = 10
-RESERVED_POINTS = 10
-RESERVED = frozenset({"l68_art1", "l68_art18"})
 IMPLIED_LANGUAGE_FIT = 0.25  # likely required, not stated: below neutral, above a stated miss
 EARTH_KM = 6371.0
 ACCEPTED_WORK_MODES = {"onsite": {"onsite", "hybrid"}, "remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
@@ -31,11 +28,28 @@ class Profile:
     preferred_stack: Sequence[str]
     remote: str | None
     spoken: dict[str, str] | None  # language -> CEFR level or native
-    salary_floor: dict[str, Any] | None
-    protected: bool = field(repr=False)  # sensitive: never in a log or a traceback
-    places: Sequence[Locality]  # your locations, found in the gazetteer
-    max_commute_km: int | None
+    salary_floor: dict[str, Any] | None  # the search's own, else your salary_floor
+    part_time_floor: dict[str, Any] | None
+    floor_tolerance_pct: float
+    commute: "Commute | None"
+
+
+@dataclass(frozen=True)
+class Commute:
+    """Your located places and how far you would travel from them (14)."""
+
     gazetteer: Gazetteer = field(compare=False, repr=False)
+    places: Sequence[Locality]
+    max_km: int
+
+    def km(self, location: str) -> float | None:
+        """Distance from the nearest of your places, when the location is found."""
+        where = self.gazetteer.locate(location)
+        return None if where is None else min(distance_km(where, place) for place in self.places)
+
+    def reaches(self, location: str) -> bool:
+        km = self.km(location)
+        return km is not None and km <= self.max_km
 
 
 def without_company(text: str, company: str | None) -> str:
@@ -53,14 +67,6 @@ def keyword_match(job: dict[str, Any], mine: frozenset[str]) -> tuple[float, lis
     named = {s for s in skills.find_skills(text) if skills.taxonomy()[s].scored}
     matched, missing = sorted(named & mine), sorted(named - mine)
     return (len(matched) + 1) / (len(named) + 2), matched, missing
-
-
-def scaled(values: dict[int, float]) -> dict[int, float]:
-    """Min-max scale within this result set; all neutral when there's nothing to compare."""
-    if len(values) < 2 or max(values.values()) == min(values.values()):
-        return dict.fromkeys(values, NEUTRAL)
-    low, high = min(values.values()), max(values.values())
-    return {key: (value - low) / (high - low) for key, value in values.items()}
 
 
 def preferred_points(named: set[str], preferred: Sequence[str]) -> float:
@@ -86,14 +92,10 @@ def distance_km(a: Locality, b: Locality) -> float:
 
 
 def commute_fit(job: dict[str, Any], profile: Profile) -> float | None:
-    """1 at one of your places, falling linearly to 0 at location.max_commute_km (14)."""
-    if profile.max_commute_km is None or not profile.places or not job["location"]:
-        return None
-    where = profile.gazetteer.locate(job["location"])
-    if where is None:
-        return None
-    km = min(distance_km(where, place) for place in profile.places)
-    return max(0.0, 1 - km / profile.max_commute_km)
+    """1 at one of your places, falling linearly to 0 at location.max_commute_km."""
+    commute = profile.commute
+    km = commute.km(job["location"]) if commute and job["location"] else None
+    return None if commute is None or km is None else max(0.0, 1 - km / commute.max_km)
 
 
 def _speaks(spoken: dict[str, str], language: str, level: str | None) -> bool:
@@ -117,11 +119,16 @@ def _gross_yearly(pay: "Salary") -> bool:
     return gross and pay.period == "year" and not pay.doubtful
 
 
-def salary_fit(pay: "Salary | None", floor: dict[str, Any] | None) -> float | None:
-    """1 when the whole range is at or above the floor, 0 when all of it is below, else the share above."""
+def salary_fit(extraction: "Extraction", profile: Profile) -> float | None:
+    """1 when the whole range is at or above the floor, 0 when all of it is below, else the share above.
+
+    Part-time pay is compared only with part_time_floor; the floor allows salary.floor_tolerance_pct.
+    """
+    pay, time = extraction.salary, extraction.working_time
+    floor = profile.part_time_floor if time and time.value == "part_time" else profile.salary_floor
     if floor is None or pay is None or pay.currency != floor["currency"] or not _gross_yearly(pay):
         return None
-    amount: int = floor["amount"]
+    amount: float = floor["amount"] * (1 - profile.floor_tolerance_pct / 100)
     low, top = pay.min, pay.max
     if top is not None and top < amount:
         return 0.0
@@ -132,32 +139,22 @@ def salary_fit(pay: "Salary | None", floor: dict[str, Any] | None) -> float | No
     return (top - amount) / (top - low)
 
 
-def listing_points(extraction: "Extraction", profile: Profile) -> float:
-    """Evergreen ads rank lower; reserved posts rank higher for someone in the protected category."""
-    points = -EVERGREEN_POINTS if extraction.evergreen and extraction.evergreen.value else 0.0
-    reserved = extraction.reserved_category
-    if profile.protected and reserved and reserved.value in RESERVED:
-        points += RESERVED_POINTS
-    return points
-
-
 def score(
     job: dict[str, Any], profile: Profile, semantic: float | None, italian_implied: bool
 ) -> dict[str, Any]:
-    """0 to 100. Seniority stays out until a ticket measures its extraction (B5)."""
+    """0 to 100. Only measured extractions act (B5): seniority, evergreen and reserved category wait."""
     extraction = job["extraction"]
     keyword, matched, missing = keyword_match(job, profile.skills)
     parts = {
         "skill": keyword if semantic is None else (keyword + semantic) / 2,
         "location": location_fit(job, profile),
         "language": language_fit(extraction, italian_implied, profile),
-        "salary": salary_fit(extraction.salary, profile.salary_floor),
+        "salary": salary_fit(extraction, profile),
     }
     known = {name: fit for name, fit in parts.items() if fit is not None}
     weight = sum(profile.weights[name] for name in known)
     fit = sum(profile.weights[name] * value for name, value in known.items()) / weight if weight else NEUTRAL
     points = 100 * fit + preferred_points({*matched, *missing}, profile.preferred_stack)
-    points += listing_points(extraction, profile)
     return {
         "score": round(min(100.0, max(0.0, points))),
         "matched_skills": [skills.display(s) for s in matched],

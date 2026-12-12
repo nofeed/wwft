@@ -307,7 +307,9 @@ def test_a_stage_registers_once_and_only_by_a_known_name(monkeypatch):
 
 
 def test_the_salary_floor_reason_keeps_its_text_and_gets_its_enum_code():
-    judge = Judge(SearchFilters(salary_min=50000), [], [], hiring_places([], {}), None, set(), date.today())
+    judge = Judge(
+        SearchFilters(salary_min=50000), [], [], hiring_places([], {}), None, set(), date.today(), None
+    )
     job = _row_job(1) | {
         "remote": "onsite", "salary_max": 40000, "currency": "EUR", "disagree": [], "posted_at": None,
     }  # fmt: skip

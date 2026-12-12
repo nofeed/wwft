@@ -39,8 +39,8 @@ from wwft.packs import (
     with_subfamilies,
 )
 from wwft.pipeline import STAGE_ORDER, Candidate, PipelineContext, set_aside_counts, stage
-from wwft.rank import ACCEPTED_WORK_MODES
-from wwft.scoring import score_stage
+from wwft.rank import ACCEPTED_WORK_MODES, Commute
+from wwft.scoring import commute, score_stage
 from wwft.settings import (
     SETTINGS,
     SettingError,
@@ -324,6 +324,7 @@ class Judge:
     query_ids: set[int] | None
     skills: set[str]
     today: date
+    commute: Commute | None  # with it, a job within your commute is not outside your locations
     respect_regions: bool = True  # off: a restricted region is shown, still flagged when unrecognised
 
     def verdict(self, job: dict[str, Any]) -> tuple[Message | None, list[Message]]:
@@ -430,7 +431,8 @@ class Judge:
         named = any(
             re.search(rf"(?<!\w){re.escape(normalize(p))}(?!\w)", where) for p in self.filters.locations
         )
-        return None if named else Message.of("job.outside_locations", "outside your locations")
+        near = self.commute is not None and self.commute.reaches(job["location"])
+        return None if named or near else Message.of("job.outside_locations", "outside your locations")
 
     def _salary(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         top = job["salary_max"] or job["salary_min"]
@@ -638,6 +640,7 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
         jobs.matching_ids(store.conn, filters.query) | queried if filters.query.strip() else None,
         set(current(store.conn, "skills") or []),
         date.today(),
+        commute(store.conn, filters.locations, packs),
         current(store.conn, "remote.respect_region_restrictions"),
     )
 
@@ -717,15 +720,20 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
         return first_page(store, *await run_search(store, requested))
 
 
-async def match_job(store: Store, job_id: int) -> dict[str, Any]:
-    """One stored job scored under your preferences, with its red flags and why it would be set aside."""
+async def scored(store: Store, ids: set[int]) -> list[Candidate]:
+    """Stored jobs through the pipeline up to the score, under your preferences and no query."""
     with using(layers_for(store.conn, None)):
         packs = _markets_or_ask(store)
         prefill_skills(store)
         filters, _ = _apply_preferences(store, SearchFilters())
         judge = _judge(store, filters, packs, set())
-        ctx = PipelineContext(store, filters, {job_id}, judge, all_families(packs), installed_infos())
-        found = await pipeline.run(ctx, SCORED)
+        ctx = PipelineContext(store, filters, ids, judge, all_families(packs), installed_infos())
+        return await pipeline.run(ctx, SCORED)
+
+
+async def match_job(store: Store, job_id: int) -> dict[str, Any]:
+    """One stored job scored under your preferences, with its red flags and why it would be set aside."""
+    found = await scored(store, {job_id})
     if not found:
         raise SettingError(t("match.no_job", "no job with id {job_id}", job_id=job_id))
     (candidate,) = found
