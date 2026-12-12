@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -96,6 +97,7 @@ class WorkModePhrases(BaseModel):
 
 
 SalaryPeriod = Literal["year", "month", "day", "hour"]
+PaymentsPerYear = Literal[12, 13, 14]
 
 
 class PayWords(BaseModel):
@@ -119,6 +121,15 @@ class PayWords(BaseModel):
     # Amounts that are not pay: the words after them ("dipendenti") and before them ("fatturato").
     not_pay_after: list[NonEmpty] = Field(default_factory=list)
     not_pay_before: list[NonEmpty] = Field(default_factory=list)
+    # Before an amount: a target that includes variable pay ("RAL + variabile"), an intern's allowance.
+    target: list[NonEmpty] = Field(default_factory=list)
+    stipend: list[NonEmpty] = Field(default_factory=list)
+    # Anywhere in the ad: the pay is a self-employed fee ("partita IVA").
+    freelance: list[NonEmpty] = Field(default_factory=list)
+    # The stated number of payments a year ("14 mensilità").
+    payments: dict[Annotated[PaymentsPerYear, BeforeValidator(int)], list[NonEmpty]] = Field(
+        default_factory=dict
+    )
 
 
 class RequirementWords(BaseModel):

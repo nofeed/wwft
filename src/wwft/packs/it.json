@@ -39,11 +39,26 @@
       "intorno ai",
       "intorno a",
       "commisurato all'esperienza",
-      "commisurata all'esperienza"
+      "commisurata all'esperienza",
+      "circa",
+      "indicativa",
+      "indicativo",
+      "indicativamente",
+      "a partire",
+      "oraria",
+      "pari a",
+      "lordo",
+      "lorda",
+      "netto",
+      "netta",
+      "annuo",
+      "annua",
+      "mensile"
     ],
     "joins": [
       "a",
-      "e"
+      "e",
+      "e i"
     ],
     "open_min": [
       "da"
@@ -69,16 +84,21 @@
       "year": [
         "all'anno",
         "annui",
-        "annuo"
+        "annuo",
+        "/anno"
       ],
       "hour": [
         "all'ora",
-        "/ora"
+        "/ora",
+        "ora",
+        "orari",
+        "orarie"
       ],
       "month": [
         "al mese",
         "mensile",
-        "mensili"
+        "mensili",
+        "/mese"
       ],
       "day": [
         "al giorno",
@@ -91,19 +111,83 @@
         "annua",
         "annuale"
       ],
+      "month": [
+        "mensile"
+      ],
       "day": [
         "tariffa giornaliera"
       ],
       "hour": [
-        "tariffa oraria"
+        "tariffa oraria",
+        "paga oraria"
       ]
     },
     "not_pay_after": [
-      "dipendenti"
+      "dipendenti",
+      "mensilità",
+      "mensilita",
+      "esima"
     ],
     "not_pay_before": [
-      "fatturato"
-    ]
+      "fatturato",
+      "buoni pasto",
+      "buono pasto",
+      "ticket restaurant",
+      "welfare",
+      "premio di produzione",
+      "premio",
+      "L.",
+      "Legge",
+      "D.Lgs.",
+      "D.Lgs",
+      "D. Lgs.",
+      "DPR",
+      "art.",
+      "n."
+    ],
+    "target": [
+      "RAL + variabile",
+      "RAL più variabile",
+      "fisso + variabile",
+      "fisso più variabile",
+      "fisso + provvigioni",
+      "fisso più provvigioni",
+      "fisso e provvigioni"
+    ],
+    "stipend": [
+      "rimborso spese",
+      "indennità di tirocinio",
+      "indennità di stage",
+      "indennità di partecipazione",
+      "indennità mensile",
+      "borsa di studio"
+    ],
+    "freelance": [
+      "P.IVA",
+      "P. IVA",
+      "partita IVA"
+    ],
+    "payments": {
+      "12": [
+        "12 mensilità"
+      ],
+      "13": [
+        "13 mensilità",
+        "13ª mensilità",
+        "13° mensilità",
+        "13a mensilità",
+        "13esima",
+        "tredicesima"
+      ],
+      "14": [
+        "14 mensilità",
+        "14ª mensilità",
+        "14° mensilità",
+        "14a mensilità",
+        "14esima",
+        "quattordicesima"
+      ]
+    }
   },
   "age_words": [
     "età"

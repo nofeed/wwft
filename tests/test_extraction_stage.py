@@ -41,6 +41,7 @@ def test_the_stage_stores_one_extraction_per_job_until_its_text_changes(store):
         "id": 1,
         "title": "Senior Java Developer",
         "company": None,
+        "country": None,
         "description": "RAL: €40,000 - €50,000",
     }
     first = stored_extraction(conn, job)
@@ -58,10 +59,22 @@ async def test_the_extract_stage_attaches_the_extraction_to_each_candidate(store
         "VALUES (1, 'k', 'Chef', 'unknown', 'Salary: €2,000 per month', 'x', 'x')"
     )
     candidate = Candidate(
-        {"id": 1, "title": "Chef", "company": None, "description": "Salary: €2,000 per month"}
+        {
+            "id": 1,
+            "title": "Chef",
+            "company": None,
+            "country": None,
+            "description": "Salary: €2,000 per month",
+        }
     )
     [done] = await extract_stage([candidate], SimpleNamespace(store=store))  # type: ignore[arg-type]
     assert done.job["extraction"].salary.period == "month"
+
+
+def test_a_new_country_extracts_again_since_the_pay_basis_follows_its_convention(store):
+    job = _insert(store.conn, "Salary: €30,000 a year")
+    assert stored_extraction(store.conn, job).salary.pay_basis is None
+    assert stored_extraction(store.conn, job | {"country": "IT"}).salary.pay_basis == "employee_gross"
 
 
 def test_the_migration_runs_in_lane_b_range(store):
@@ -74,7 +87,7 @@ def _insert(conn, description="RAL: €40,000 - €50,000", company=None):
         "VALUES (1, 'k', 'Chef', ?, 'unknown', ?, 'x', 'x')",
         (company, description),
     )
-    return {"id": 1, "title": "Chef", "company": company, "description": description}
+    return {"id": 1, "title": "Chef", "company": company, "country": None, "description": description}
 
 
 def _calls(monkeypatch):

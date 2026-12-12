@@ -77,15 +77,18 @@ def listing_text(job: Mapping[str, Any]) -> str:
 def extract(job: Mapping[str, Any]) -> Extraction:
     """Each field with the exact words it comes from, or nothing: a wrong value counts worse than none.
 
-    No reader sees the company line; the structured pay line is read only for the salary.
+    No reader sees the company line; the structured pay line is read only for the salary, whose basis may
+    follow the convention of the job's country.
     """
     title, description = job["title"], job["description"]
     text, company = f"{title}\n{description}", company_name(job)
     employer, agency = employer_and_agency(text, company)
     years = experience(text)
     found = skills(title, description, company)
+    pay, target = salary(_with(text, _pay_line(job)), job.get("country"))
     return Extraction(
-        salary=salary(_with(text, _pay_line(job))),
+        salary=pay,
+        target_pay=target,
         seniority_stated=seniority_stated(title, text, company),
         seniority_inferred=seniority_inferred(years),
         min_experience_years=min_experience_years(years),
