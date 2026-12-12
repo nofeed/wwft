@@ -3,67 +3,44 @@
 import re
 from bisect import bisect_right
 from functools import cache
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from wwft.claims import normalize
 from wwft.extraction.models import Requirement, Skill
 from wwft.extraction.vocabulary import (
-    OPTIONAL,
-    OPTIONAL_WORDS,
     PROSE_SKILLS,
-    REQUIRED_END,
-    REQUIRED_START,
-    REQUIRED_WORDS,
     TECH_AFTER,
     TECH_BEFORE,
+    any_of,
+    vocabulary,
 )
 from wwft.packs import RoleFamily, all_families, family_hits, installed_packs, with_subfamilies
 from wwft.rank import without_company
 from wwft.skills import display, skill_spans, taxonomy
 
 _APOSTROPHE = "['’]"
-_DESIRABLE_AFTER = re.compile(rf"^[^\n.;]{{0,25}}?(?:{OPTIONAL_WORDS})(?!\w)", re.IGNORECASE)
-_DESIRABLE_BEFORE = re.compile(rf"(?:{OPTIONAL_WORDS})(?:\s+(?:with|in|on))?[\s:]*$", re.IGNORECASE)
-_EXAMPLE = re.compile(
-    r"(?:such as|e·g·?|for example|for instance|(?<!\bwe )(?<!\byou )(?<!\bwould )like|including|z·? ?b·?|"
-    r"zum beispiel|ad esempio|"
-    r"ad es·|come|tipo)\s*:?\s*",
-    re.IGNORECASE,
+_EXAMPLE = (
+    r"such as|e·g·?|for example|for instance|(?<!\bwe )(?<!\byou )(?<!\bwould )like|including|z·? ?b·?|"
+    r"zum beispiel|ad es·"
 )
 _LIST_WORDS = frozenset({"and", "or", "und", "oder", "e", "o", "&", "/", "plus", "etc"})
-_REQUIRED_CUE = re.compile(
-    rf"(?:{REQUIRED_WORDS})(?! for (?:the|our|an?) (?!role\b|position\b|job\b|post\b)\w)|"
+_REQUIRED_CUE = (
     r"you(?:['’]ll)? (?:have|know|bring|need|should|must|are)\b|candidates? (?:must|should|has|have)\b|"
-    r"your (?:experience|knowledge|skills)|\bhai\b|\bdevi\b|du (?:hast|bringst)|sie (?:haben|bringen)",
-    re.IGNORECASE,
+    r"your (?:experience|knowledge|skills)|du (?:hast|bringst)|sie (?:haben|bringen)"
 )
-_DUTIES = re.compile(
+_DUTIES = (
     rf"responsibilit\w*|what you(?:{_APOSTROPHE}ll| will) (?:do|be doing)|duties|your role|the role|"
-    rf"il ruolo|cosa farai|"
-    r"aufgaben|principali attività|tipologia attività|mansion\w*|your impact|deine rolle|"
-    r"about the role|key tasks|"
-    r"lo que harás|you will:|position:|what you(?:['’]ll)? be doing",
-    re.IGNORECASE,
+    r"aufgaben|your impact|deine rolle|about the role|key tasks|"
+    r"lo que harás|you will:|position:|what you(?:['’]ll)? be doing"
 )
-_ABOUT = re.compile(
-    r"about us|about the company|who we are|our story|company overview|chi siamo|la nostra azienda|"
-    r"über uns|wer wir sind|qui sommes-nous",
-    re.IGNORECASE,
+_ABOUT = (
+    r"about us|about the company|who we are|our story|company overview|über uns|wer wir sind|qui sommes-nous"
 )
 _HEADING_CHARS = 70
 _BULLETS = " \t-•*#·●○▪"
-_REQUIRED_HEADING = re.compile(
-    rf"{REQUIRED_START.pattern}|what we(?:{_APOSTROPHE}re| are) looking for|who we look for|"
-    rf"what we look for|what you will need|"
-    r"lo que estamos buscando|^[\W_]*skills?\b|you(?:['’]ll)? have\b|you bring|must[- ]have",
-    re.IGNORECASE,
-)
-_HEADING_KINDS = (
-    ("required", _REQUIRED_HEADING),
-    ("desirable", OPTIONAL),
-    ("other", _DUTIES),
-    ("other", REQUIRED_END),
-    ("other", _ABOUT),
+_REQUIRED_HEADING = (
+    rf"what we(?:{_APOSTROPHE}re| are) looking for|who we look for|what we look for|what you will need|"
+    r"lo que estamos buscando|^[\W_]*skills?\b|you(?:['’]ll)? have\b|you bring|must[- ]have"
 )
 _CLAUSE_END = re.compile(r"[.;\n•]|\s-\s")
 CLAUSE_REACH = 250
@@ -72,12 +49,46 @@ _LIST_GAP = 70
 _ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|z\.\s?B|ad es|etc)\.", re.IGNORECASE)
 CONFIDENCE = {"required": 0.85, "desirable": 0.8, "example": 0.8, "unknown": 0.7}
 _ORDER = ("required", "desirable", "example", "unknown")
+_TITLE_ROLE_WORDS = r"developers?|dev|engineers?|back ?end|front ?end|full ?stack"
 
 
-_TITLE_ROLE_WORDS = re.compile(
-    r"\b(?:developers?|dev|engineers?|programmator[ei]|sviluppator[ei]|sviluppatric[ei]"
-    r"|back ?end|front ?end|full ?stack)\b"
-)
+class _Patterns(NamedTuple):
+    desirable_after: re.Pattern[str]
+    desirable_before: re.Pattern[str]
+    example: re.Pattern[str]
+    required_cue: re.Pattern[str]
+    heading_kinds: tuple[tuple[str, re.Pattern[str]], ...]
+    title_role: re.Pattern[str]
+
+
+@cache
+def _patterns() -> _Patterns:
+    """Core's words and the installed packs'."""
+    found = vocabulary()
+    words = found.requirement
+    return _Patterns(
+        desirable_after=re.compile(rf"^[^\n.;]{{0,25}}?(?:{found.optional_words})(?!\w)", re.IGNORECASE),
+        desirable_before=re.compile(
+            rf"(?:{found.optional_words})(?:\s+(?:with|in|on))?[\s:]*$", re.IGNORECASE
+        ),
+        example=re.compile(rf"(?:{_EXAMPLE}|{any_of(words.examples)})\s*:?\s*", re.IGNORECASE),
+        required_cue=re.compile(
+            rf"(?:{found.required_words})(?! for (?:the|our|an?) (?!role\b|position\b|job\b|post\b)\w)|"
+            rf"{_REQUIRED_CUE}|(?<!\w)(?:{any_of(words.candidate_cues)})(?!\w)",
+            re.IGNORECASE,
+        ),
+        heading_kinds=(
+            (
+                "required",
+                re.compile(rf"{found.required_start.pattern}|{_REQUIRED_HEADING}", re.IGNORECASE),
+            ),
+            ("desirable", found.optional),
+            ("other", re.compile(rf"{_DUTIES}|{any_of(words.duties_headings)}", re.IGNORECASE)),
+            ("other", found.required_end),
+            ("other", re.compile(rf"{_ABOUT}|{any_of(words.about_headings)}", re.IGNORECASE)),
+        ),
+        title_role=re.compile(rf"\b(?:{_TITLE_ROLE_WORDS}|{any_of(words.title_roles)})\b"),
+    )
 
 
 @cache
@@ -88,7 +99,7 @@ def _families() -> list[RoleFamily]:
 def is_tech_title(title: str) -> bool:
     """Whether a title names a developer role or an IT family, so its stack words are requirements."""
     it_ids = with_subfamilies(["it"], _families())
-    return bool(_TITLE_ROLE_WORDS.search(normalize(title))) or any(
+    return bool(_patterns().title_role.search(normalize(title))) or any(
         f in it_ids for _, f, _ in family_hits(title, _families())
     )
 
@@ -100,7 +111,7 @@ def headings(text: str) -> list[tuple[int, str]]:
     for line in text.split("\n"):
         indent = len(line) - len(line.lstrip(_BULLETS))
         found: dict[int, str] = {}
-        for kind, pattern in _HEADING_KINDS:
+        for kind, pattern in _patterns().heading_kinds:
             for match in pattern.finditer(line):
                 if (match.start() <= indent and len(line.strip()) <= _HEADING_CHARS) or line[
                     match.end() : match.end() + 1
@@ -127,7 +138,7 @@ def clause_bounds(text: str, start: int, end: int) -> tuple[int, int]:
 
 def _is_example(text: str, left: int, start: int) -> bool:
     """Whether the mention is an item of a list an "e.g." or "such as" introduces, and nothing else."""
-    markers = list(_EXAMPLE.finditer(text, left, start))
+    markers = list(_patterns().example.finditer(text, left, start))
     if not markers:
         return False
     between = text[markers[-1].end() : start]
@@ -141,14 +152,15 @@ def _mention(text: str, masked: str, marks: list[tuple[int, str]], start: int, e
     left, right = clause_bounds(masked, start, end)
     if _is_example(masked, left, start):
         return "example"
-    if _DESIRABLE_AFTER.search(text[end : end + 40]) or _DESIRABLE_BEFORE.search(
+    patterns = _patterns()
+    if patterns.desirable_after.search(text[end : end + 40]) or patterns.desirable_before.search(
         text[max(left, start - 25) : start]
     ):
         return "desirable"
     heading = section_at(marks, start)
     if heading in ("required", "desirable"):
         return heading
-    return "required" if _REQUIRED_CUE.search(masked, left, right) else "unknown"
+    return "required" if patterns.required_cue.search(masked, left, right) else "unknown"
 
 
 _TECH_BEFORE = re.compile(TECH_BEFORE, re.IGNORECASE)
