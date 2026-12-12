@@ -213,6 +213,13 @@ DECLARED: tuple[Setting, ...] = (
         TypeAdapter(list[NonEmpty]),
         _items,
     ),
+    Setting(
+        "preferred_stack",
+        "languages or frameworks you prefer, best first, comma separated; they raise the score in that order",
+        TypeAdapter(list[NonEmpty]),
+        _items,
+        default=None,
+    ),
     Setting("locations", "cities or regions, comma separated", TypeAdapter(list[NonEmpty]), _items),
     Setting("remote", "onsite, hybrid, remote or any", TypeAdapter(Remote), str.strip),
     Setting(
@@ -412,6 +419,12 @@ ALIASES = {
     "companies": "sources.companies",
 }
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
+# The profile (02): what save_profile and get_profile carry; the rest are search and app settings.
+PROFILE_FIELDS = (
+    "role_families", "skills", "preferred_stack", "locations", "remote", "work_rights", "salary_floor",
+    "part_time_floor", "spoken_languages", "deal_breakers", "protected_category", "driving_licence",
+    "own_car", "shifts_ok", "travel_ok",
+)  # fmt: skip
 
 
 def terminal_only(name: str) -> str:
@@ -454,7 +467,7 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
         clean = spec.type.dump_python(spec.type.validate_python(value), mode="json")
     except ValidationError as exc:
         raise SettingError(f"invalid value for {name}: {exc.errors()[0]['msg']}") from exc
-    if name == "skills":
+    if name in ("skills", "preferred_stack"):
         clean = list(dict.fromkeys(skills.canonical(value) for value in clean))
     if name == "ranking.embedding_model" and clean != embeddings.OFF:
         _check_model(clean)
@@ -518,17 +531,17 @@ def work_mode_phrases(conn: sqlite3.Connection, packs: list[MarketPack]) -> Work
     )
 
 
-def resolve(conn: sqlite3.Connection, name: str) -> tuple[str, Any]:
-    """The layer a setting's effective value comes from, and the value."""
+def resolve(conn: sqlite3.Connection, name: str) -> tuple[str, Any, str]:
+    """The layer a setting's effective value comes from, the value, and who set it (resume, user...)."""
     name = ALIASES.get(name, name)
     for layer in (*ACTIVE.get(), GLOBAL):
         row = conn.execute(
-            "SELECT value FROM preferences WHERE field = ?", (field_key(layer, name),)
+            "SELECT value, source FROM preferences WHERE field = ?", (field_key(layer, name),)
         ).fetchone()
         if row is not None and row["value"] is not None:
-            return layer, json.loads(row["value"])
+            return layer, json.loads(row["value"]), row["source"]
     default = setting(name).default
-    return ("default", default) if default is not NO_DEFAULT else (UNKNOWN, None)
+    return ("default", default, "default") if default is not NO_DEFAULT else (UNKNOWN, None, UNKNOWN)
 
 
 def current(conn: sqlite3.Connection, name: str) -> Any:
@@ -621,6 +634,18 @@ def apply_setting(
         change_id = write_preference(store.conn, field, clean, source, evidence)
     effect = spec.after(store.conn) if spec.after else {}
     return Change(field, spec.shown(clean), change_id, effect)
+
+
+def set_settings(store: Store, values: dict[str, Any], source: Source) -> dict[str, str]:
+    """Set each value on its own, never a sensitive one (the MCP paths); returns why any was refused."""
+    refused = {}
+    for name, value in values.items():
+        try:
+            refuse_sensitive(name)
+            set_setting(store, name, value, source)
+        except SettingError as exc:
+            refused[name] = str(exc)
+    return refused
 
 
 def undo_change(store: Store, change_id: int) -> Change:

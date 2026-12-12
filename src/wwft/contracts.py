@@ -1,7 +1,7 @@
 """Models and codes every lane shares. A new reason code is added to ReasonCode by PR, nowhere else."""
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -80,6 +80,8 @@ class SearchFilters(BaseModel):
     posted_within_days: int | None = Field(default=None, ge=1)
     sources: list[str] | None = None
     profile: str | None = None  # the profile layer to search under; default: the active one
+    min_match: int | None = Field(default=None, ge=0, le=100)  # lower scores are set aside
+    sort: Literal["match", "date"] = "match"
     limit: int = Field(default=20, ge=1, le=100)
     cursor: str | None = None
 

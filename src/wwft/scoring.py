@@ -1,0 +1,94 @@
+"""The `score` pipeline stage: every candidate's match score, the ranking, and below_match_threshold."""
+
+import asyncio
+import sqlite3
+from typing import Any
+
+from wwft import embeddings, rank
+from wwft.contracts import ReasonCode, SearchFilters
+from wwft.messages import Message
+from wwft.packs import RoleFamily, with_subfamilies
+from wwft.pipeline import Candidate, PipelineContext
+from wwft.resume import latest_resume_text
+from wwft.settings import Store, current
+
+ITALIAN_IMPLIED = f"job.{ReasonCode.ITALIAN_LIKELY_REQUIRED}"
+
+
+def weights_name(remote: str | None) -> str:
+    """The weight set a remote preference picks; onsite and hybrid share one (16)."""
+    return "ranking.weights.onsite" if remote in ("onsite", "hybrid") else "ranking.weights.remote"
+
+
+def profile(conn: sqlite3.Connection, filters: SearchFilters, mine: set[str]) -> rank.Profile:
+    spoken = current(conn, "spoken_languages")
+    return rank.Profile(
+        weights=current(conn, weights_name(filters.remote)),
+        skills=frozenset(mine),
+        preferred_stack=current(conn, "preferred_stack") or [],
+        remote=filters.remote,
+        spoken=None if spoken is None else {item["language"]: item["level"] for item in spoken},
+        salary_floor=current(conn, "salary_floor"),
+        protected=current(conn, "protected_category") == "yes",
+    )
+
+
+async def _semantic(
+    store: Store, kept: list[dict[str, Any]], wanted: list[RoleFamily]
+) -> tuple[dict[int, float], dict[str, str]]:
+    """Closeness to your resume and, by title, to your own role families; each scaled within these results.
+
+    Titles alone place a job in a family far better than title plus description, where the opening
+    boilerplate drowns the role (tested on 213 real titles: 12 of 14 labelled ones right versus 1).
+    """
+    name = current(store.conn, "ranking.embedding_model")
+    text = latest_resume_text(store)
+    if name == embeddings.OFF or not text or not kept:
+        return {}, {"model": name, "semantic": "off" if name == embeddings.OFF else "no resume or no jobs"}
+    try:
+        resume = await asyncio.to_thread(embeddings.resume_vector, name, store.paths.cache_dir, text)
+        vectors = await embeddings.job_vectors(store.conn, name, store.paths.cache_dir, kept)
+        family_fit = await asyncio.to_thread(_family_fit, store, name, kept, wanted)
+    except embeddings.MODEL_ERRORS as exc:
+        return {}, {"model": name, "semantic": f"unavailable ({type(exc).__name__}): keyword skills only"}
+    resume_fit = rank.scaled({job_id: float(vector @ resume) for job_id, vector in vectors.items()})
+    if not family_fit:
+        return resume_fit, {"model": name, "semantic": "on"}
+    return {job_id: (fit + family_fit[job_id]) / 2 for job_id, fit in resume_fit.items()}, {
+        "model": name,
+        "semantic": "on, with role-family fit",
+    }
+
+
+def _family_fit(
+    store: Store, name: str, kept: list[dict[str, Any]], wanted: list[RoleFamily]
+) -> dict[int, float]:
+    if not wanted:
+        return {}
+    family_vectors = embeddings.encode(
+        name, store.paths.cache_dir, [embeddings.family_text(f, name) for f in wanted]
+    )
+    passage = embeddings.passage_prefix(name)
+    titles = embeddings.encode(name, store.paths.cache_dir, [passage + job["title"] for job in kept])
+    closest = (titles @ family_vectors.T).max(axis=1)
+    return rank.scaled({job["id"]: float(fit) for job, fit in zip(kept, closest, strict=True)})
+
+
+async def score_stage(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
+    """Scores every candidate, set aside or not; only the ones shown are ranked, and the semantic part,
+    relative to them, is theirs alone. Shown first by score, newest first among equal scores."""
+    passed = [c for c in candidates if not c.set_aside]
+    wanted_ids = with_subfamilies(ctx.filters.role_families or [], ctx.families)
+    wanted = [family for family in ctx.families if family.id in wanted_ids]
+    semantic, ctx.ranking = await _semantic(ctx.store, [c.job for c in passed], wanted)
+    ctx.ranking["weights"] = weights_name(ctx.filters.remote)
+    mine = profile(ctx.store.conn, ctx.filters, ctx.judge.skills)
+    for c in candidates:
+        implied = any(flag.code == ITALIAN_IMPLIED for flag in c.flags)
+        c.score = rank.score(c.job, mine, semantic.get(c.job["id"]), implied)
+    passed.sort(key=lambda c: c.score["score"], reverse=True)
+    floor = ctx.filters.min_match
+    for c in passed:
+        if floor is not None and c.score["score"] < floor:
+            c.set_aside = Message.of("job.below_match_threshold", "match below {floor}", floor=floor)
+    return [c for c in passed if not c.set_aside] + [c for c in candidates if c.set_aside]

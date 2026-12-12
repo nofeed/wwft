@@ -1,0 +1,357 @@
+import logging
+import sys
+from dataclasses import replace
+
+import pytest
+import respx
+from conftest import RESUMES
+from mcp import Client
+from support.source_mocks import mock_sources
+
+from wwft import rank, scoring
+from wwft.contracts import SearchFilters
+from wwft.extraction.models import Extraction, Salary, SpokenLanguage, Stated
+from wwft.jobs import age_day, dedupe_key, load_jobs, save_listings
+from wwft.messages import Message
+from wwft.onboarding import import_resume
+from wwft.pipeline import Candidate, PipelineContext
+from wwft.saved import create_profile, get_profile, save_profile
+from wwft.search import _judge, match_job, search_jobs
+from wwft.server import build_server
+from wwft.settings import SETTINGS, SettingError, current, set_setting
+from wwft.sources import Job
+from wwft.sources.lever import Lever
+
+REMOTE_WEIGHTS = SETTINGS["ranking.weights.remote"].default
+FLOOR = {"amount": 45000, "currency": "EUR"}
+SEEN = "2026-12-10T08:00:00+00:00"
+
+
+def _job(description="", extraction=None, remote="onsite", title="Backend Engineer", job_id=1):
+    return {
+        "id": job_id, "title": title, "description": description, "company": None, "remote": remote,
+        "location": "Milano", "extraction": extraction or Extraction(),
+    }  # fmt: skip
+
+
+def _profile(**changes):
+    profile = rank.Profile(
+        weights=REMOTE_WEIGHTS,
+        skills=frozenset({"ruby", "postgresql"}),
+        preferred_stack=[],
+        remote=None,
+        spoken=None,
+        salary_floor=None,
+        protected=False,
+    )
+    return replace(profile, **changes)
+
+
+def _score(job, profile=None, semantic=None, implied=False):
+    return rank.score(job, profile or _profile(), semantic, implied)["score"]
+
+
+def _pay(low, high, **changes):
+    fields = {"quote": "RAL", "confidence": 0.9, "min": low, "max": high, "currency": "EUR"}
+    return Salary(**(fields | {"period": "year", "gross_net": "gross"} | changes))
+
+
+def _required(language, level=None, required="required"):
+    return SpokenLanguage(quote=language, confidence=0.8, language=language, level=level, required=required)
+
+
+def test_with_only_skills_known_the_score_is_the_skill_fit():
+    job = _job("Ruby on Rails, Go, PostgreSQL.")
+    fit, matched, missing = rank.keyword_match(job, _profile().skills)
+    assert _score(job) == round(100 * fit)
+    assert rank.score(job, _profile(), None, False) | {"score": 0} == {
+        "score": 0,
+        "matched_skills": ["PostgreSQL", "Ruby"],
+        "missing_skills": ["Go"],
+    }
+
+
+def test_unknowns_neither_add_nor_subtract():
+    unknown = _score(_job("Ruby."))
+    paid = _score(_job("Ruby.", Extraction(salary=_pay(50000, 60000))), _profile(salary_floor=FLOOR))
+    low = _score(_job("Ruby.", Extraction(salary=_pay(30000, 40000))), _profile(salary_floor=FLOOR))
+    assert low < unknown < paid
+    no_floor = _score(_job("Ruby.", Extraction(salary=_pay(30000, 40000))))
+    languages_unknown = _score(_job("Ruby.", Extraction(spoken_languages=[_required("de")])))
+    assert no_floor == languages_unknown == unknown
+
+
+def test_semantic_fit_is_half_the_skill_part():
+    job = _job("Ruby.")
+    keyword = rank.keyword_match(job, _profile().skills)[0]
+    assert _score(job, semantic=1.0) == round(100 * (keyword + 1.0) / 2)
+
+
+def test_the_preferred_stack_raises_the_score_in_its_order():
+    preferred = _profile(skills=frozenset(), preferred_stack=["ruby", "elixir", "python"])
+    scores = [_score(_job(text), preferred) for text in ("Rails.", "Phoenix.", "Django.", "Java.")]
+    assert scores == sorted(scores, reverse=True) and len(set(scores)) == 4
+    assert scores[0] - scores[3] == rank.PREFERRED_POINTS
+
+
+@pytest.mark.parametrize(
+    ("wanted", "mode", "fit"),
+    [
+        ("remote", "remote", 1.0),
+        ("any", "remote", 1.0),
+        (None, "remote", None),
+        ("remote", "onsite", 0.0),
+        ("onsite", "remote", 0.0),
+        ("hybrid", "remote", 1.0),
+        ("onsite", "unknown", None),
+        ("onsite", "onsite", None),
+    ],
+)
+def test_location_fit_by_work_mode(wanted, mode, fit):
+    assert rank.location_fit(_job(remote=mode), _profile(remote=wanted)) == fit
+
+
+@pytest.mark.parametrize(
+    ("pay", "fit"),
+    [
+        (_pay(50000, 60000), 1.0),
+        (_pay(30000, 40000), 0.0),
+        (_pay(40000, 50000), 0.5),
+        (_pay(50000, None), 1.0),
+        (_pay(40000, None), None),
+        (_pay(None, 40000), 0.0),
+        (_pay(None, 50000), None),
+        (_pay(50000, 60000, gross_net="net"), None),
+        (_pay(50000, 60000, gross_net=None), None),
+        (_pay(50000, 60000, gross_net=None, ral=True), 1.0),
+        (_pay(50000, 60000, gross_net=None, pay_basis="employee_gross", pay_basis_assumed=True), 1.0),
+        (_pay(50000, 60000, pay_basis="freelance_fee"), None),
+        (_pay(3000, 4000, period="month"), None),
+        (_pay(50000, 60000, currency="USD"), None),
+        (_pay(50000, 60000, doubtful=True), None),
+        (None, None),
+    ],
+)
+def test_salary_fit_compares_yearly_gross_pay_in_the_floor_currency(pay, fit):
+    assert rank.salary_fit(pay, FLOOR) == fit
+
+
+def test_no_floor_no_salary_fit():
+    assert rank.salary_fit(_pay(50000, 60000), None) is None
+
+
+def test_required_languages_count_at_their_level():
+    spoken = _profile(spoken={"it": "native", "en": "B2"})
+    fit = rank.language_fit
+    assert fit(Extraction(spoken_languages=[_required("en", "B2")]), False, spoken) == 1.0
+    assert fit(Extraction(spoken_languages=[_required("en", "C1")]), False, spoken) == 0.0
+    assert fit(Extraction(spoken_languages=[_required("it", "C2"), _required("de")]), False, spoken) == 0.5
+    assert fit(Extraction(spoken_languages=[_required("de", required="optional")]), False, spoken) is None
+    assert fit(Extraction(spoken_languages=[_required("de", required="unknown")]), False, spoken) is None
+
+
+def test_implied_italian_lowers_the_language_part_only_without_italian():
+    extraction = Extraction()
+    english = _profile(spoken={"en": "C1"})
+    assert rank.language_fit(extraction, True, english) == rank.IMPLIED_LANGUAGE_FIT
+    assert rank.language_fit(extraction, True, _profile(spoken={"it": "B2"})) is None
+    assert rank.language_fit(extraction, False, english) is None
+    assert _score(_job("Ruby."), english, implied=True) < _score(_job("Ruby."), english)
+
+
+def test_evergreen_ranks_lower():
+    evergreen = Extraction(evergreen=Stated[bool](value=True, quote="candidatura spontanea", confidence=0.9))
+    vacancy = Extraction(evergreen=Stated[bool](value=False, quote="posizione", confidence=0.9))
+    assert _score(_job("Ruby.", evergreen)) == _score(_job("Ruby.", vacancy)) - rank.EVERGREEN_POINTS
+
+
+@pytest.mark.parametrize(("value", "raised"), [("l68_art1", True), ("l68_art18", True), ("open_also", False)])
+def test_reserved_posts_rank_higher_only_for_the_protected_category(value, raised):
+    reserved = Extraction(reserved_category=Stated(value=value, quote="L. 68/99", confidence=0.9))
+    plain = _score(_job("Ruby.", reserved))
+    protected = _score(_job("Ruby.", reserved), _profile(protected=True))
+    assert protected - plain == (rank.RESERVED_POINTS if raised else 0)
+    assert "protected" not in repr(_profile(protected=True))
+
+
+def test_the_score_stays_between_0_and_100():
+    evergreen = Extraction(evergreen=Stated[bool](value=True, quote="sempre aperta", confidence=0.9))
+    bottom = _profile(remote="remote", weights=REMOTE_WEIGHTS | {"skill": 0})
+    assert _score(_job("Ruby.", evergreen), bottom) == 0
+    top = _profile(preferred_stack=["ruby"], remote="remote")
+    assert _score(_job("Ruby, PostgreSQL.", remote="remote"), top, semantic=1.0) == 100
+
+
+@pytest.mark.parametrize(
+    ("remote", "weights"),
+    [
+        ("remote", "ranking.weights.remote"),
+        ("any", "ranking.weights.remote"),
+        (None, "ranking.weights.remote"),
+        ("onsite", "ranking.weights.onsite"),
+        ("hybrid", "ranking.weights.onsite"),
+    ],
+)
+def test_the_weight_set_follows_the_remote_preference(store, remote, weights):
+    profile = scoring.profile(store.conn, SearchFilters(remote=remote), set())
+    assert profile.weights == SETTINGS[weights].default
+    assert scoring.weights_name(remote) == weights
+
+
+def test_the_profile_reads_the_settings(store):
+    set_setting(store, "ranking.weights.onsite", {"skill": 1, "seniority": 0, "location": 0, "language": 0,
+                                                  "salary": 0}, "user")  # fmt: skip
+    for name, value in {
+        "spoken_languages": [{"language": "it", "level": "native"}],
+        "preferred_stack": ["Rails", "Elixir"],
+        "protected_category": "yes",
+        "salary_floor": FLOOR,
+    }.items():
+        set_setting(store, name, value, "user")
+    profile = scoring.profile(store.conn, SearchFilters(remote="onsite"), {"ruby"})
+    assert profile == rank.Profile(
+        weights={"skill": 1, "seniority": 0, "location": 0, "language": 0, "salary": 0},
+        skills=frozenset({"ruby"}),
+        preferred_stack=["ruby", "elixir"],
+        remote="onsite",
+        spoken={"it": "native"},
+        salary_floor=FLOOR,
+        protected=True,
+    )
+
+
+def _save(store, title, description, source_id):
+    job = Job(
+        source="lever", source_id=source_id, url=f"https://jobs.lever.co/x/{source_id}", title=title,
+        company=f"Company {source_id}", location="Milano", remote="onsite", description=description,
+    )  # fmt: skip
+    save_listings(
+        store.conn, Lever.info, [(dedupe_key(job, frozenset()), job)], "x", "2026-12-10T08:00:00+00:00"
+    )
+    return store.conn.execute("SELECT job_id FROM job_sources WHERE source_id = ?", (source_id,)).fetchone()[
+        0
+    ]
+
+
+@pytest.fixture
+def rails(ready):
+    import_resume(ready, str(RESUMES / "rails.md"))
+    rails_id = _save(ready, "Senior Backend Engineer", "Our stack: Ruby on Rails, PostgreSQL, Redis.", "r")
+    go_id = _save(ready, "Senior Backend Engineer", "Our stack: Go, gRPC, Kubernetes, Redis.", "g")
+    return ready, rails_id, go_id
+
+
+async def test_on_a_rails_resume_a_rails_job_outranks_a_go_job_of_the_same_seniority_and_city(rails):
+    store, rails_id, go_id = rails
+    rails_job, go_job = await match_job(store, rails_id), await match_job(store, go_id)
+    assert rails_job["set_aside"] is None and go_job["set_aside"] is None
+    assert rails_job["score"] > go_job["score"]
+    assert rails_job["matched_skills"] == ["PostgreSQL", "Redis", "Ruby"]
+    assert go_job["missing_skills"] == ["Go", "Kubernetes"]
+    assert current(store.conn, "skills") is not None  # prefilled from the resume, as a search does
+
+
+async def test_match_job_explains_flags_and_why_it_would_be_set_aside(rails):
+    store, rails_id, _ = rails
+    set_setting(store, "role_families", ["frontend"], "user")
+    found = await match_job(store, rails_id)
+    assert found["set_aside"] == "other role family"
+    assert isinstance(found["score"], int) and found["red_flags"] == []
+    with pytest.raises(SettingError, match="no job with id 999"):
+        await match_job(store, 999)
+
+
+def _candidate(job_id, description, flags=()):
+    return Candidate(_job(description, job_id=job_id, remote="remote"), flags=list(flags))
+
+
+def _context(store, filters):
+    return PipelineContext(store, filters, set(), _judge(store, filters, [], set()), [], {})
+
+
+async def test_the_stage_ranks_by_score_and_sets_aside_below_min_match(ready):
+    set_setting(ready, "skills", ["ruby", "postgresql"], "user")
+    candidates = [_candidate(1, "Go, Java."), _candidate(2, "Ruby, PostgreSQL."), _candidate(3, "Ruby, Go.")]
+    other = Candidate(_job("Ruby.", job_id=4), set_aside=Message.of("job.duplicate", "duplicate"))
+    ctx = _context(ready, SearchFilters(min_match=40))
+    out = await scoring.score_stage([*candidates, other], ctx)
+    assert [c.job["id"] for c in out] == [2, 3, 1, 4]
+    assert out[2].set_aside == Message.of("job.below_match_threshold", "match below {floor}", floor=40)
+    assert out[2].score["score"] < 40 <= out[1].score["score"]
+    assert out[3].score  # a job set aside earlier is scored too, for match_job and list_filtered
+    assert ctx.ranking == {"model": "off", "semantic": "off", "weights": "ranking.weights.remote"}
+
+
+async def test_the_stage_reads_the_implied_italian_flag(ready):
+    set_setting(ready, "spoken_languages", [{"language": "en", "level": "C1"}], "user")
+    flag = Message.of("job.italian_likely_required", "Italian likely required, not stated")
+    out = await scoring.score_stage(
+        [_candidate(1, "Ruby."), _candidate(2, "Ruby.", [flag])], _context(ready, SearchFilters())
+    )
+    assert [c.job["id"] for c in out] == [1, 2]
+    assert out[0].score["score"] > out[1].score["score"]
+
+
+async def test_scoring_runs_without_the_embeddings_extra(ready, monkeypatch):
+    monkeypatch.setitem(sys.modules, "fastembed", None)
+    out = await scoring.score_stage([_candidate(1, "Ruby.")], _context(ready, SearchFilters()))
+    assert out[0].score["score"] > 0
+
+
+def test_min_match_is_a_percentage():
+    with pytest.raises(ValueError, match="less than or equal to 100"):
+        SearchFilters(min_match=101)
+
+
+def test_save_and_get_profile_with_provenance(ready):
+    result = save_profile(ready, {"preferred_stack": ["Rails"], "remote": "nope", "colour": "red"}, None)
+    assert result["refused"].keys() == {"remote", "colour"}
+    assert "not a profile field" in result["refused"]["colour"]
+    profile = result["profile"]
+    assert profile["preferred_stack"] == {"value": ["ruby"], "layer": "global", "source": "user"}
+    assert profile["remote"] == {"value": "any", "layer": "global", "source": "user"}
+    assert profile["deal_breakers"] == {"value": None, "layer": "unknown", "source": "unknown"}
+    assert profile["driving_licence"] == {"value": None, "layer": "default", "source": "default"}
+    assert "sources.enabled" not in profile
+
+
+def test_a_profile_override_and_the_protected_category_stays_masked(ready, caplog):
+    caplog.set_level(logging.DEBUG)
+    create_profile(ready, "italy")
+    save_profile(ready, {"protected_category": "yes", "remote": "onsite"}, "italy")
+    view = get_profile(ready.conn, "italy")
+    assert view["protected_category"] == {"value": "set", "layer": "profile:italy", "source": "user"}
+    assert view["remote"]["layer"] == "profile:italy"
+    assert get_profile(ready.conn, None)["protected_category"]["value"] == "not set"
+    assert "yes" not in caplog.text
+
+
+async def test_profile_and_match_tools_over_mcp(rails):
+    store, rails_id, _ = rails
+    async with Client(build_server()) as client:
+        saved = await client.call_tool("save_profile", {"fields": {"preferred_stack": ["ruby"]}})
+        assert saved.structured_content["refused"] == {}
+        got = await client.call_tool("get_profile", {})
+        assert got.structured_content["preferred_stack"]["value"] == ["ruby"]
+        matched = await client.call_tool("match_job", {"job_id": rails_id})
+        assert matched.structured_content["matched_skills"] == ["PostgreSQL", "Redis", "Ruby"]
+        missing = await client.call_tool("match_job", {"job_id": 999})
+        assert missing.is_error
+        unknown = await client.call_tool("get_profile", {"profile": "nobody"})
+        assert unknown.is_error
+
+
+@respx.mock
+async def test_search_sorts_by_match_or_date_and_sets_aside_below_min_match(ready):
+    mock_sources(respx.mock)
+    by_match = await search_jobs(ready, SearchFilters())
+    scores = [job["score"] for job in by_match["jobs"]]
+    assert scores == sorted(scores, reverse=True)
+    by_date = await search_jobs(ready, SearchFilters(sort="date"))
+    ages = {job["id"]: age_day(job) for job in load_jobs(ready.conn, {row["id"] for row in by_date["jobs"]})}
+    shown = [ages[row["id"]] for row in by_date["jobs"]]
+    assert shown == sorted(shown, reverse=True) and by_date["total"] == by_match["total"]
+    strict = await search_jobs(ready, SearchFilters(min_match=max(scores)))
+    below = sum(score < max(scores) for score in scores)
+    assert strict["set_aside"][f"match below {max(scores)}"] == below
+    assert strict["total"] == by_match["total"] - below

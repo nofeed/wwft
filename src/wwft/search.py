@@ -12,7 +12,7 @@ from typing import Any, get_args
 
 import httpx
 
-from wwft import __version__, config, embeddings, jobs, lists, pipeline, rank
+from wwft import __version__, config, jobs, lists, pipeline
 from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
@@ -38,8 +38,9 @@ from wwft.packs import (
     wanted_locations,
     with_subfamilies,
 )
-from wwft.pipeline import Candidate, PipelineContext, set_aside_counts, stage
-from wwft.resume import latest_resume_text
+from wwft.pipeline import STAGE_ORDER, Candidate, PipelineContext, set_aside_counts, stage
+from wwft.rank import ACCEPTED_WORK_MODES
+from wwft.scoring import score_stage
 from wwft.settings import (
     SETTINGS,
     SettingError,
@@ -70,10 +71,10 @@ from wwft.sources import (
 
 SOURCE_TIMEOUT_SECONDS = 10  # one request
 SOURCE_TOTAL_SECONDS = 20  # all of a source's requests: after it, an adapter returns what it has
-ACCEPTED_WORK_MODES = {"onsite": {"onsite", "hybrid"}, "remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
 COMPANY_BOARDS = "company boards"
 NO_COVERAGE = "no coverage declared"
 FILTER_FIELDS: tuple[Filter, ...] = get_args(Filter)
+SCORED = STAGE_ORDER[: STAGE_ORDER.index("score") + 1]  # match_job stops before verify
 log = logging.getLogger(__name__)
 
 
@@ -503,47 +504,6 @@ def _check_families(filters: SearchFilters, families: list[RoleFamily]) -> None:
         )
 
 
-async def _semantic(
-    store: Store, kept: list[dict[str, Any]], wanted: list[RoleFamily]
-) -> tuple[dict[int, float], dict[str, str]]:
-    """Closeness to your resume and, by title, to your own role families; each scaled within these results.
-
-    Titles alone place a job in a family far better than title plus description, where the opening
-    boilerplate drowns the role (tested on 213 real titles: 12 of 14 labelled ones right versus 1).
-    """
-    name = current(store.conn, "ranking.embedding_model")
-    text = latest_resume_text(store)
-    if name == embeddings.OFF or not text or not kept:
-        return {}, {"model": name, "semantic": "off" if name == embeddings.OFF else "no resume or no jobs"}
-    try:
-        resume = await asyncio.to_thread(embeddings.resume_vector, name, store.paths.cache_dir, text)
-        vectors = await embeddings.job_vectors(store.conn, name, store.paths.cache_dir, kept)
-        family_fit = await asyncio.to_thread(_family_fit, store, name, kept, wanted)
-    except embeddings.MODEL_ERRORS as exc:
-        return {}, {"model": name, "semantic": f"unavailable ({type(exc).__name__}): skills and date only"}
-    resume_fit = rank.scaled({job_id: float(vector @ resume) for job_id, vector in vectors.items()})
-    if not family_fit:
-        return resume_fit, {"model": name, "semantic": "on"}
-    return {job_id: (fit + family_fit[job_id]) / 2 for job_id, fit in resume_fit.items()}, {
-        "model": name,
-        "semantic": "on, with role-family fit",
-    }
-
-
-def _family_fit(
-    store: Store, name: str, kept: list[dict[str, Any]], wanted: list[RoleFamily]
-) -> dict[int, float]:
-    if not wanted:
-        return {}
-    family_vectors = embeddings.encode(
-        name, store.paths.cache_dir, [embeddings.family_text(f, name) for f in wanted]
-    )
-    passage = embeddings.passage_prefix(name)
-    titles = embeddings.encode(name, store.paths.cache_dir, [passage + job["title"] for job in kept])
-    closest = (titles @ family_vectors.T).max(axis=1)
-    return rank.scaled({job["id"]: float(fit) for job, fit in zip(kept, closest, strict=True)})
-
-
 def _markets_or_ask(store: Store) -> list[MarketPack]:
     packs = active_packs(store.conn)
     if packs:
@@ -702,19 +662,7 @@ async def _filters(candidates: list[Candidate], ctx: PipelineContext) -> list[Ca
     return candidates
 
 
-@stage("score")
-async def _score(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
-    passed = [c for c in candidates if not c.set_aside]
-    wanted_ids = with_subfamilies(ctx.filters.role_families or [], ctx.families)
-    wanted = [family for family in ctx.families if family.id in wanted_ids]
-    # A lane replacing or wrapping this stage must still set ctx.ranking and each passed Candidate.score.
-    semantic, ctx.ranking = await _semantic(ctx.store, [c.job for c in passed], wanted)
-    for c in passed:
-        c.score = rank.score(
-            c.job, ctx.judge.skills, semantic.get(c.job["id"], rank.NEUTRAL), ctx.judge.today
-        )
-    passed.sort(key=lambda c: c.score["score"], reverse=True)  # stable: newest first among equal scores
-    return passed + [c for c in candidates if c.set_aside]
+stage("score")(score_stage)
 
 
 @stage("present")
@@ -740,15 +688,10 @@ async def run_search(store: Store, requested: SearchFilters) -> tuple[SearchFilt
     ids = set().union(*by_scope.values())
     searched = {key: infos[key[0]].filters_for(key[1]) for key in served}
     queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
-    ctx = PipelineContext(
-        store,
-        filters,
-        ids,
-        _judge(store, filters, packs, queried),
-        families,
-        infos,
-    )
+    ctx = PipelineContext(store, filters, ids, _judge(store, filters, packs, queried), families, infos)
     candidates = await pipeline.run(ctx)
+    if filters.sort == "date":  # after verify, which takes the top N by score
+        candidates.sort(key=lambda c: jobs.age_day(c.job), reverse=True)
     kept = [c.row.output() for c in candidates if c.row]
     body = {
         "jobs": kept,
@@ -772,3 +715,25 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
             search_id, start, body = _load_page(store, requested.cursor)
             return _page(search_id, start, requested.limit, body)
         return first_page(store, *await run_search(store, requested))
+
+
+async def match_job(store: Store, job_id: int) -> dict[str, Any]:
+    """One stored job scored under your preferences, with its red flags and why it would be set aside."""
+    with using(layers_for(store.conn, None)):
+        packs = _markets_or_ask(store)
+        prefill_skills(store)
+        filters, _ = _apply_preferences(store, SearchFilters())
+        judge = _judge(store, filters, packs, set())
+        ctx = PipelineContext(store, filters, {job_id}, judge, all_families(packs), installed_infos())
+        found = await pipeline.run(ctx, SCORED)
+    if not found:
+        raise SettingError(t("match.no_job", "no job with id {job_id}", job_id=job_id))
+    (candidate,) = found
+    return {
+        "job_id": job_id,
+        "title": candidate.job["title"],
+        "company": candidate.job["company"],
+        **candidate.score,
+        "red_flags": [flag.render() for flag in candidate.flags],
+        "set_aside": candidate.set_aside.render() if candidate.set_aside else None,
+    }

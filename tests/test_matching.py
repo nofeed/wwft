@@ -1,5 +1,5 @@
 import sys
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
 import respx
@@ -77,7 +77,11 @@ async def test_the_python_job_ranks_above_a_go_heavy_one(python_resume):
     assert order.index("Company 2") < order.index("Company 5")
     python_job = next(job for job in result["jobs"] if job["company"] == "Company 2")
     assert python_job["matched_skills"] == ["PostgreSQL", "Python"]
-    assert result["ranking"] == {"model": embeddings.DEFAULT_MODEL, "semantic": "on, with role-family fit"}
+    assert result["ranking"] == {
+        "model": embeddings.DEFAULT_MODEL,
+        "semantic": "on, with role-family fit",
+        "weights": "ranking.weights.remote",
+    }
 
 
 async def test_skills_are_prefilled_from_the_stored_resume(python_resume):
@@ -173,13 +177,13 @@ async def test_own_skills_are_never_overwritten(python_resume):
 async def test_ranking_without_the_model(python_resume, fake_model):
     set_setting(python_resume, "embedding_model", "off", "user")
     result = await _search(python_resume)
-    assert result["ranking"] == {"model": "off", "semantic": "off"}
+    assert result["ranking"] == {"model": "off", "semantic": "off", "weights": "ranking.weights.remote"}
     assert fake_model == []
 
 
-async def test_an_unloadable_model_falls_back_to_skills_and_date(python_resume, offline_model):
+async def test_an_unloadable_model_falls_back_to_keyword_skills(python_resume, offline_model):
     result = await _search(python_resume)
-    assert result["ranking"]["semantic"] == "unavailable (OSError): skills and date only"
+    assert result["ranking"]["semantic"] == "unavailable (OSError): keyword skills only"
     assert result["total"] == 3
 
 
@@ -237,22 +241,6 @@ def test_ranking_is_off_by_default_and_a_model_needs_the_extra(store, monkeypatc
     assert set_setting(store, "embedding_model", "off", "user").value == "off"
     with pytest.raises(SettingError, match=r"pip install 'wwft\[embeddings\]'"):
         set_setting(store, "embedding_model", embeddings.DEFAULT_MODEL, "user")
-
-
-@pytest.mark.parametrize(("age", "expected"), [(0, 1.0), (14, 1.0), (67, 0.5), (120, 0.0), (400, 0.0)])
-def test_recency(age, expected):
-    today = date(2026, 11, 27)
-    assert rank.recency((today - timedelta(days=age)).isoformat(), today) == pytest.approx(expected)
-
-
-def test_a_job_with_no_stated_date_ages_from_its_first_sighting():
-    today = date(2026, 11, 27)
-    job = {"title": "x", "description": "", "company": None, "posted_at": None, "updated_at": None}
-    fresh = rank.score(job | {"first_seen_at": "2026-11-27T08:00:00+00:00"}, set(), rank.NEUTRAL, today)
-    stale = rank.score(job | {"first_seen_at": "2026-01-02T08:00:00+00:00"}, set(), rank.NEUTRAL, today)
-    assert fresh["score"] - stale["score"] == round(100 * rank.RECENCY)
-    stated_later = job | {"posted_at": "2026-11-27", "first_seen_at": "2026-01-02T08:00:00+00:00"}
-    assert rank.score(stated_later, set(), rank.NEUTRAL, today) == stale
 
 
 def test_scaled_is_neutral_without_spread():

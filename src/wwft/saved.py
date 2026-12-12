@@ -7,10 +7,19 @@ from typing import Any
 
 from wwft.contracts import SearchFilters
 from wwft.db import now, set_meta
-from wwft.layers import ACTIVE_PROFILE_KEY, LayerError, check_layer, layers_for, using
+from wwft.layers import (
+    ACTIVE_PROFILE_KEY,
+    GLOBAL,
+    LayerError,
+    check_layer,
+    field_key,
+    layers_for,
+    split_key,
+    using,
+)
 from wwft.messages import t
 from wwft.search import first_page, run_search
-from wwft.settings import PREFERENCES, Store, resolve
+from wwft.settings import PREFERENCES, PROFILE_FIELDS, SETTINGS, Setting, Store, resolve, set_settings
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
@@ -98,8 +107,35 @@ async def run_saved_search(store: Store, name: str, only_new: bool) -> dict[str,
         return page
 
 
+def _effective(
+    conn: sqlite3.Connection, specs: list[Setting], profile: str | None, search: str | None
+) -> list[tuple[Setting, str, Any, str]]:
+    with using(layers_for(conn, profile, search)):
+        return [(spec, *resolve(conn, spec.name)) for spec in specs]
+
+
 def get_config(conn: sqlite3.Connection, profile: str | None, search: str | None) -> dict[str, Any]:
     """Every setting's effective value and the layer it comes from, as a search under these layers sees it."""
-    with using(layers_for(conn, profile, search)):
-        found = [(spec, *resolve(conn, spec.name)) for spec in PREFERENCES]
-    return {spec.name: {"value": spec.shown(value), "layer": layer} for spec, layer, value in found}
+    found = _effective(conn, PREFERENCES, profile, search)
+    return {spec.name: {"value": spec.shown(value), "layer": layer} for spec, layer, value, _ in found}
+
+
+def get_profile(conn: sqlite3.Connection, profile: str | None) -> dict[str, Any]:
+    """The profile fields as the named or active profile sees them, each with its layer and who set it."""
+    found = _effective(conn, [SETTINGS[name] for name in PROFILE_FIELDS], profile, None)
+    return {
+        spec.name: {"value": spec.shown(value), "layer": layer, "source": source}
+        for spec, layer, value, source in found
+    }
+
+
+def save_profile(store: Store, fields: dict[str, Any], profile: str | None) -> dict[str, Any]:
+    """Set the profile fields given, globally or as overrides of a named profile; null marks one unknown."""
+    layer = f"profile:{profile}" if profile else GLOBAL
+    check_layer(store.conn, layer)
+    other = [name for name in fields if name not in PROFILE_FIELDS]
+    message = "not a profile field; the fields are {fields}"
+    refused = {name: t("profile.unknown_field", message, fields=", ".join(PROFILE_FIELDS)) for name in other}
+    given = {field_key(layer, name): value for name, value in fields.items() if name in PROFILE_FIELDS}
+    refused |= {split_key(key)[1]: why for key, why in set_settings(store, given, "user").items()}
+    return {"refused": refused, "profile": get_profile(store.conn, profile)}

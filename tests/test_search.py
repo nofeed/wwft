@@ -76,7 +76,11 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     assert result["total"] == len(jobs) == 8
     scores = [job["score"] for job in result["jobs"]]
     assert scores == sorted(scores, reverse=True)
-    assert result["ranking"] == {"model": embeddings.OFF, "semantic": "off"}
+    assert result["ranking"] == {
+        "model": embeddings.OFF,
+        "semantic": "off",
+        "weights": "ranking.weights.remote",
+    }
     merged = jobs[("Senior Backend Engineer", "Prima Assicurazioni")]
     assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever"]
     assert merged["date"] == "created on Lever 2025-11-24"
