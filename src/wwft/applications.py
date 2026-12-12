@@ -124,10 +124,13 @@ class History:
 
     @staticmethod
     def _possible(app: dict[str, Any]) -> Message:
+        """A close title: of an application with no company, or of one at the agency that posted the job."""
+        values = {"date": jobs.short_day(app["applied_at"]), "title": app["title"]}
+        if app["company"]:
+            message = 'Possible duplicate: on {date} you applied to "{title}" at {agency}'
+            return Message.of("job.possible_duplicate_agency", message, agency=app["company"], **values)
         message = 'Possible duplicate: on {date} you applied to "{title}" (no company recorded)'
-        return Message.of(
-            "job.possible_duplicate", message, date=jobs.short_day(app["applied_at"]), title=app["title"]
-        )
+        return Message.of("job.possible_duplicate", message, **values)
 
 
 def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:

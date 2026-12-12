@@ -44,6 +44,7 @@ class ReasonCode(StrEnum):
     REQUIRED_LANGUAGE_UNKNOWN = "required_language_unknown"  # F
     WHITELISTED = "whitelisted"  # C: flag; soft filters and ranking respect it, hard filters do not
     POSSIBLE_DUPLICATE = "possible_duplicate"  # C: a close title of an application with no company
+    POSSIBLE_DUPLICATE_AGENCY = "possible_duplicate_agency"  # C, E: a close title at the posting agency
     SOURCES_DISAGREE = "sources_disagree"
     REGION_UNRECOGNISED = "region_unrecognised"
     HYBRID_OPTION = "hybrid_option"
