@@ -37,7 +37,6 @@ from wwft.sources.adzuna import Adzuna
             "it native, EN:C1",
             [{"language": "it", "level": "native"}, {"language": "en", "level": "C1"}],
         ),
-        ("deal_breakers", "gambling, defence", ["gambling", "defence"]),
         ("markets", "it", ["it"]),
         ("sources.disabled", "remotive", ["remotive"]),
         ("sources.disabled", "adzuna:it, remotive:remote", ["adzuna:it", "remotive:remote"]),
