@@ -28,15 +28,8 @@
       "tariffa",
       "retributivo",
       "retributiva",
-      "retribuzione d'ingresso",
-      "retribuzione d’ingresso",
       "lordo annuo",
-      "netto mensile",
-      "lordo",
-      "lorda",
-      "netto",
-      "netta",
-      "fisso"
+      "netto mensile"
     ],
     "lead": [
       "tra",
@@ -56,6 +49,8 @@
       "a partire",
       "oraria",
       "pari a",
+      "d'ingresso",
+      "d’ingresso",
       "lordo",
       "lorda",
       "netto",
@@ -98,8 +93,13 @@
       ],
       "hour": [
         "all'ora",
+        "all’ora",
         "/ora",
-        "l'ora"
+        "/ ora",
+        "l'ora",
+        "l’ora",
+        "orari",
+        "orarie"
       ],
       "month": [
         "al mese",
@@ -141,6 +141,7 @@
     ],
     "not_pay_after": [
       "dipendenti",
+      "milioni",
       "mensilità",
       "mensilita",
       "esima",
@@ -188,8 +189,10 @@
       "tirocinio",
       "tirocini",
       "tirocinante",
-      "stage",
       "stagista"
+    ],
+    "internship_title": [
+      "stage"
     ],
     "freelance": [
       "P.IVA",

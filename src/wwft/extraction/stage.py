@@ -12,7 +12,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from wwft.db import now
-from wwft.extraction import Extraction, extract, listing_text, pay_country
+from wwft.extraction import Extraction, extract, listing_text
+from wwft.extraction.salary import pay_country
 from wwft.packs import installed_packs
 from wwft.pipeline import Candidate, PipelineContext
 

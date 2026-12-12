@@ -1,4 +1,5 @@
 import re
+import time
 from importlib import import_module
 
 import pytest
@@ -1147,3 +1148,131 @@ def test_a_job_without_a_country_follows_the_market_its_search_found_it_in(listi
 def test_workable_ads_pay_sentences(title, text, expected):
     pay = run(text, title=title).salary
     assert pay and (pay.min, pay.max, pay.period) == expected
+
+
+def test_parentheses_before_an_amount_read_in_linear_time():
+    started = time.perf_counter()
+    pay = run("RAL" + "( )" * 29 + "a 30.000 €").salary
+    assert time.perf_counter() - started < 0.1 and pay is None
+
+
+@pytest.mark.parametrize(
+    ("text", "amount"),
+    [
+        ("Orario fisso 9-18. RAL 30.000 €", 30000),
+        ("Orario fisso 9-18\nRetribuzione 1.500 € netti al mese", 1500),
+        ("Telefono fisso 02 1234567. Stipendio 1.500 € al mese", 1500),
+        ("Azienda con fatturato netto di 50.000.000 €. Retribuzione 1.500 € al mese", 1500),
+        ("Gruppo con utile netto 2.000.000 € nel 2025.\nStipendio: 1.600 € netti", 1600),
+        ("Offriamo RAL 30.000 €, premio di produzione lordo fino a 3.000 €", 30000),
+        ("Welfare netto 1.000 €. RAL 30.000 €", 30000),
+    ],
+)
+def test_a_gross_or_net_word_is_no_pay_word(text, amount):
+    pay = run(text).salary
+    assert pay and (pay.min, pay.max) == (amount, amount)
+
+
+@pytest.mark.parametrize("text", ["Peso netto 25 kg", "Premio lordo 3.000 € annui", "Compenso 3 milioni"])
+def test_a_weight_a_bonus_and_millions_are_not_pay(text):
+    assert run(text).salary is None
+
+
+def test_a_ral_takes_its_basis_from_its_own_sentence():
+    pay = run("Welfare netto 1.000 €. RAL 30.000 €").salary
+    assert pay and pay.pay_basis == "employee_gross"
+
+
+@pytest.mark.parametrize(
+    ("text", "period"),
+    [
+        ("Compenso 15 € orari", "hour"),
+        ("Retribuzione 9 euro lordi orari", "hour"),
+        ("Paga 10 euro l’ora", "hour"),
+        ("Paga 10 euro all’ora", "hour"),
+        ("Retribuzione 9 € / ora", "hour"),
+        ("Stipendio 1.500 € ora disponibile", None),
+        ("RAL 30.000 € l'ora di pranzo inclusa", "year"),
+        ("Abbonamento mensile ai mezzi, stipendio 1.500 €", None),
+        ("Retribuzione di 9.000 € (RAL part-time)", "year"),
+        ("Stipendio 1.500 € per 13 mensilità", None),
+    ],
+)
+def test_hour_words_a_ral_and_the_payment_count_after_the_amount(text, period):
+    pay = run(text).salary
+    assert pay and pay.period == period
+
+
+def test_mila_is_a_whole_word():
+    pay = run("RAL 35 milanesi").salary
+    assert pay and pay.min == 35
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Retribuzione riparametrata per 30 ore: 25",
+        "RAL riparametrata sulle ore effettivamente lavorate dal candidato nel corso del primo anno: 30k",
+    ],
+)
+def test_a_label_reaches_only_a_near_priced_amount(text):
+    assert run(text).salary is None
+
+
+def test_retribuzione_d_ingresso_leads_to_its_amount():
+    pay = run("Retribuzione d'ingresso 25.000 €").salary
+    assert pay and pay.min == 25000
+
+
+@pytest.mark.parametrize(
+    "footer",
+    ["P.IVA IT01234567890", "P.IVA IT 01234567890", "P.IVA n. 01234567890", "P.IVA e C.F. 01234567890"],
+)
+def test_a_vat_number_in_its_usual_forms_is_no_freelance_word(footer):
+    pay = run(f"30.000 € annui. {footer}").salary
+    assert pay and pay.pay_basis is None
+
+
+def test_a_freelance_word_reaches_the_amount_only_from_near_it():
+    far = "Collaborazione in partita IVA con un team giovane e dinamico in tutta Italia"
+    pay = run(f"{far} e compenso 2.000 € al mese").salary
+    assert pay and pay.pay_basis is None
+
+
+@pytest.mark.parametrize(("title", "basis"), [("Stage Operations", "stipend"), ("Operations", None)])
+def test_a_bare_stage_marks_an_internship_only_in_the_title(title, basis):
+    pay = run("Startup early stage. Rimborso spese 300 € al mese", title=title).salary
+    assert pay and pay.pay_basis == basis
+
+
+@pytest.mark.parametrize(
+    ("job", "basis"),
+    [
+        ({"listings": [{"scope": "satispay"}, {"scope": "it"}]}, ("employee_gross", True)),
+        ({"listings": [{"scope": "remote"}, {"scope": "it"}]}, ("employee_gross", True)),
+        ({"listings": [{"scope": "satispay"}], "location": "Milano"}, ("employee_gross", True)),
+        ({"listings": [{"scope": "satispay"}], "location": "Venice, CA"}, (None, False)),
+    ],
+)
+def test_a_job_takes_its_market_from_a_market_scope_then_its_location(job, basis):
+    pay = _pay("Salary: €30,000 a year", **job)
+    assert pay and (pay.pay_basis, pay.pay_basis_assumed) == basis
+
+
+def test_a_job_found_in_two_markets_takes_no_market_from_its_scopes(monkeypatch):
+    salary = import_module("wwft.extraction.salary")
+    (italy,) = salary.installed_packs()
+    salary._patterns.cache_clear()
+    try:
+        monkeypatch.setattr(
+            salary, "installed_packs", lambda: [italy, italy.model_copy(update={"country": "DE"})]
+        )
+        pay = _pay("Salary: €30,000 a year", listings=[{"scope": "it"}, {"scope": "de"}])
+        assert pay and pay.pay_basis is None
+    finally:
+        monkeypatch.undo()
+        salary._patterns.cache_clear()
+
+
+def test_a_bonus_named_gross_stays_a_bonus():
+    assert run("Premio lordo annuo 3.000 €").salary is None

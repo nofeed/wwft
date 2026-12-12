@@ -17,9 +17,8 @@ from wwft.extraction.profile import (
 )
 from wwft.extraction.region import region_restriction
 from wwft.extraction.requirements import primary_stack, skills
-from wwft.extraction.salary import salary
+from wwft.extraction.salary import pay_country, salary
 from wwft.extraction.spoken import spoken_languages
-from wwft.sources import REMOTE_SCOPE, market_of
 
 __all__ = ["Extraction", "clear_caches", "extract"]
 
@@ -73,12 +72,6 @@ def _pay_line(job: Mapping[str, Any]) -> str | None:
 def listing_text(job: Mapping[str, Any]) -> str:
     """The title and description, then the company and structured pay lines the text lacks."""
     return _with(_with(f"{job['title']}\n{job['description']}", _company_line(job)), _pay_line(job))
-
-
-def pay_country(job: Mapping[str, Any]) -> str | None:
-    """The job's country, else the market its search found it in: a pay convention is a market's."""
-    markets = (market_of(listing.get("scope") or REMOTE_SCOPE) for listing in job.get("listings", []))
-    return job.get("country") or next((m.upper() for m in markets if m != REMOTE_SCOPE), None)
 
 
 def extract(job: Mapping[str, Any]) -> Extraction:
