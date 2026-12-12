@@ -409,7 +409,7 @@ def test_save_and_get_profile_with_provenance(ready):
     profile = result["profile"]
     assert profile["preferred_stack"] == {"value": ["ruby"], "layer": "global", "source": "user"}
     assert profile["remote"] == {"value": "any", "layer": "global", "source": "user"}
-    assert profile["deal_breakers"] == {"value": None, "layer": "unknown", "source": "unknown"}
+    assert profile["spoken_languages"] == {"value": None, "layer": "unknown", "source": "unknown"}
     assert profile["driving_licence"] == {"value": None, "layer": "default", "source": "default"}
     assert "sources.enabled" not in profile
 
@@ -417,7 +417,9 @@ def test_save_and_get_profile_with_provenance(ready):
 def test_a_profile_override_and_the_protected_category_stays_masked(ready, caplog):
     caplog.set_level(logging.DEBUG)
     create_profile(ready, "italy")
-    save_profile(ready, {"protected_category": "yes", "remote": "onsite"}, "italy")
+    refused = save_profile(ready, {"protected_category": "yes", "remote": "onsite"}, "italy")["refused"]
+    assert refused.keys() == {"protected_category"} and "wwft set" in refused["protected_category"]
+    set_setting(ready, "profile:italy/protected_category", "yes", "user")  # the terminal path
     view = get_profile(ready.conn, "italy")
     assert view["protected_category"] == {"value": "set", "layer": "profile:italy", "source": "user"}
     assert view["remote"]["layer"] == "profile:italy"

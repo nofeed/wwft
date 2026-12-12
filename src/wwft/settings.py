@@ -422,7 +422,7 @@ PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
 # The profile (02): what save_profile and get_profile carry; the rest are search and app settings.
 PROFILE_FIELDS = (
     "role_families", "skills", "preferred_stack", "locations", "remote", "work_rights", "salary_floor",
-    "part_time_floor", "spoken_languages", "deal_breakers", "protected_category", "driving_licence",
+    "part_time_floor", "spoken_languages", "protected_category", "driving_licence",
     "own_car", "shifts_ok", "travel_ok",
 )  # fmt: skip
 
