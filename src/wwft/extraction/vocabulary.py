@@ -2,8 +2,8 @@
 
 Each installed market pack adds its language's words. Core keeps English, German, French and Spanish, and
 Italian only where it is not a word list: regex structure (agency client phrases, which T5 moves; "ha N
-anni"), contract words (T3 moves them), the "ad es" abbreviation core masks, spellings another core language
-shares (italiano, nativo, e, o, a, un, solo, non) and the ad-language stopwords.
+anni"), the "ad es" abbreviation core masks, spellings another core language shares (italiano, nativo, e, o,
+a, un, solo, non, freelance) and the ad-language stopwords.
 """
 
 import re
@@ -13,6 +13,7 @@ from typing import NamedTuple
 
 from wwft.languages import LANGUAGES
 from wwft.packs import (
+    ContractWords,
     LanguageWords,
     ProfileWords,
     RequirementWords,
@@ -54,6 +55,7 @@ class Vocabulary(NamedTuple):
     requirement: RequirementWords
     language: LanguageWords
     profile: ProfileWords
+    contract: ContractWords
     resume: ResumeWords
     optional_words: str
     optional: re.Pattern[str]
@@ -87,6 +89,7 @@ def vocabulary() -> Vocabulary:
         requirement=requirement,
         language=language,
         profile=union_words(ProfileWords(), *(pack.profile_words for pack in packs)),
+        contract=union_words(ContractWords(), *(pack.contract_words for pack in packs)),
         resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),

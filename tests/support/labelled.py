@@ -19,7 +19,7 @@ PUBLIC = DIR / "listings.jsonl"
 LEGAL_FORMS = legal_forms(load_packs(["it"])) | {"se"}
 SCALARS = (
     "salary", "seniority_stated", "seniority_inferred", "min_experience_years", "ad_language",
-    "contract_type", "employer", "agency_name",
+    "working_time", "employer", "agency_name",
 )  # fmt: skip
 SALARY_PARTS = ("min", "max", "currency", "period", "gross_net", "ral")
 
@@ -89,8 +89,6 @@ def _said(name: str, found: Extraction) -> Any:
         return None
     if name == "salary":
         return tuple(getattr(item, part) for part in SALARY_PARTS)
-    if name == "contract_type":
-        return tuple(contract.value for contract in item)
     return company_key(item.value) if name in {"employer", "agency_name"} else item.value
 
 
@@ -100,8 +98,6 @@ def _labelled(name: str, labels: dict[str, Any]) -> Any:
         return None
     if name == "salary":
         return tuple(value[part] for part in SALARY_PARTS)
-    if name == "contract_type":
-        return (value,)
     return company_key(value) if name in {"employer", "agency_name"} else value
 
 
@@ -116,6 +112,17 @@ def _entries(found: Extraction, labels: dict[str, Any], name: str) -> tuple[dict
         {normalize(s.language): s.required for s in found.spoken_languages},
         {normalize(s["language"]): s["required"] for s in labels["spoken_languages"]},
     )
+
+
+def _score_contracts(
+    counts: dict[str, Counts], record_id: str, found: Extraction, labels: dict[str, Any]
+) -> None:
+    """Per contract value: found or not, overall and for each value alone."""
+    said = {contract.value for contract in found.contract_type}
+    label = {entry["value"] for entry in labels["contract_type"]}
+    for value in sorted(said | label):
+        for name in ("contract_type", f"contract_type.{value}"):
+            counts[name].add(record_id, value if value in said else None, value if value in label else None)
 
 
 def _score_entries(
@@ -144,6 +151,7 @@ def evaluate(records: list[dict[str, Any]]) -> tuple[dict[str, Counts], float]:
     for record, result in zip(records, found, strict=True):
         for name in SCALARS:
             counts[name].add(record["id"], _said(name, result), _labelled(name, record["labels"]))
+        _score_contracts(counts, record["id"], result, record["labels"])
         _score_entries(counts, record["id"], result, record["labels"])
     return counts, milliseconds
 
