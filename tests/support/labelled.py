@@ -85,10 +85,12 @@ def company_key(name: str) -> str:
 
 def _said(name: str, found: Extraction) -> Any:
     item = getattr(found, name)
-    if item is None:
+    if not item:
         return None
     if name == "salary":
         return tuple(getattr(item, part) for part in SALARY_PARTS)
+    if name == "contract_type":
+        return tuple(contract.value for contract in item)
     return company_key(item.value) if name in {"employer", "agency_name"} else item.value
 
 
@@ -98,6 +100,8 @@ def _labelled(name: str, labels: dict[str, Any]) -> Any:
         return None
     if name == "salary":
         return tuple(value[part] for part in SALARY_PARTS)
+    if name == "contract_type":
+        return (value,)
     return company_key(value) if name in {"employer", "agency_name"} else value
 
 

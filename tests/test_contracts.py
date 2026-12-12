@@ -149,7 +149,18 @@ def test_declared_defaults_are_the_ones_from_before_c0():
         "search.page_cache_minutes": 30, "remote.respect_region_restrictions": True,
         "remote.timezone_overlap_check": False, "work_mode.phrases": None, "sources.companies": [],
     }  # fmt: skip
-    assert {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT} == before
+    c0b = {
+        "part_time_floor": None, "driving_licence": None, "own_car": None, "shifts_ok": None,
+        "travel_ok": None, "protected_category": None, "salary.floor_tolerance_pct": 0,
+        "salary.assume_gross_annual": True, "filters.hide_evergreen": False, "location.max_commute_km": None,
+        "applications.reapply_after_days": 180, "applications.no_response_days": 30,
+        "ranking.weights.remote": {"skill": 50, "seniority": 20, "location": 15, "language": 10, "salary": 5},
+        "ranking.weights.onsite": {
+            "skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10,
+        },
+    }  # fmt: skip
+    assert {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT} == before | c0b
+    assert "freelance_floor" not in SETTINGS  # R4
     assert SETTINGS["sources.max_wait_seconds"].default == 2.0
     assert SETTINGS["search.page_cache_minutes"].default == 30
 

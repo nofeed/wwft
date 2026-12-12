@@ -4,7 +4,7 @@ import re
 from functools import cache
 from itertools import islice
 
-from wwft.extraction.models import ContractType, Inferred, Seniority, Stated
+from wwft.extraction.models import Contract, ContractType, Inferred, Seniority, Stated
 from wwft.extraction.requirements import clause_bounds, headings, section_at
 from wwft.extraction.vocabulary import OPTIONAL, REQUIRED_WORDS, any_of
 from wwft.packs import installed_packs
@@ -46,15 +46,15 @@ _CONTRACT_WORD_LISTS: dict[ContractType, str] = {
         r"basis|employee)\b|"
         r"full[ -]time,? permanent|\bCDI\b|durée indéterminée|(?<=Contract: )permanent"
     ),
-    "fixed-term": (
+    "fixed_term": (
         r"fixed[- ]term|tempo determinato|(?<![a-z])befristet\w*|\bCDD\b|"
         r"(?<!\d)\d+[- ]months? contract(?! offer)|"
         r"duration: \d+(?: to \d+)? months?|durée déterminée"
     ),
-    "freelance": r"freelanc\w*|independent contractor|libero professionista|"
+    "freelance_vat": r"freelanc\w*|independent contractor|libero professionista|"
     r"(?<![\w-])contractor(?![\w-])|"
-    r"self-employed",
-    "b2b": r"\bb2b (?:contract|contractor|basis|engagement|collaboration|invoice)|partita iva|"
+    r"self-employed|"
+    r"\bb2b (?:contract|contractor|basis|engagement|collaboration|invoice)|partita iva|"
     r"\bp\.? ?iva\b",
     "internship": r"internship|tirocinio|stage extracurriculare|stagista|praktikum",
 }
@@ -143,10 +143,10 @@ def _stated_match(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
     return None if not found or any(_alternative(text, m) for m in found) else found[0]
 
 
-def contract_type(text: str) -> Stated[ContractType] | None:
+def contract_type(text: str) -> list[Contract]:
     """The one contract type the ad names; an ad naming two, or offering it as an alternative, states none."""
     found = {kind: m[0] for kind, p in _CONTRACT_WORDS.items() if (m := _stated_match(p, text))}
     if len(found) != 1:
-        return None
+        return []
     ((kind, quote),) = found.items()
-    return Stated(value=kind, quote=quote, confidence=CONFIDENCE)
+    return [Contract(value=kind, quote=quote, confidence=CONFIDENCE)]
