@@ -278,6 +278,10 @@
         "dirigente"
       ],
       "executive": [
+        "vice direttore generale",
+        "vicedirettore generale",
+        "vice direttrice generale",
+        "vicedirettrice generale",
         "direttore generale",
         "direttrice generale",
         "amministratore delegato",
@@ -325,20 +329,29 @@
     "evidence": {
       "entry": [
         "alla prima esperienza",
-        "anche prima esperienza"
+        "anche prima esperienza",
+        "neolaureato",
+        "neolaureata",
+        "neolaureati",
+        "neolaureate"
       ]
     },
     "not_levels": [
       "quadro elettrico"
     ],
     "level_owners": [
-      "del",
-      "della",
-      "dello",
-      "di"
+      "assistente del",
+      "assistente della",
+      "assistente dello",
+      "segretaria del",
+      "segretaria della",
+      "segretario del",
+      "segretario della"
     ],
     "level_labels": [
-      "livello"
+      "livello",
+      "livello di seniority",
+      "livello di esperienza"
     ],
     "years": [
       "anni",

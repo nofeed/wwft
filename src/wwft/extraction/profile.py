@@ -8,7 +8,7 @@ from typing import NamedTuple, cast, get_args
 
 from wwft.extraction.models import Contract, ContractType, Inferred, Stated
 from wwft.extraction.requirements import BULLETS, clause_bounds, headings, section_at
-from wwft.extraction.vocabulary import any_of, named_groups, negated, vocabulary
+from wwft.extraction.vocabulary import any_of, named_groups, negator_before, vocabulary
 from wwft.packs import Seniority, installed_packs
 from wwft.rank import without_company
 
@@ -16,7 +16,7 @@ _WORD = r"(?<![\w-]){}(?![\w-])"
 _LEVEL_WORDS: dict[Seniority, str] = {
     # "Stage" is intern closing the title, before ":" or ")", or opening it before a separator.
     "intern": r"intern|internship|werkstudent(?:in)?|working student|praktikant(?:in)?|praktikum|"
-    r"stage(?=\s*(?:[):]|$))|^stage(?=\s*(?:[-–|(]))",
+    r"stage(?=\s*(?:[):]|$))|^\s*stage(?=\s*(?:[-–|(]))",
     "entry": r"entry[- ]level|new grad(?:uate)?",
     "junior": r"junior|jr\.?",
     "mid": r"mid[- ]level|midlevel",
@@ -33,10 +33,10 @@ _DUTY_WORDS: dict[Seniority, str] = {
     r"(?:others|(?:more\s+)?junior|colleagues|team members|\w+\s+engineers)",
 }
 _DUTY_PARTS = ("required", "duties")
-_LEVEL_OWNERS = r"to(?: the)?"
+_LEVEL_OWNERS = r"(?:assistant|pa|ea)\s+to(?:\s+the)?"
 _EARLY: tuple[Seniority, ...] = ("intern", "entry", "junior")
 _MANAGEMENT: tuple[Seniority, ...] = ("manager", "director", "executive")
-_LEVEL_LABEL = r"seniority|level"
+_LEVEL_LABEL = r"(?:(?:seniority|job|experience|career)\s+)?level|seniority"
 _YEARS = r"years?|yrs?|jahre?n?|ans?"
 _EXPERIENCE_WORDS = r"experien|erfahrung|expérience|praxis|track record"
 _AGE = r"under|aged?|years? old"
@@ -131,7 +131,7 @@ def _patterns() -> _Patterns:
         duties=_word(named_groups(_by_level(_DUTY_WORDS, {}))),
         not_levels=_word(f"{'|'.join(roles.values())}|{any_of(words.not_levels)}|{owners}"),
         level_label=re.compile(
-            rf"^[{re.escape(BULLETS)}]*(?:{_LEVEL_LABEL}|{any_of(words.level_labels)})\s*[:\-]\s*([A-Za-z-]+)",
+            rf"^[{re.escape(BULLETS)}\d.)]*(?:{_LEVEL_LABEL}|{any_of(words.level_labels)})\s*[:\-]\s*([A-Za-z-]+)",
             re.IGNORECASE | re.MULTILINE,
         ),
         period_experience=re.compile(
@@ -169,8 +169,15 @@ def _one_level(found: dict[Seniority, str]) -> tuple[Seniority, str] | None:
 def seniority_stated(title: str, text: str, company: str | None) -> Stated[Seniority] | None:
     """A level word in the title, or else a "Level:" label in the text."""
     patterns = _patterns()
-    bare = patterns.not_levels.sub(lambda m: " " * len(m[0]), without_company(title, company))
-    found = _named(patterns.levels.finditer(bare))
+    bare = without_company(title, company)
+    masks = [m.span() for m in patterns.not_levels.finditer(bare)]
+    # A level word inside a longer role word or owner phrase states nothing ("Direttore Lavori"); a longer
+    # level phrase beats the role word inside it ("Vicedirettore Generale").
+    found = _named(
+        m
+        for m in patterns.levels.finditer(bare)
+        if not any(a <= m.start() and m.end() <= b and b - a > len(m[0]) for a, b in masks)
+    )
     if not found and (label := patterns.level_label.search(text)):
         found = _named(patterns.levels.finditer(label[1]))
     level = _one_level(found)
@@ -233,7 +240,7 @@ def seniority_inferred(
     ]
     evidence = [
         _named(patterns.roles.finditer(without_company(title, company))),
-        _named(m for m in sorted(wording, key=lambda m: m.start()) if not negated(text, m.start())),
+        _named(m for m in wording if not negator_before(text, m.start())),
         _by_years(years),
     ]
     level = _one_level(next((found for found in evidence if found), {}))

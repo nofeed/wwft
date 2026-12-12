@@ -96,7 +96,13 @@ def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
      ("Cablatore Quadro Elettrico", None), ("Stage Manager", None), ("Stage Technician", None),
      ("Stage (6 mesi) Marketing", "intern"), ("Stage - Marketing", "intern"), ("Stage | Marketing", "intern"),
      ("Pipeline Stage - Analyst", None), ("Shift Lead", None), ("Team Leader Customer Care", None),
-     ("Vice Direttore", None), ("Direttore di cantiere", None)],
+     ("Vice Direttore", None), ("Direttore di cantiere", None), ("Offerta di Stage", "intern"),
+     ("Posizione di Senior Developer", "senior"), ("Path to Senior Engineer", "senior"),
+     ("Chief Executive", "executive"),
+     ("New Grad Director", None), ("Stage – Marketing", "intern"), (" Stage - Marketing", "intern"),
+     ("Director’s Assistant", None), ("PA to the Chief Operating Officer", None),
+     ("Vice Direttore Generale", "executive"), ("Vicedirettore Generale", "executive"),
+     ("Direttore Punto Vendita", None), ("Direttore di sala", None)],
 )  # fmt: skip
 def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     found = run("", title).seniority_stated
@@ -108,7 +114,10 @@ def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     [("You will report at C-level: senior executives are your audience.", None),
      ("You will report at C level: senior executives are your audience.", None),
      ("Communicate at a high level - senior stakeholders", None), ("Level: Senior", "senior"),
-     ("Profile\n- Level: Junior", "junior"), ("Livello: quadro", "manager")],
+     ("Profile\n- Level: Junior", "junior"), ("Livello: quadro", "manager"),
+     ("Seniority level: Director", "director"), ("1. Level: Senior", "senior"),
+     ("Job Level: Senior", "senior"),
+     ("Livello di esperienza: Junior", "junior")],
 )  # fmt: skip
 def test_a_level_label_opens_a_line(text, level):
     found = run(text).seniority_stated
@@ -130,6 +139,11 @@ def test_a_level_label_opens_a_line(text, level):
      ("Capi Reparto Montaggio", "", "lead"), ("Capo-reparto", "", "lead"),
      ("Supervisore di produzione", "", "lead"), ("Vice Direttore", "", "manager"),
      ("Vicedirettore", "", "manager"), ("Direttore Lavori", "", "manager"),
+     ("Direttore Punto Vendita", "", "manager"), ("Direttore di sala", "", "manager"),
+     ("Supervisora di reparto", "", "lead"),
+     ("Commerciale", "Escluso chi è alla prima esperienza.", None),
+     ("Commerciale", "Ricerca in esclusiva per profili alla prima esperienza.", "entry"),
+     ("Consultant", "Stiamo cercando neolaureati in Economia.", "entry"),
      ("Commerciale", "Esclusi candidati alla prima esperienza.", None),
      ("Commerciale", "Non valutiamo chi è alla prima esperienza: richiesti 5 anni di esperienza.", "senior"),
      ("Engineer", "Our senior engineers mentor junior developers like you.", None),
@@ -591,6 +605,22 @@ def test_parse_number_tells_thousands_from_decimals():
 )
 def test_each_restriction_form_reads(text):
     assert run(text).region_restriction
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Non EU citizens must be based in Italy.",
+        "Remote (non-US): must be located in Europe",
+        "Non-negotiable: you must be based in Germany.",
+    ],
+)
+def test_a_negator_naming_a_bloc_or_a_hyphenated_non_keeps_the_restriction(text):
+    assert run(text).region_restriction
+
+
+def test_years_in_the_duties_part_are_not_experience_asked():
+    assert run("Il ruolo\n- Gestirai clienti con 10 anni di esperienza").min_experience_years is None
 
 
 def test_the_pack_phrases_flag_an_agency_post(monkeypatch):

@@ -26,7 +26,7 @@ _OPTIONAL_WORDS = (
     r"preferably|ideally|desirable|optional|would be great|deseable|von vorteil|w[üu]nschenswert"
 )
 _REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
-_NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b"
+_NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
 NEGATION_REACH = 40
 # Native-speaker wording, which counts as C2, and a CEFR level.
 _NATIVE = r"native(?: speaker)?|mother tongue|muttersprach\w*|langue maternelle|lengua materna|nativo"
@@ -101,7 +101,7 @@ def vocabulary() -> Vocabulary:
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
         native=f"{_NATIVE}|{any_of(language.native)}",
         negation=re.compile(
-            rf"(?:{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))[^.;\n]{{0,20}}$",
+            rf"(?:{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))(?P<rest>[^.;\n]{{0,20}})$",
             re.IGNORECASE,
         ),
         required_start=re.compile(
@@ -115,6 +115,6 @@ def vocabulary() -> Vocabulary:
     )
 
 
-def negated(text: str, start: int) -> bool:
-    """Whether a negator ("not", "non", "escluso") comes shortly before a position, in the same sentence."""
-    return bool(vocabulary().negation.search(text[max(0, start - NEGATION_REACH) : start]))
+def negator_before(text: str, start: int) -> re.Match[str] | None:
+    """A negator ("not", "non", "escluso") shortly before a position, in its sentence; `rest` follows it."""
+    return vocabulary().negation.search(text[max(0, start - NEGATION_REACH) : start])

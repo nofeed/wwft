@@ -175,8 +175,8 @@ class ProfileWords(BaseModel):
     levels: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     roles: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     evidence: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
-    # Title phrases holding a level word that names no level ("quadro elettrico"), and words before a
-    # level word that make it someone else's ("Segretaria del Direttore").
+    # Title phrases holding a level word that names no level ("quadro elettrico"), and an assistant's
+    # words before a level word that make it someone else's ("Segretaria del Direttore").
     not_levels: list[NonEmpty] = Field(default_factory=list)
     level_owners: list[NonEmpty] = Field(default_factory=list)
     level_labels: list[NonEmpty] = Field(default_factory=list)

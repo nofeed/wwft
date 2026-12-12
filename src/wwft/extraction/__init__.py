@@ -79,7 +79,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
 
     No reader sees the company line; the structured pay line is read only for the salary.
     """
-    title, description = job["title"], job["description"]
+    title, description = job["title"].strip(), job["description"]
     text, company = f"{title}\n{description}", company_name(job)
     employer, agency = employer_and_agency(text, company)
     years = experience(text)
