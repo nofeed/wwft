@@ -12,7 +12,7 @@ from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.db import inserted_id
 from wwft.messages import Message, t
-from wwft.packs import NonEmpty
+from wwft.packs import MarketPack, NonEmpty, city_name
 from wwft.pipeline import Candidate
 from wwft.settings import SettingError, Store, active_packs
 from wwft.skills import find_skills, taxonomy
@@ -35,7 +35,7 @@ class TrackApplication(BaseModel):
     job_id: int | None = None
     company: str | None = None
     title: NonEmpty | None = None
-    location: str | None = None  # by job_id, the job's
+    location: str | None = None  # part of the name; by job_id, the job's
     status: Status | None = None
     applied_at: date | None = None
     channel: Channel | None = None
@@ -59,6 +59,10 @@ def employer_forms(conn: sqlite3.Connection) -> frozenset[str]:
     return legal_forms(active_packs(conn))
 
 
+def city(location: str | None, packs: list[MarketPack]) -> str:
+    return normalize(city_name(location, packs))
+
+
 def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     rows = conn.execute("SELECT * FROM applications ORDER BY applied_at DESC, id DESC").fetchall()
     return [dict(row) for row in rows]
@@ -74,8 +78,11 @@ def _day(applied_at: str | None) -> str:
 class History:
     """Applications indexed by employer, so each job is compared with its own employer's only."""
 
-    def __init__(self, applications: list[dict[str, Any]], forms: frozenset[str]) -> None:
+    def __init__(
+        self, applications: list[dict[str, Any]], forms: frozenset[str], packs: list[MarketPack]
+    ) -> None:
         self.forms = forms
+        self.packs = packs
         self._titles: dict[str, tuple[frozenset[str], frozenset[str]]] = {}  # per search: words, stack
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
@@ -96,8 +103,12 @@ class History:
             and len(words & other) / len(words | other) >= TITLE_MATCH
         )
 
-    def _similar(self, job: dict[str, Any], apps: list[dict[str, Any]]) -> dict[str, Any] | None:
-        return next((app for app in apps if self.similar_titles(job["title"], app["title"])), None)
+    def _same_role(self, job: dict[str, Any], company: str) -> list[dict[str, Any]]:
+        return [
+            app
+            for app in self.by_employer.get(company, [])
+            if self.similar_titles(job["title"], app["title"])
+        ]
 
     def message(self, job: dict[str, Any]) -> tuple[Message, bool] | None:
         """Why a job matches your history, and whether that sets it aside.
@@ -109,15 +120,16 @@ class History:
         company = normalize_company(job["company"] or "", self.forms)
         if found := self.by_job.get(job["id"]):
             return self._already(found), True
-        apps = self.by_employer.get(company, []) if company else []
-        same_role = [app for app in apps if self.similar_titles(job["title"], app["title"])]
-        here = jobs.city(job["location"])
-        if found := next((app for app in same_role if here and jobs.city(app["location"]) == here), None):
+        same_role = self._same_role(job, company) if company else []
+        here = city(job["location"], self.packs)
+        if found := next(
+            (app for app in same_role if here and city(app["location"], self.packs) == here), None
+        ):
             return self._already(found), True
         if same_role:
             return self._elsewhere(same_role[0]), False
-        title_only = company and self._similar(job, self.by_employer.get("", []))
-        return (self._possible(title_only), False) if title_only else None
+        title_only = self._same_role(job, "") if company else []
+        return (self._possible(title_only[0]), False) if title_only else None
 
     @staticmethod
     def _already(app: dict[str, Any]) -> Message:
@@ -131,9 +143,8 @@ class History:
             )
         return Message.of("job.already_applied", "already applied on {date} via {via}", **values)
 
-    @staticmethod
-    def _elsewhere(app: dict[str, Any]) -> Message:
-        where = jobs.city_name(app["location"])
+    def _elsewhere(self, app: dict[str, Any]) -> Message:
+        where = city_name(app["location"], self.packs)
         return Message.of(
             "job.applied_same_role_elsewhere",
             "You applied to the same role{where} on {date}",
@@ -189,23 +200,27 @@ def _event(conn: sqlite3.Connection, application_id: int, **fields: str | None) 
     )
 
 
-def application_key(company: str | None, title: str, forms: frozenset[str]) -> tuple[str, str]:
-    return normalize(title), normalize_company(company or "", forms)
+def application_key(app: dict[str, Any], forms: frozenset[str], packs: list[MarketPack]) -> tuple[str, ...]:
+    """Employer, title and city: an application's name when it is not tracked by job."""
+    return (
+        normalize(app["title"]),
+        normalize_company(app["company"] or "", forms),
+        city(app["location"], packs),
+    )
 
 
-def find_application(
-    conn: sqlite3.Connection, job_id: int | None, company: str | None, title: str, forms: frozenset[str]
-) -> int | None:
-    """The application for this job, or else one with no job and the same employer and title; named
-    without a job_id, else the one job-linked application with them (several are refused)."""
+def find_application(conn: sqlite3.Connection, job_id: int | None, named: dict[str, Any]) -> int | None:
+    """The application for this job, or else one with no job and the same employer, title and city;
+    named without a job_id, else the one job-linked application with them (several are refused)."""
     if job_id is not None:
         row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
         if row:
             return int(row["id"])
-    key = application_key(company, title, forms)
-    same = [
-        app for app in load_applications(conn) if application_key(app["company"], app["title"], forms) == key
-    ]
+    packs = active_packs(conn)
+    forms = legal_forms(packs)
+    key = application_key(named, forms, packs)
+    same = [app for app in load_applications(conn) if application_key(app, forms, packs) == key]
+    company, title = named["company"], named["title"]
     if unlinked := [app for app in same if app["job_id"] is None]:
         return int(unlinked[0]["id"])
     if job_id is not None or not same:
@@ -263,27 +278,21 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
         raise SettingError(t("track.need_job", "give a job_id, or the title and company of the job"))
     given = {
         name: value.isoformat() if isinstance(value, date) else value
-        for name in (
-            "applied_at",
-            "channel",
-            "contact",
-            "resume_label",
-            "notes",
-            "next_action_at",
-            "location",
-        )
+        for name in ("applied_at", "channel", "contact", "resume_label", "notes", "next_action_at")
         if (value := getattr(update, name)) is not None
     }
+    named = {"company": company, "title": title, "location": update.location}
     with conn:
-        found = find_application(conn, update.job_id, company, title, employer_forms(conn))
+        found = find_application(conn, update.job_id, named)
         if found is None:
-            row = {"applied_at": date.today().isoformat(), **given}
-            row |= {"job_id": update.job_id, "company": company, "title": title, "via": via}
+            row = {"applied_at": date.today().isoformat(), **given, **named}
+            row |= {"job_id": update.job_id, "via": via}
             found = create_application(
                 conn, row | {"current_status": update.status or "applied"}, update.note
             )
         else:
-            given |= {"job_id": update.job_id} if update.job_id is not None else {}
+            linked = {"job_id": update.job_id, "location": update.location}
+            given |= linked if update.job_id is not None else {}
             _update(conn, found, given, update)
     return get_application(conn, found)
 

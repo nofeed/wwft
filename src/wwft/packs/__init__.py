@@ -359,10 +359,14 @@ def installed_packs() -> list[MarketPack]:
     return load_packs(sorted({entry.name for entry in entry_points(group=GROUP)}))
 
 
-def _parts(location: str) -> list[str]:
-    """Milano (MI), Lombardia -> [milano, lombardia]: comma, slash or " - " parts, without parentheses."""
+def _raw_parts(location: str) -> list[str]:
+    """Milano (MI), Lombardia -> [Milano, Lombardia]: comma, slash or " - " parts, without parentheses."""
     parts = re.split(r"[,/]|\s-\s", re.sub(r"\(.*?\)", " ", location))
-    return [normalize(part) for part in parts if part.strip()]
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _parts(location: str) -> list[str]:
+    return [normalize(part) for part in _raw_parts(location)]
 
 
 def _place(name: str, pack: MarketPack) -> Place | None:
@@ -416,6 +420,16 @@ def pack_place_name(location: str, packs: list[MarketPack]) -> list[str]:
     """The names of the places as their pack spells them (Milan -> Milano), or the location as given."""
     resolved = _resolved(location, packs)
     return [place.name for _, place in resolved] if resolved else [location]
+
+
+def city_name(location: str | None, packs: list[MarketPack]) -> str:
+    """The first city a location names, as its pack spells it ("Remote - Milan" -> Milano); else its first
+    part as written; "" for a blank one."""
+    parts = _raw_parts(location or "")
+    cities = (
+        place.name for part in parts for pack in packs if (place := _place(part, pack)) and place.region
+    )
+    return next(cities, parts[0] if parts else "")
 
 
 def all_families(packs: list[MarketPack]) -> list[RoleFamily]:

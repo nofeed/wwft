@@ -10,11 +10,11 @@ from wwft.applications import (
     Channel,
     application_key,
     create_application,
-    employer_forms,
     load_applications,
 )
 from wwft.claims import normalize
-from wwft.settings import Store
+from wwft.companies import legal_forms
+from wwft.settings import Store, active_packs
 
 COLUMNS = {
     "company": ("company", "company name", "employer", "azienda"),
@@ -116,14 +116,15 @@ def parse_history(content: str) -> tuple[list[dict[str, Any]], list[str]]:
 
 
 def import_history(store: Store, content: str) -> dict[str, Any]:
-    """Fill applications from `content`; one already there (same company and title) is skipped."""
+    """Fill applications from `content`; one already there (same company, title and city) is skipped."""
     entries, unreadable = parse_history(content)
-    forms = employer_forms(store.conn)
-    known = {application_key(app["company"], app["title"], forms) for app in load_applications(store.conn)}
+    packs = active_packs(store.conn)
+    forms = legal_forms(packs)
+    known = {application_key(app, forms, packs) for app in load_applications(store.conn)}
     added = 0
     with store.conn:
         for entry in entries:
-            key = application_key(entry["company"], entry["title"], forms)
+            key = application_key({"location": None} | entry, forms, packs)
             if key not in known:
                 known.add(key)
                 create_application(store.conn, {"applied_at": None} | entry, None)

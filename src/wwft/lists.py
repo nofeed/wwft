@@ -8,13 +8,13 @@ from pydantic import BaseModel
 
 from wwft import applications
 from wwft.claims import normalize, phrase_pattern
-from wwft.companies import normalize_company
+from wwft.companies import legal_forms, normalize_company
 from wwft.db import now
 from wwft.layers import ACTIVE, GLOBAL, check_layer, layers_for, using
 from wwft.messages import Message, t
 from wwft.packs import NonEmpty
 from wwft.pipeline import Candidate, PipelineContext
-from wwft.settings import SettingError, Store
+from wwft.settings import SettingError, Store, active_packs
 from wwft.sources import SourceInfo
 
 ListName = Literal["blacklist", "whitelist"]
@@ -168,9 +168,10 @@ def _blacklisted(entry: dict[str, Any]) -> Message:
 async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
     """Set aside blacklisted, already applied and duplicate jobs; flag whitelisted ones."""
     conn = ctx.store.conn
-    forms = applications.employer_forms(conn)
+    packs = active_packs(conn)
+    forms = legal_forms(packs)
     lists = get_lists(conn)
-    history = applications.History(applications.load_applications(conn), forms)
+    history = applications.History(applications.load_applications(conn), forms, packs)
     for candidate in candidates:
         if candidate.set_aside:  # an earlier stage's verdict stands
             continue

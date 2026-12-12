@@ -90,12 +90,8 @@ def dedupe_key(job: Job, legal_forms: frozenset[str]) -> str:
     return "|".join((normalize_company(job.company, legal_forms), normalize(job.title), city(job.location)))
 
 
-def city_name(location: str | None) -> str:
-    return _SPLIT.split(location or "", maxsplit=1)[0].strip()
-
-
 def city(location: str | None) -> str:
-    return normalize(city_name(location))
+    return normalize(_SPLIT.split(location or "", maxsplit=1)[0])
 
 
 def _fields(job: Job) -> dict[str, Any]:
