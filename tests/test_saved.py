@@ -82,7 +82,7 @@ def test_every_setting_resolves_through_global_profile_and_search(ready):
         "value": 2.0,
         "layer": "default",
     }
-    assert get_config(ready.conn, None, None)["deal_breakers"] == {"value": None, "layer": "unknown"}
+    assert get_config(ready.conn, None, None)["spoken_languages"] == {"value": None, "layer": "unknown"}
     set_setting(ready, "protected_category", "no", "user")
     assert get_config(ready.conn, None, None)["protected_category"] == {"value": "set", "layer": "global"}
     profile = set_setting(ready, "profile:italy/remote", "onsite", "user")
