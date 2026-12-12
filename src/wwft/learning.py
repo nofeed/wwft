@@ -1,7 +1,8 @@
 """R1 and G1: refusal reasons, the changes they propose, and the log of everything learned, with undo.
 
 A proposal changes nothing. Confirming applies it: a setting through the logged settings write with source
-`learned`, so `undo_change` and `revert_learning` share one path; a list entry through the list write.
+`learned`, a list entry through the list write, owned by its item. An item is active while its change is
+live; reverting writes the setting's previous value back, or deletes the entries the item owns.
 """
 
 import json
@@ -151,8 +152,8 @@ def _rule(conn: sqlite3.Connection, rule_id: int) -> sqlite3.Row:
 
 
 def _status(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
-    """proposed; once applied, active while its change is live (the setting still holds the learned value, or
-    it still owns a list entry), else reverted."""
+    """proposed; once applied, active while its change is live, else reverted. A setting is live while it
+    holds the learned value and no newer item learned that same value; a list item, while it owns an entry."""
     if row["status"] == "proposed":
         return "proposed"
     payload = json.loads(row["payload"])
@@ -160,7 +161,15 @@ def _status(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
         stored = conn.execute(
             "SELECT value FROM preferences WHERE field = ?", (payload["setting"],)
         ).fetchone()
-        live = stored is not None and json.loads(stored["value"] or "null") == payload["value"]
+        newer = conn.execute(
+            "SELECT 1 FROM learned_rules WHERE kind = 'setting' AND status = 'applied' AND id > ?2 "
+            "AND json_extract(payload, '$.setting') = json_extract(?1, '$.setting') "
+            "AND json_extract(payload, '$.value') = json_extract(?1, '$.value')",
+            (row["payload"], row["id"]),
+        ).fetchone()
+        live = (
+            stored is not None and json.loads(stored["value"] or "null") == payload["value"] and newer is None
+        )
     else:
         live = (
             conn.execute("SELECT 1 FROM list_entries WHERE learned_id = ?", (row["id"],)).fetchone()

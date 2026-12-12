@@ -647,16 +647,11 @@ def test_updating_by_name_after_tracking_by_job_updates_that_application_unless_
     applications.track(ready, TrackApplication(job_id=2))
     with pytest.raises(SettingError, match="2 jobs titled Dev at Acme"):
         applications.track(ready, TrackApplication(company="Acme", title="Dev", status="offer"))
-    applications.track(ready, TrackApplication(company="Acme", title="Dev"))  # no status: a new one
-    rows = ready.conn.execute("SELECT job_id, current_status FROM applications ORDER BY id").fetchall()
-    assert [tuple(r) for r in rows] == [(1, "interviewing"), (2, "applied"), (None, "applied")]
-
-
-def test_without_a_status_tracking_by_name_never_merges_into_a_job_linked_application(ready):
-    _job_with_listing(ready, 1, "Milano")
-    applications.track(ready, TrackApplication(job_id=1))
-    applications.track(ready, TrackApplication(company="Acme", title="Dev", notes="another posting"))
-    assert ready.conn.execute("SELECT count(*) FROM applications").fetchone()[0] == 2
+    with pytest.raises(SettingError, match="2 jobs titled Dev at Acme"):
+        applications.track(ready, TrackApplication(company="Acme", title="Dev", notes="call"))
+    applications.track(ready, TrackApplication(company="Acme", title="Ops"))  # nothing matches: a new one
+    rows = ready.conn.execute("SELECT job_id, title FROM applications ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [(1, "Dev"), (2, "Dev"), (None, "Ops")]
 
 
 def test_several_job_linked_matches_with_no_company_are_named_as_such(ready):
@@ -838,3 +833,53 @@ def test_a_repeated_kind_adds_to_its_list():
     assert groups("how")("company: Acme; company: Beta; keyword: a, b") == {
         "company": ["Acme", "Beta"], "keyword": ["a", "b"],
     }  # fmt: skip
+
+
+def test_notes_then_a_status_by_name_both_go_to_the_application_tracked_by_job(ready):
+    _job_with_listing(ready, 1, "Milano")
+    applications.track(ready, TrackApplication(job_id=1))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", notes="recruiter call Monday"))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", status="interviewing"))
+    rows = ready.conn.execute("SELECT job_id, current_status, notes FROM applications").fetchall()
+    assert [tuple(r) for r in rows] == [(1, "interviewing", "recruiter call Monday")]
+
+
+def test_only_the_newest_item_holding_the_current_value_is_active(ready):
+    first = refuse_for_pay(ready, [60000, 50000, 52000])["proposals"][0]
+    learning.confirm_learning(ready, first["id"])
+    set_setting(ready, "salary_floor", {"amount": 40000, "currency": "EUR"}, "user")
+    learning.record_refusal(ready, Refusal(job_id=3, reasons=["salary_too_low"]))
+    second = learning.list_learned(ready.conn, None, "setting")[-1]
+    learning.confirm_learning(ready, second["id"])
+    assert [r["status"] for r in learning.list_learned(ready.conn, None, "setting")] == ["reverted", "active"]
+    with pytest.raises(SettingError, match="already reverted"):
+        learning.revert_learning(ready, first["id"])
+    assert [r["id"] for r in learning.revert_learning(ready, "all")] == [second["id"]]
+    assert current(ready.conn, "salary_floor")["amount"] == 40000
+
+
+def test_revert_all_goes_newest_first(ready):
+    _first_job(ready)
+    company = learning.record_refusal(ready, Refusal(job_id=1, reasons=["company"]))["proposals"][0]
+    floor = refuse_for_pay(ready, [60000, 50000, 52000])["proposals"][0]
+    learning.confirm_learning(ready, company["id"])
+    report = learning.confirm_learning(ready, floor["id"])
+    assert report["diff"]["before"] == {"amount": 45000, "currency": "EUR"}
+    assert [r["id"] for r in learning.revert_learning(ready, "all")] == [floor["id"], company["id"]]
+
+
+def test_one_value_in_both_old_keys_is_announced_once(ready):
+    from wwft.db import pop_notices
+
+    _old_prefs(ready, deal_breakers='["toptal"]', platform_denylist='["toptal"]')
+    _migrate(ready)
+    (item,) = learning.list_learned(ready.conn, None, "migration")
+    assert item["what"] == "moved your old deal_breakers, platform_denylist into your blacklist: toptal"
+    assert pop_notices(ready.conn) == {"lists.migrated": ["toptal"]}
+
+
+def test_a_layer_where_nothing_moves_leaves_no_learning_item(ready):
+    _old_prefs(ready, deal_breakers='["!!!"]')
+    _migrate(ready)
+    assert ready.conn.execute("SELECT count(*) FROM learned_rules").fetchone()[0] == 0
+    assert learning.list_learned(ready.conn, None, None) == []

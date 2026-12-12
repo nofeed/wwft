@@ -232,8 +232,10 @@ def get_list(profile: str | None = None, search: str | None = None) -> dict[str,
 
 
 def track_application(application: TrackApplication) -> dict[str, Any]:
-    """Record an application, or update one: name the job by job_id (or company and title) and give what
-    changed. A new status is added to its history; a repost of an applied job is then set aside."""
+    """Record an application, or update one, and give what changed; a new status is added to its history and
+    a repost of an applied job is then set aside. With job_id, each job has its own application. By company
+    and title, the single matching application is updated (one with no job first, else the one tracked by
+    job; several are refused: name the job_id); only when nothing matches is a new one recorded."""
     return in_store(lambda store: applications.track(store, application))
 
 
