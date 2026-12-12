@@ -33,7 +33,8 @@ _DUTY_WORDS: dict[Seniority, str] = {
     r"(?:others|(?:more\s+)?junior|colleagues|team members|\w+\s+engineers)",
 }
 _DUTY_PARTS = ("required", "duties")
-_LEVEL_OWNERS = r"(?:assistant|pa|ea)\s+to(?:\s+the)?"
+# An assistant's title names the boss's level, not its own (ruling, 12 Dec).
+_ASSISTANTS = r"assistant|secretary|pa|ea"
 _EARLY: tuple[Seniority, ...] = ("intern", "entry", "junior")
 _MANAGEMENT: tuple[Seniority, ...] = ("manager", "director", "executive")
 _LEVEL_LABEL = r"(?:(?:seniority|job|experience|career)\s+)?level|seniority"
@@ -90,6 +91,7 @@ class _Patterns(NamedTuple):
     duties: re.Pattern[str]
     # Title words that hold a level word yet state no level of their own.
     not_levels: re.Pattern[str]
+    assistants: re.Pattern[str]
     level_label: re.Pattern[str]
     period_experience: re.Pattern[str]
     experience_words: re.Pattern[str]
@@ -119,17 +121,13 @@ def _patterns() -> _Patterns:
     ages = any_of(word for pack in installed_packs() for word in pack.age_words)
     levels = _by_level(_LEVEL_WORDS, words.levels)
     roles = _by_level(_ROLE_WORDS, words.roles)
-    level_words = "|".join(levels.values())
-    owners = (
-        rf"(?:{_LEVEL_OWNERS}|{any_of(words.level_owners)})\s+(?:{level_words})|"
-        rf"(?:{level_words})['’]s\s+assistant"
-    )
     return _Patterns(
         levels=_word(named_groups(levels)),
         roles=_word(named_groups(roles)),
         evidence=_word(named_groups(_by_level({}, words.evidence))),
         duties=_word(named_groups(_by_level(_DUTY_WORDS, {}))),
-        not_levels=_word(f"{'|'.join(roles.values())}|{any_of(words.not_levels)}|{owners}"),
+        not_levels=_word(f"{'|'.join(roles.values())}|{any_of(words.not_levels)}"),
+        assistants=_word(f"{_ASSISTANTS}|{any_of(words.assistants)}"),
         level_label=re.compile(
             rf"^[{re.escape(BULLETS)}\d.)]*(?:{_LEVEL_LABEL}|{any_of(words.level_labels)})\s*[:\-]\s*([A-Za-z-]+)",
             re.IGNORECASE | re.MULTILINE,
@@ -152,7 +150,7 @@ def _named(matches: Iterable[re.Match[str]]) -> dict[Seniority, str]:
     """Each level the matches name, with the first words naming it."""
     found: dict[Seniority, str] = {}
     for match in matches:
-        found.setdefault(cast(Seniority, match.lastgroup), match[0])
+        found.setdefault(cast(Seniority, match.lastgroup), match[0].strip())
     return found
 
 
@@ -167,16 +165,17 @@ def _one_level(found: dict[Seniority, str]) -> tuple[Seniority, str] | None:
 
 
 def seniority_stated(title: str, text: str, company: str | None) -> Stated[Seniority] | None:
-    """A level word in the title, or else a "Level:" label in the text."""
+    """A level word in the title, or else a "Level:" label in the text; an assistant's title states none."""
     patterns = _patterns()
     bare = without_company(title, company)
+    if patterns.assistants.search(bare):
+        return None
     masks = [m.span() for m in patterns.not_levels.finditer(bare)]
-    # A level word inside a longer role word or owner phrase states nothing ("Direttore Lavori"); a longer
-    # level phrase beats the role word inside it ("Vicedirettore Generale").
+    # A level word inside a role word states nothing ("Direttore Lavori").
     found = _named(
         m
         for m in patterns.levels.finditer(bare)
-        if not any(a <= m.start() and m.end() <= b and b - a > len(m[0]) for a, b in masks)
+        if not any(a <= m.start() and m.end() <= b for a, b in masks)
     )
     if not found and (label := patterns.level_label.search(text)):
         found = _named(patterns.levels.finditer(label[1]))

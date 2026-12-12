@@ -278,10 +278,7 @@
         "dirigente"
       ],
       "executive": [
-        "vice direttore generale",
         "vicedirettore generale",
-        "vice direttrice generale",
-        "vicedirettrice generale",
         "direttore generale",
         "direttrice generale",
         "amministratore delegato",
@@ -339,14 +336,10 @@
     "not_levels": [
       "quadro elettrico"
     ],
-    "level_owners": [
-      "assistente del",
-      "assistente della",
-      "assistente dello",
-      "segretaria del",
-      "segretaria della",
-      "segretario del",
-      "segretario della"
+    "assistants": [
+      "assistente",
+      "segretaria",
+      "segretario"
     ],
     "level_labels": [
       "livello",

@@ -101,7 +101,7 @@ def vocabulary() -> Vocabulary:
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
         native=f"{_NATIVE}|{any_of(language.native)}",
         negation=re.compile(
-            rf"(?:{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))(?P<rest>[^.;\n]{{0,20}})$",
+            rf"(?s:.*)(?:{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))(?P<rest>[^.;\n]{{0,20}})$",
             re.IGNORECASE,
         ),
         required_start=re.compile(
@@ -116,5 +116,5 @@ def vocabulary() -> Vocabulary:
 
 
 def negator_before(text: str, start: int) -> re.Match[str] | None:
-    """A negator ("not", "non", "escluso") shortly before a position, in its sentence; `rest` follows it."""
+    """The nearest negator ("not", "non", "escluso") shortly before a position, in its sentence."""
     return vocabulary().negation.search(text[max(0, start - NEGATION_REACH) : start])

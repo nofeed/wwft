@@ -15,7 +15,7 @@ _RESTRICTION = re.compile(
     re.IGNORECASE,
 )
 # "Non EU citizens must be based in Italy": a negator naming a bloc qualifies people, not the restriction.
-_BLOC_AFTER = re.compile(rf"\s*(?:{_BLOCS})\b", re.IGNORECASE)
+_BLOC_AFTER = re.compile(rf"\s*(?:{_BLOCS})", re.IGNORECASE)
 CONFIDENCE = 0.7
 
 

@@ -102,7 +102,9 @@ def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
      ("New Grad Director", None), ("Stage – Marketing", "intern"), (" Stage - Marketing", "intern"),
      ("Director’s Assistant", None), ("PA to the Chief Operating Officer", None),
      ("Vice Direttore Generale", "executive"), ("Vicedirettore Generale", "executive"),
-     ("Direttore Punto Vendita", None), ("Direttore di sala", None)],
+     ("Direttore Punto Vendita", None), ("Direttore di sala", None), ("Secretary to the Director", None),
+     ("Senior Executive Assistant", None), ("Assistente dell'Amministratore Delegato", None),
+     ("Segretario Junior", None), ("EA to CEO", None), ("Neolaureati in Economia", "entry")],
 )  # fmt: skip
 def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     found = run("", title).seniority_stated
@@ -116,7 +118,9 @@ def test_seniority_stated_is_a_level_word_in_the_title(title, level):
      ("Communicate at a high level - senior stakeholders", None), ("Level: Senior", "senior"),
      ("Profile\n- Level: Junior", "junior"), ("Livello: quadro", "manager"),
      ("Seniority level: Director", "director"), ("1. Level: Senior", "senior"),
-     ("Job Level: Senior", "senior"),
+     ("Job Level: Senior", "senior"), ("Career level: Junior", "junior"),
+     ("Experience level: Senior", "senior"),
+     ("2) Level: Senior", "senior"), ("Livello di seniority: Senior", "senior"),
      ("Livello di esperienza: Junior", "junior")],
 )  # fmt: skip
 def test_a_level_label_opens_a_line(text, level):
@@ -144,6 +148,7 @@ def test_a_level_label_opens_a_line(text, level):
      ("Commerciale", "Escluso chi è alla prima esperienza.", None),
      ("Commerciale", "Ricerca in esclusiva per profili alla prima esperienza.", "entry"),
      ("Consultant", "Stiamo cercando neolaureati in Economia.", "entry"),
+     ("Consultant", "Cerchiamo un neolaureato in Economia.", "entry"),
      ("Commerciale", "Esclusi candidati alla prima esperienza.", None),
      ("Commerciale", "Non valutiamo chi è alla prima esperienza: richiesti 5 anni di esperienza.", "senior"),
      ("Engineer", "Our senior engineers mentor junior developers like you.", None),
@@ -617,6 +622,15 @@ def test_each_restriction_form_reads(text):
 )
 def test_a_negator_naming_a_bloc_or_a_hyphenated_non_keeps_the_restriction(text):
     assert run(text).region_restriction
+
+
+def test_the_nearest_negator_decides_the_restriction():
+    assert run("Non EU applicants: no need to be based in Italy.").region_restriction is None
+
+
+def test_a_stage_opening_the_title_is_quoted_without_the_space_before_it():
+    found = run("", "Acme Stage - Marketing", "Acme").seniority_stated
+    assert found and (found.value, found.quote) == ("intern", "Stage")
 
 
 def test_years_in_the_duties_part_are_not_experience_asked():
