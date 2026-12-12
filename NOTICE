@@ -1,0 +1,9 @@
+wwft is licensed under the MIT License (see LICENSE). It ships third-party data under its own licence:
+
+src/wwft/packs/it_municipalities.json.gz
+  Italian comuni, provinces and coordinates, from ISTAT, "Elenco dei comuni italiani" and
+  "Confini delle unità amministrative a fini statistici" (1 January 2026).
+  © ISTAT, licensed under Creative Commons Attribution 4.0 International (CC BY 4.0),
+  https://creativecommons.org/licenses/by/4.0/ (https://www.istat.it/note-legali/).
+  Changed by wwft: coordinates are boundary centroids converted to WGS84; other columns dropped.
+  Regenerated with scripts/build_it_municipalities.py.

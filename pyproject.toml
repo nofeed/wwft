@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Will Work For Tokens: a local job-search MCP server."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 authors = [{ name = "Nicholas Wieland", email = "ngw@nofeed.org" }]
 classifiers = [

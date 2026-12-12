@@ -7,8 +7,10 @@ from test_lane_c import _search, refuse_for_pay
 
 from wwft import applications, history, learning, lists, saved
 from wwft.applications import TrackApplication
+from wwft.jobs import gender_forms
 from wwft.learning import Refusal
 from wwft.lists import ListChange
+from wwft.packs import load_packs
 from wwft.pipeline import Candidate, PipelineContext, set_aside_counts
 from wwft.search import SearchFilters, _summary
 from wwft.settings import SettingError, current, set_setting, undo_change
@@ -104,7 +106,15 @@ async def test_simple_duplicates_need_the_same_company_and_city(store):
     ],
 )
 def test_similar_titles_ignore_seniority_and_not_stack(first, second, same):
-    assert applications.History([], frozenset()).similar_titles(first, second) is same
+    assert applications.History([], frozenset(), gender_forms([])).similar_titles(first, second) is same
+
+
+def test_similar_titles_drop_gender_forms():
+    assert not applications.History([], frozenset(), gender_forms([])).similar_titles(
+        "Dottore/essa", "Dottore"
+    )
+    history = applications.History([], frozenset(), gender_forms(load_packs(["it"])))
+    assert history.similar_titles("Dottore/essa", "Dottore")
 
 
 def test_find_application_by_job_id_and_list_filters(ready):
@@ -433,7 +443,7 @@ def test_the_newest_application_for_a_job_speaks(ready):
         "INSERT INTO applications (job_id, company, title, applied_at, current_status) VALUES "
         "(1, 'Acme', 'Dev', '2026-01-01', 'rejected'), (1, 'Acme', 'Dev', '2026-06-01', 'applied')"
     )
-    history_ = applications.History(applications.load_applications(ready.conn), frozenset())
+    history_ = applications.History(applications.load_applications(ready.conn), frozenset(), gender_forms([]))
     message, aside = history_.message(_job(1, title="Other"))
     assert aside and message.code == "job.already_applied"
 
@@ -520,7 +530,7 @@ def test_a_second_job_with_the_same_title_is_its_own_application(ready):
 def test_a_repost_of_an_application_tracked_by_job_is_already_applied(ready):
     app = {"id": 1, "job_id": 1, "company": "Acme", "title": "Rails Developer", "via": "Adzuna"}
     found = applications.History(
-        [app | {"applied_at": "2026-11-03", "current_status": "applied"}], frozenset()
+        [app | {"applied_at": "2026-11-03", "current_status": "applied"}], frozenset(), gender_forms([])
     )
     message, aside = found.message(_job(2, title="Rails Developer (m/f/d)"))
     assert aside and message.render() == "already applied on 3 Nov via Adzuna"

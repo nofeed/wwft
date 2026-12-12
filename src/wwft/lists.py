@@ -6,13 +6,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from wwft import applications
+from wwft import applications, jobs
 from wwft.claims import normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import now
 from wwft.layers import ACTIVE, GLOBAL, check_layer, layers_for, using
 from wwft.messages import Message, t
-from wwft.packs import NonEmpty
+from wwft.packs import NonEmpty, installed_packs
 from wwft.pipeline import Candidate, PipelineContext
 from wwft.settings import SettingError, Store
 from wwft.sources import SourceInfo
@@ -170,7 +170,8 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
     conn = ctx.store.conn
     forms = applications.employer_forms(conn)
     lists = get_lists(conn)
-    history = applications.History(applications.load_applications(conn), forms)
+    gender = jobs.gender_forms(installed_packs())
+    history = applications.History(applications.load_applications(conn), forms, gender)
     for candidate in candidates:
         if candidate.set_aside:  # an earlier stage's verdict stands
             continue

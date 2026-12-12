@@ -4,6 +4,7 @@ Every entry point registered under a pack id contributes to that pack: a built-i
 first found) defines it, the rest add families, synonyms and word lists. A merge never removes anything.
 """
 
+import gzip
 import json
 import re
 from functools import cached_property
@@ -79,13 +80,42 @@ class Company(BaseModel):
     region: Literal["eu", "global"] | None = None
 
 
-class Place(BaseModel):
+class Named(BaseModel):
     name: str
     aliases: list[str] = Field(default_factory=list)
-    region: str | None = None  # a city's region; None for a region itself
 
     def names(self) -> list[str]:
         return [self.name, *self.aliases]
+
+
+class Place(Named):
+    region: str | None = None  # a city's region; None for a region itself
+
+
+class Municipality(Named):
+    province: str  # its province's code (MI)
+    lat: float
+    lon: float
+
+
+class Province(BaseModel):
+    name: str
+    capital: str  # the seat: the municipality standing for the province's coordinates
+
+
+class Area(Named):
+    """A name for the provinces around somewhere (Brianza, hinterland milanese)."""
+
+    provinces: list[str] = Field(min_length=1)
+
+
+class AreaPhrases(BaseModel):
+    """Wording that widens a place, "{place}" standing for it: "zona {place}", "{place} e provincia"."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    around: list[Annotated[str, StringConstraints(pattern=r"\{place\}")]] = Field(default_factory=list)
+    province: list[Annotated[str, StringConstraints(pattern=r"\{place\}")]] = Field(default_factory=list)
 
 
 class WorkModePhrases(BaseModel):
@@ -224,6 +254,13 @@ class MarketPack(BaseModel):
     # Words that make a number of years an age limit, not experience (età).
     age_words: list[NonEmpty] = Field(default_factory=list)
     places_source: str | None = None
+    municipalities: list[Municipality] = Field(default_factory=list)
+    provinces: dict[str, Province] = Field(default_factory=dict)  # by code
+    municipalities_source: str | None = None
+    areas: list[Area] = Field(default_factory=list)
+    area_phrases: AreaPhrases = Field(default_factory=AreaPhrases)
+    # Gender forms a job title carries ("Sviluppatore/a", "(m/f)"), dropped before titles are compared.
+    title_gender_forms: list[NonEmpty] = Field(default_factory=list)
     # More names for core's countries and hiring regions (country code or region id -> names).
     region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
 
@@ -234,12 +271,25 @@ class MarketPack(BaseModel):
             raise ValueError(f"region_names names no country or region wwft knows: {', '.join(unknown)}")
         return self
 
+    @model_validator(mode="after")
+    def _seats_are_municipalities(self) -> "MarketPack":
+        municipalities = {(m.name, m.province) for m in self.municipalities}
+        missing = sorted(
+            code for code, p in self.provinces.items() if (p.capital, code) not in municipalities
+        )
+        if missing:
+            raise ValueError(f"provinces whose capital is not among the municipalities: {', '.join(missing)}")
+        return self
+
     def family_ids(self) -> list[str]:
         return [family.id for family in self.role_families]
 
 
 def italy() -> MarketPack:
-    return MarketPack.model_validate_json(files("wwft.packs").joinpath("it.json").read_text(encoding="utf-8"))
+    data = files("wwft.packs")
+    pack = json.loads(data.joinpath("it.json").read_text(encoding="utf-8"))
+    municipalities = json.loads(gzip.decompress(data.joinpath("it_municipalities.json.gz").read_bytes()))
+    return MarketPack.model_validate(pack | municipalities)
 
 
 def _union[T](base: list[T], extra: list[T]) -> list[T]:
@@ -282,15 +332,17 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
         "remote_search_words", "age_words", "agency_name_words", "branch_words", "generic_name_words",
+        "municipalities", "areas", "title_gender_forms",
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",
-        "resume_words",
+        "resume_words", "area_phrases",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {name: union_words(getattr(base, name), getattr(extra, name)) for name in word_models}
     update |= {
         "role_families": list(families.values()),
+        "provinces": extra.provinces | base.provinces,
         "companies": _boards(base.companies, extra.companies),
         "region_names": _union_map(base.region_names, extra.region_names),
     }
@@ -359,7 +411,7 @@ def installed_packs() -> list[MarketPack]:
     return load_packs(sorted({entry.name for entry in entry_points(group=GROUP)}))
 
 
-def _parts(location: str) -> list[str]:
+def location_parts(location: str) -> list[str]:
     """Milano (MI), Lombardia -> [milano, lombardia]: comma, slash or " - " parts, without parentheses."""
     parts = re.split(r"[,/]|\s-\s", re.sub(r"\(.*?\)", " ", location))
     return [normalize(part) for part in parts if part.strip()]
@@ -370,16 +422,16 @@ def _place(name: str, pack: MarketPack) -> Place | None:
     return next((p for p in pack.places if wanted in {normalize(n) for n in p.names()}), None)
 
 
-def _foreign_parts(location: str, packs: list[MarketPack]) -> list[str] | None:
+def place_parts(location: str, packs: list[MarketPack]) -> list[str] | None:
     """The parts of a location that are not country names; None for a blank one."""
     country = {normalize(name) for pack in packs for name in pack.country_names}
-    parts = _parts(location)
+    parts = location_parts(location)
     return [part for part in parts if part not in country] if parts else None
 
 
 def _places(location: str, pack: MarketPack) -> list[Place] | None:
     """The places a location names once country names are dropped; None unless every part resolves."""
-    parts = _foreign_parts(location, [pack])
+    parts = place_parts(location, [pack])
     places = [_place(part, pack) for part in parts or []]
     return None if parts is None or None in places else [place for place in places if place]
 
@@ -397,7 +449,7 @@ def markets_for(locations: list[str], packs: list[MarketPack]) -> dict[str, list
 
 def wanted_locations(locations: list[str], packs: list[MarketPack]) -> list[str]:
     """The non-blank locations; none at all when one of them is just a country (the whole market)."""
-    parts = {where: rest for where in locations if (rest := _foreign_parts(where, packs)) is not None}
+    parts = {where: rest for where in locations if (rest := place_parts(where, packs)) is not None}
     return list(parts) if all(parts.values()) else []
 
 

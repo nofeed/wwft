@@ -25,6 +25,11 @@ PLUGIN = {
     "work_mode_phrases": {"remote": ["vollständig remote"], "hybrid": ["ibrido"]},
     "companies": [{"name": "Prima again", "ats": "lever", "slug": "prima"}],
     "region_names": {"de": ["Tyskland"], "europe": ["Europa"]},
+    "municipalities": [{"name": "Nuova Rho", "province": "MI", "lat": 45.5, "lon": 9.0}],
+    "provinces": {"MI": {"name": "Not Milano", "capital": "Nuova Rho"}},
+    "areas": [{"name": "Lomellina", "provinces": ["PV"]}],
+    "area_phrases": {"around": ["dintorni di {place}"]},
+    "title_gender_forms": ["/trice"],
     "role_families": [
         {
             "id": "backend",
@@ -135,6 +140,10 @@ def test_plugins_extend_a_pack_without_removing_anything(monkeypatch):
     assert pack.work_mode_phrases.hybrid.count("ibrido") == 1
     assert [c.name for c in pack.companies if c.slug == "prima"] == ["Prima Assicurazioni"]
     assert pack.region_names == {"de": ["Tyskland"], "europe": ["Europa"]}
+    assert pack.provinces["MI"].name == "Milano" and pack.municipalities[-1].name == "Nuova Rho"
+    assert [area.name for area in pack.areas][-1] == "Lomellina"
+    assert pack.area_phrases.around == ["zona {place}", "dintorni di {place}"]
+    assert pack.title_gender_forms[-1] == "/trice"
     merged = packs._merge(pack, pack.model_copy(update={"region_names": {"de": ["Saksa", "Tyskland"]}}))
     assert merged.region_names == {"de": ["Tyskland", "Saksa"], "europe": ["Europa"]}
 
@@ -177,6 +186,16 @@ def broken_pack():
     return PLUGIN | {
         "role_families": [{"id": "empty", "name": "x", "description": "x", "synonyms": {"en": []}}]
     }
+
+
+def seatless_pack():
+    return PLUGIN | {"provinces": {"XX": {"name": "Nowhere", "capital": "Atlantide"}}}
+
+
+def test_a_province_seat_must_be_one_of_the_packs_municipalities(monkeypatch):
+    _entry_points(monkeypatch, EntryPoint("it", "test_packs:seatless_pack", packs.GROUP))
+    with pytest.raises(PackError, match="capital is not among the municipalities: XX"):
+        load_pack("it")
 
 
 def test_a_broken_plugin_pack_is_a_pack_error(monkeypatch):
