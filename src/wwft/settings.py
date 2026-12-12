@@ -14,7 +14,7 @@ from wwft import config, embeddings, jobs, skills
 from wwft.db import get_meta, inserted_id, now, open_db, set_meta
 from wwft.eligibility import country_code, region_id, work_right
 from wwft.extract import cefr_level
-from wwft.extraction.vocabulary import CODE_BY_NAME
+from wwft.extraction.vocabulary import vocabulary
 from wwft.layers import ACTIVE, GLOBAL, LayerError, check_layer, field_key, split_key
 from wwft.messages import t
 from wwft.packs import (
@@ -84,7 +84,7 @@ def _items(text: str) -> list[str]:
 
 def _language_code(name: str) -> str:
     name = name.strip().lower()
-    code = name if re.fullmatch(r"[a-z]{2}", name) else CODE_BY_NAME.get(name)
+    code = name if re.fullmatch(r"[a-z]{2}", name) else vocabulary().code_by_name.get(name)
     if code is None:
         raise SettingError(f"unknown language {name!r}: use a two-letter code such as it or en")
     return code

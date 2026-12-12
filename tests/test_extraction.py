@@ -391,6 +391,25 @@ def test_core_alone_does_not_read_ral_as_pay(monkeypatch):
         salary._patterns.cache_clear()
 
 
+def test_core_alone_does_not_read_italian_words(monkeypatch):
+    italian = "Requisiti:\nOttima conoscenza dell'inglese, 3 anni di esperienza"
+    with_pack = run(italian)
+    assert with_pack.spoken_languages and with_pack.min_experience_years
+    modules = [import_module(f"wwft.extraction.{name}") for name in ("vocabulary", "spoken", "profile")]
+    caches = [modules[0].vocabulary, modules[1]._patterns, modules[2]._patterns]
+    for cached in caches:
+        cached.cache_clear()
+    try:
+        for module in (modules[0], modules[2]):
+            monkeypatch.setattr(module, "installed_packs", lambda: [])
+        found = run(italian)
+        assert not found.spoken_languages and found.min_experience_years is None
+    finally:
+        monkeypatch.undo()
+        for cached in caches:
+            cached.cache_clear()
+
+
 def test_parse_number_tells_thousands_from_decimals():
     assert [parse_number(n) for n in ("30.000", "30,000", "16,5", "16.50", "1.000,50", "1,000.50")] == [
         30000, 30000, 16.5, 16.5, 1000.5, 1000.5,
@@ -405,7 +424,8 @@ def test_each_restriction_form_reads(text):
 
 
 def test_the_pack_phrases_flag_an_agency_post(monkeypatch):
-    monkeypatch.setattr(employer, "_pack_words", lambda: (re.compile("zzz"), [], frozenset()))
+    words = employer._pack_words()._replace(phrases=re.compile("zzz"))
+    monkeypatch.setattr(employer, "_pack_words", lambda: words)
     assert run("Build things, zzz.", company="Foo").agency_name
 
 

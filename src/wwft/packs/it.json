@@ -108,6 +108,162 @@
   "age_words": [
     "età"
   ],
+  "requirement_words": {
+    "optional": [
+      "gradit",
+      "costituisce un plus",
+      "sarà un plus",
+      "è un plus",
+      "preferenzial",
+      "apprezzat"
+    ],
+    "required": [
+      "richiest",
+      "obbligator",
+      "necessari",
+      "requisito"
+    ],
+    "required_headings": [
+      "requisiti richiesti",
+      "requisiti",
+      "competenze richieste",
+      "cosa cerchiamo",
+      "il tuo profilo"
+    ],
+    "closing_headings": [
+      "costituisce un plus",
+      "sarà un plus",
+      "graditi",
+      "offriamo",
+      "cosa offriamo"
+    ],
+    "duties_headings": [
+      "il ruolo",
+      "cosa farai",
+      "principali attività",
+      "tipologia attività",
+      "mansion"
+    ],
+    "about_headings": [
+      "chi siamo",
+      "la nostra azienda"
+    ],
+    "examples": [
+      "ad esempio",
+      "come",
+      "tipo"
+    ],
+    "candidate_cues": [
+      "hai",
+      "devi"
+    ],
+    "title_roles": [
+      "programmatore",
+      "programmatori",
+      "sviluppatore",
+      "sviluppatori",
+      "sviluppatrice",
+      "sviluppatrici"
+    ]
+  },
+  "language_words": {
+    "names": {
+      "en": [
+        "inglese"
+      ],
+      "de": [
+        "tedesco"
+      ],
+      "fr": [
+        "francese"
+      ],
+      "es": [
+        "spagnolo"
+      ],
+      "pt": [
+        "portoghese"
+      ],
+      "nl": [
+        "olandese"
+      ],
+      "ru": [
+        "russo"
+      ],
+      "zh": [
+        "cinese"
+      ],
+      "ja": [
+        "giapponese"
+      ],
+      "ar": [
+        "arabo"
+      ]
+    },
+    "native": [
+      "madrelingua",
+      "lingua madre"
+    ],
+    "proficiency": [
+      "conoscenza",
+      "madrelingua",
+      "livello",
+      "lingue"
+    ],
+    "required": [
+      "ottima",
+      "ottimo",
+      "madrelingua"
+    ],
+    "headings": [
+      "lingue"
+    ],
+    "contrast": [
+      "ma",
+      "mentre"
+    ]
+  },
+  "profile_words": {
+    "intern": [
+      "stage curriculare",
+      "stage extracurriculare",
+      "stage in",
+      "stage di",
+      "contratto di stage",
+      "in stage",
+      "stagista",
+      "tirocinio",
+      "tirocinante"
+    ],
+    "level_labels": [
+      "livello"
+    ],
+    "years": [
+      "anni",
+      "anno"
+    ],
+    "experience": [
+      "esperienz"
+    ],
+    "company_age": [
+      "oltre"
+    ],
+    "company_history": [
+      "storia",
+      "nostra azienda",
+      "sul mercato"
+    ]
+  },
+  "resume_words": {
+    "location_labels": [
+      "sede",
+      "residenza",
+      "città",
+      "domicilio"
+    ],
+    "remote": [
+      "da remoto"
+    ]
+  },
   "legal_suffixes": [
     "S.p.A.",
     "S.r.l.",
@@ -126,7 +282,23 @@
   "agency_phrases": [
     "azienda cliente",
     "importante azienda cliente",
-    "per nostro cliente"
+    "per nostro cliente",
+    "il nostro cliente è",
+    "il nostro cliente cerca",
+    "il nostro cliente ricerca"
+  ],
+  "agency_name_words": [
+    "agenzia per il lavoro"
+  ],
+  "branch_words": [
+    "filiale",
+    "divisione",
+    "sede"
+  ],
+  "generic_name_words": [
+    "gruppo",
+    "spa",
+    "srl"
   ],
   "agency_names": [
     "Adecco",

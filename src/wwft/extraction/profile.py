@@ -3,42 +3,31 @@
 import re
 from functools import cache
 from itertools import islice
+from typing import NamedTuple
 
 from wwft.extraction.models import ContractType, Inferred, Seniority, Stated
 from wwft.extraction.requirements import clause_bounds, headings, section_at
-from wwft.extraction.vocabulary import OPTIONAL, REQUIRED_WORDS, any_of
-from wwft.packs import installed_packs
+from wwft.extraction.vocabulary import any_of, vocabulary
+from wwft.packs import ProfileWords, installed_packs, union_words
 from wwft.rank import without_company
 
 _WORD = r"(?<![\w-]){}(?![\w-])"
 _LEVEL_WORDS: dict[Seniority, str] = {
-    "intern": r"intern|internship|stage (?:extra)?curriculare|stage (?:in|di)|(?:contratto di|in) stage|"
-    r"stagista|tirocinio|tirocinante|werkstudent(?:in)?|working student|"
-    r"praktikant(?:in)?|praktikum",
+    "intern": r"intern|internship|werkstudent(?:in)?|working student|praktikant(?:in)?|praktikum",
     "junior": r"junior|jr\.?|entry[- ]level",
     "mid": r"mid[- ]level|midlevel",
     "senior": r"senior|sr\.?|sénior",
     "lead": r"lead(?! generation)|tech lead|team lead",
 }
-_LEVELS = {
-    level: re.compile(_WORD.format(f"(?:{words})"), re.IGNORECASE) for level, words in _LEVEL_WORDS.items()
-}
-_LEVEL_LABEL = re.compile(r"(?:seniority|livello|level)\s*[:\-]\s*([A-Za-z-]+)", re.IGNORECASE)
-_PERIOD_EXPERIENCE = re.compile(
-    r"(?:(?P<n>\d{1,2})(?:(?:\s?[-–/]\s?|\s+(?:to|bis|a)\s+)(?P<m>\d{1,2}))?\s?\+?|(?P<word>un|one|"
-    r"ein|einem))\s*(?:years?|yrs?|anni|anno|jahre?n?|ans?)(?![a-z])",
-    re.IGNORECASE,
-)
-_EXPERIENCE_WORDS = re.compile(
-    rf"experien|esperienz|erfahrung|expérience|praxis|track record|{REQUIRED_WORDS}", re.IGNORECASE
-)
+_LEVEL_LABEL = r"seniority|level"
+_YEARS = r"years?|yrs?|jahre?n?|ans?"
+_EXPERIENCE_WORDS = r"experien|erfahrung|expérience|praxis|track record"
 _AGE = r"under|aged?|years? old"
-_COMPANY_AGE = re.compile(r"(?:over|more than|oltre|mehr als)\s+$", re.IGNORECASE)
-_COMPANY_HISTORY = re.compile(
+_COMPANY_AGE = r"over|more than|mehr als"
+_COMPANY_HISTORY = (
     r"(?:our|the) (?:company|firm|group|agency)|\bwe(?:['’]ve| have| are| were)\b|\bsince (?:\d{4}|\w+ ago)|"
-    r"founded|established|history|storia|gegründet|nostra azienda|unser(?:e|em)? (?:firma|unternehmen)|"
-    r"in the (?:market|industry|business)|sul mercato|am markt|\bha \d+ anni",
-    re.IGNORECASE,
+    r"founded|established|history|gegründet|unser(?:e|em)? (?:firma|unternehmen)|"
+    r"in the (?:market|industry|business)|am markt|\bha \d+ anni"
 )
 _CONTRACT_WORD_LISTS: dict[ContractType, str] = {
     "permanent": (
@@ -69,21 +58,55 @@ CONFIDENCE = 0.85
 INFERRED_CONFIDENCE = 0.6
 
 
+class _Patterns(NamedTuple):
+    levels: dict[Seniority, re.Pattern[str]]
+    level_label: re.Pattern[str]
+    period_experience: re.Pattern[str]
+    experience_words: re.Pattern[str]
+    age: re.Pattern[str]
+    company_age: re.Pattern[str]
+    company_history: re.Pattern[str]
+
+
 @cache
-def _age() -> re.Pattern[str]:
-    words = any_of(word for pack in installed_packs() for word in pack.age_words)
-    return re.compile(rf"(?<!\w)(?:{_AGE}|{words})(?!\w)", re.IGNORECASE)
+def _patterns() -> _Patterns:
+    """Core's words and the installed packs'."""
+    packs = installed_packs()
+    words = union_words(ProfileWords(), *(pack.profile_words for pack in packs))
+    level_words = _LEVEL_WORDS | {"intern": f"{_LEVEL_WORDS['intern']}|{any_of(words.intern)}"}
+    ages = any_of(word for pack in packs for word in pack.age_words)
+    return _Patterns(
+        levels={
+            level: re.compile(_WORD.format(f"(?:{spelled})"), re.IGNORECASE)
+            for level, spelled in level_words.items()
+        },
+        level_label=re.compile(
+            rf"(?:{_LEVEL_LABEL}|{any_of(words.level_labels)})\s*[:\-]\s*([A-Za-z-]+)", re.IGNORECASE
+        ),
+        period_experience=re.compile(
+            r"(?:(?P<n>\d{1,2})(?:(?:\s?[-–/]\s?|\s+(?:to|bis|a)\s+)(?P<m>\d{1,2}))?\s?\+?|(?P<word>un|one|"
+            rf"ein|einem))\s*(?:{_YEARS}|{any_of(words.years)})(?![a-z])",
+            re.IGNORECASE,
+        ),
+        experience_words=re.compile(
+            rf"{_EXPERIENCE_WORDS}|{any_of(words.experience)}|{vocabulary().required_words}", re.IGNORECASE
+        ),
+        age=re.compile(rf"(?<!\w)(?:{_AGE}|{ages})(?!\w)", re.IGNORECASE),
+        company_age=re.compile(rf"(?:{_COMPANY_AGE}|{any_of(words.company_age)})\s+$", re.IGNORECASE),
+        company_history=re.compile(rf"{_COMPANY_HISTORY}|{any_of(words.company_history)}", re.IGNORECASE),
+    )
 
 
 def seniority_stated(title: str, text: str, company: str | None) -> Stated[Seniority] | None:
     """A level word in the title (or a "Level:" label); two different levels state none."""
     bare = without_company(title, company)
-    found = {level: m[0] for level, p in _LEVELS.items() if (m := p.search(bare))}
+    levels = _patterns().levels
+    found = {level: m[0] for level, p in levels.items() if (m := p.search(bare))}
     if len(found) == 2 and set(found) == {"senior", "lead"}:
         del found["lead"]
     if not found:
-        label = _LEVEL_LABEL.search(text)
-        found = {level: m[0] for level, p in _LEVELS.items() if label and (m := p.fullmatch(label[1]))}
+        label = _patterns().level_label.search(text)
+        found = {level: m[0] for level, p in levels.items() if label and (m := p.fullmatch(label[1]))}
     if len(found) != 1:
         return None
     ((level, quote),) = found.items()
@@ -94,18 +117,19 @@ def experience(text: str) -> Experience | None:
     """(minimum years, top of a range, clause) the ad requires; None when absent or contradictory."""
     asked: dict[int, tuple[int | None, str]] = {}
     marks = headings(text)
-    for match in islice(_PERIOD_EXPERIENCE.finditer(text), EXPERIENCE_MENTIONS):
+    patterns, optional = _patterns(), vocabulary().optional
+    for match in islice(patterns.period_experience.finditer(text), EXPERIENCE_MENTIONS):
         left, right = clause_bounds(text, match.start(), match.end())
         clause = text[left:right].strip()
         part = section_at(marks, match.start())
-        asked_for = _EXPERIENCE_WORDS.search(clause) or part == "required"
+        asked_for = patterns.experience_words.search(clause) or part == "required"
         if (
-            _COMPANY_AGE.search(text[max(0, match.start() - 12) : match.start()])
+            patterns.company_age.search(text[max(0, match.start() - 12) : match.start()])
             or not asked_for
             or part == "other"
-            or _COMPANY_HISTORY.search(clause)
-            or _age().search(text[max(left, match.start() - AGE_REACH) : match.end() + AGE_REACH])
-            or OPTIONAL.search(text[left : min(right, match.end() + OPTIONAL_REACH)])
+            or patterns.company_history.search(clause)
+            or patterns.age.search(text[max(left, match.start() - AGE_REACH) : match.end() + AGE_REACH])
+            or optional.search(text[left : min(right, match.end() + OPTIONAL_REACH)])
         ):
             continue
         low = int(match["n"]) if match["n"] else 1

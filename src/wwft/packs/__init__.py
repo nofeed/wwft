@@ -120,6 +120,66 @@ class PayWords(BaseModel):
     not_pay_before: list[NonEmpty] = Field(default_factory=list)
 
 
+class RequirementWords(BaseModel):
+    """The words extraction reads a requirement's weight and a listing's parts by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Read as word starts: "gradit" also in "graditi".
+    optional: list[NonEmpty] = Field(default_factory=list)
+    required: list[NonEmpty] = Field(default_factory=list)
+    # Headings that open the requirements, close them (perks, nice to have), and name duties or the company.
+    required_headings: list[NonEmpty] = Field(default_factory=list)
+    closing_headings: list[NonEmpty] = Field(default_factory=list)
+    # Read as word starts: "mansion" also in "mansioni".
+    duties_headings: list[NonEmpty] = Field(default_factory=list)
+    about_headings: list[NonEmpty] = Field(default_factory=list)
+    # What opens a list of examples ("ad esempio"), and words that address the candidate ("hai").
+    examples: list[NonEmpty] = Field(default_factory=list)
+    candidate_cues: list[NonEmpty] = Field(default_factory=list)
+    # A title word that names a developer role.
+    title_roles: list[NonEmpty] = Field(default_factory=list)
+
+
+class LanguageWords(BaseModel):
+    """The words extraction reads spoken languages by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Language code -> the names the pack's language gives it ("en": ["inglese"]).
+    names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
+    native: list[NonEmpty] = Field(default_factory=list)
+    proficiency: list[NonEmpty] = Field(default_factory=list)
+    # Wording that makes a language required ("ottimo").
+    required: list[NonEmpty] = Field(default_factory=list)
+    headings: list[NonEmpty] = Field(default_factory=list)
+    # What splits a sentence into two claims ("ma").
+    contrast: list[NonEmpty] = Field(default_factory=list)
+
+
+class ProfileWords(BaseModel):
+    """The words extraction reads level and experience by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    intern: list[NonEmpty] = Field(default_factory=list)
+    level_labels: list[NonEmpty] = Field(default_factory=list)
+    years: list[NonEmpty] = Field(default_factory=list)
+    experience: list[NonEmpty] = Field(default_factory=list)
+    # "over" before a number of years, and wording about the company's own history: neither asks experience.
+    company_age: list[NonEmpty] = Field(default_factory=list)
+    company_history: list[NonEmpty] = Field(default_factory=list)
+
+
+class ResumeWords(BaseModel):
+    """The words the resume prefill reads, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    location_labels: list[NonEmpty] = Field(default_factory=list)
+    remote: list[NonEmpty] = Field(default_factory=list)
+
+
 class SalaryConvention(BaseModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     period: SalaryPeriod
@@ -140,12 +200,21 @@ class MarketPack(BaseModel):
     legal_suffixes: list[str] = Field(default_factory=list)
     agency_phrases: list[str] = Field(default_factory=list)
     agency_names: list[str] = Field(default_factory=list)
+    # Words in a company name that make it an agency ("agenzia per il lavoro").
+    agency_name_words: list[NonEmpty] = Field(default_factory=list)
+    # After an agency's name: a branch ("filiale") or words that name no other company ("gruppo").
+    branch_words: list[NonEmpty] = Field(default_factory=list)
+    generic_name_words: list[NonEmpty] = Field(default_factory=list)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
     # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
     remote_search_words: list[NonEmpty] = Field(default_factory=list)
     places: list[Place] = Field(default_factory=list)
     salary: SalaryConvention | None = None
     pay_words: PayWords = Field(default_factory=PayWords)
+    requirement_words: RequirementWords = Field(default_factory=RequirementWords)
+    language_words: LanguageWords = Field(default_factory=LanguageWords)
+    profile_words: ProfileWords = Field(default_factory=ProfileWords)
+    resume_words: ResumeWords = Field(default_factory=ResumeWords)
     # Words that make a number of years an age limit, not experience (età).
     age_words: list[NonEmpty] = Field(default_factory=list)
     places_source: str | None = None
@@ -175,13 +244,15 @@ def _union_map[K, T](base: dict[K, list[T]], extra: dict[K, list[T]]) -> dict[K,
     return {key: _union(base.get(key, []), extra.get(key, [])) for key in base | extra}
 
 
-def union_words[W: BaseModel](base: W, extra: W) -> W:
-    """Every list of two word models joined, and every list in their maps."""
-    update: dict[str, Any] = {}
-    for name in type(base).model_fields:
-        mine, theirs = getattr(base, name), getattr(extra, name)
-        update[name] = _union_map(mine, theirs) if isinstance(mine, dict) else _union(mine, theirs)
-    return base.model_copy(update=update)
+def union_words[W: BaseModel](base: W, *extra: W) -> W:
+    """Every list of word models joined, and every list in their maps."""
+    for more in extra:
+        update: dict[str, Any] = {}
+        for name in type(base).model_fields:
+            mine, theirs = getattr(base, name), getattr(more, name)
+            update[name] = _union_map(mine, theirs) if isinstance(mine, dict) else _union(mine, theirs)
+        base = base.model_copy(update=update)
+    return base
 
 
 def _boards(base: list[Company], extra: list[Company]) -> list[Company]:
@@ -204,13 +275,16 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
         keywords.extend(word for word in family.keywords if word not in keywords)
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
-        "remote_search_words", "age_words",
+        "remote_search_words", "age_words", "agency_name_words", "branch_words", "generic_name_words",
+    )  # fmt: skip
+    word_models = (
+        "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",
+        "resume_words",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
+    update |= {name: union_words(getattr(base, name), getattr(extra, name)) for name in word_models}
     update |= {
         "role_families": list(families.values()),
-        "work_mode_phrases": union_words(base.work_mode_phrases, extra.work_mode_phrases),
-        "pay_words": union_words(base.pay_words, extra.pay_words),
         "companies": _boards(base.companies, extra.companies),
         "region_names": _union_map(base.region_names, extra.region_names),
     }

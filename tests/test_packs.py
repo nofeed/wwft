@@ -4,7 +4,9 @@ import pytest
 
 import wwft.packs as packs
 from wwft.packs import (
+    LanguageWords,
     PackError,
+    ProfileWords,
     installed_packs,
     load_pack,
     markets_for,
@@ -134,6 +136,22 @@ def test_plugins_extend_a_pack_without_removing_anything(monkeypatch):
     assert pack.region_names == {"de": ["Tyskland"], "europe": ["Europa"]}
     merged = packs._merge(pack, pack.model_copy(update={"region_names": {"de": ["Saksa", "Tyskland"]}}))
     assert merged.region_names == {"de": ["Tyskland", "Saksa"], "europe": ["Europa"]}
+
+
+def test_plugins_add_extraction_words():
+    pack = packs.italy()
+    extra = pack.model_copy(
+        update={
+            "branch_words": ["sede", "succursale"],
+            "language_words": LanguageWords(names={"en": ["inglese", "anglosassone"]}),
+            "profile_words": ProfileWords(years=["anni", "annualità"]),
+        }
+    )
+    merged = packs._merge(pack, extra)
+    assert merged.branch_words == ["filiale", "divisione", "sede", "succursale"]
+    assert merged.language_words.names["en"] == ["inglese", "anglosassone"]
+    assert merged.language_words.native == pack.language_words.native
+    assert merged.profile_words.years == ["anni", "anno", "annualità"]
 
 
 def broken_pack():
