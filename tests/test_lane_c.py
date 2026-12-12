@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import respx
 from mcp import Client
-from support.source_mocks import mock_sources
+from support.source_mocks import fixture, mock_sources
 
 from wwft import applications, history, learning, lists
 from wwft.applications import TrackApplication
@@ -213,3 +213,16 @@ async def test_lane_c_tools_over_mcp(ready):
         assert confirmed.structured_content["status"] == "active"
         assert (await client.call_tool("revert_learning", {"learning_id": 5})).is_error
         assert (await client.call_tool("update_list", {"change": change})).is_error  # duplicate
+
+
+@respx.mock
+async def test_an_application_matches_a_listing_written_with_another_gender_form(ready):
+    routes = mock_sources(respx.mock)
+    posting = fixture("lever_prima.json")[0]  # type: ignore[index]
+    routes["lever_prima_eu"].respond(json=[posting | {"id": "a", "text": "Dottore/essa"}])
+    applications.track(
+        ready, TrackApplication(company="Prima Assicurazioni", title="Dottore (m/f)", status="applied")
+    )
+    result = await search_jobs(ready, SearchFilters(sources=["lever"]))
+    assert not result["jobs"]
+    assert any(reason.startswith("already applied") for reason in result["set_aside"])

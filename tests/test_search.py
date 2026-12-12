@@ -18,7 +18,7 @@ from wwft import embeddings
 from wwft.db import set_notice
 from wwft.eligibility import hiring_places
 from wwft.extraction import extract
-from wwft.jobs import dedupe_key, save_listings
+from wwft.jobs import dedupe_key, gender_forms, save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
 from wwft.packs import all_families, italy, load_packs
@@ -437,7 +437,7 @@ async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_inc
         save_listings(
             store.conn,
             Remotive.info,
-            [(dedupe_key(job, frozenset()), job)],
+            [(dedupe_key(job, frozenset(), gender_forms([])), job)],
             "remote",
             f"2026-12-{seen}T08:00:00+00:00",
         )
@@ -1021,3 +1021,25 @@ async def test_location_resolves_like_the_markets(ready, locations, shown, where
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=locations))
     assert len(result["jobs"]) == shown
     assert [call.request.url.params.get("where") for call in routes["adzuna"].calls] == where
+
+
+@respx.mock
+async def test_listings_that_differ_only_by_gender_forms_are_one_job(ready):
+    routes = mock_sources(respx.mock)
+    posting = fixture("lever_prima.json")[0]  # type: ignore[index]
+    routes["lever_prima_eu"].respond(
+        json=[
+            posting | {"id": "a", "text": "Sviluppatore/a backend"},
+            posting | {"id": "b", "text": "Sviluppatore backend (m/f)"},
+        ]
+    )
+    with ready.conn:
+        set_notice(ready.conn, "jobs.merged_titles", 3)
+    result = await search_jobs(ready, SearchFilters(sources=["lever"]))
+    rows = ready.conn.execute(
+        "SELECT dedupe_key, count(*) FROM jobs JOIN job_sources ON job_id = jobs.id GROUP BY jobs.id"
+    ).fetchall()
+    assert [tuple(row) for row in rows] == [("prima assicurazioni|sviluppatore backend|milano", 2)]
+    assert result["notices"] == [
+        "3 duplicate jobs merged: job titles now match without gender forms (/a, (m/f))"
+    ]

@@ -45,8 +45,8 @@ class TrackApplication(BaseModel):
     note: str | None = None  # about this status change, kept in its history
 
 
-def _title_words(title: str) -> frozenset[str]:
-    words = SINGLE_LETTERS.sub(" ", re.sub(r"[^\w\s]", " ", normalize(title))).split()
+def _title_words(title: str, gender: re.Pattern[str]) -> frozenset[str]:
+    words = SINGLE_LETTERS.sub(" ", re.sub(r"[^\w\s]", " ", jobs.normalize_title(title, gender))).split()
     return frozenset(words) - SENIORITY
 
 
@@ -73,8 +73,11 @@ def _day(applied_at: str | None) -> str:
 class History:
     """Applications indexed by employer, so each job is compared with its own employer's only."""
 
-    def __init__(self, applications: list[dict[str, Any]], forms: frozenset[str]) -> None:
+    def __init__(
+        self, applications: list[dict[str, Any]], forms: frozenset[str], gender: re.Pattern[str]
+    ) -> None:
         self.forms = forms
+        self.gender = gender  # title gender forms (jobs.gender_forms)
         self._titles: dict[str, tuple[frozenset[str], frozenset[str]]] = {}  # per search: words, stack
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
@@ -84,7 +87,7 @@ class History:
 
     def _read(self, title: str) -> tuple[frozenset[str], frozenset[str]]:
         if title not in self._titles:
-            self._titles[title] = (_title_words(title), _stack(title))
+            self._titles[title] = (_title_words(title, self.gender), _stack(title))
         return self._titles[title]
 
     def similar_titles(self, first: str, second: str) -> bool:
