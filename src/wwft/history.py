@@ -14,6 +14,8 @@ from wwft.applications import (
 )
 from wwft.claims import normalize
 from wwft.companies import legal_forms
+from wwft.packs import installed_packs
+from wwft.packs.localities import Gazetteer
 from wwft.settings import Store, active_packs
 
 COLUMNS = {
@@ -119,14 +121,13 @@ def import_history(store: Store, content: str) -> dict[str, Any]:
     """Fill applications from `content`; one already there (same company and title, and city when the row
     names one) is skipped."""
     entries, unreadable = parse_history(content)
-    packs = active_packs(store.conn)
-    forms = legal_forms(packs)
-    known = {application_key(app, forms, packs) for app in load_applications(store.conn)}
+    forms, places = legal_forms(active_packs(store.conn)), Gazetteer(installed_packs())
+    known = {application_key(app, forms, places) for app in load_applications(store.conn)}
     roles = {key[:2] for key in known}
     added = 0
     with store.conn:
         for entry in entries:
-            key = application_key({"location": None} | entry, forms, packs)
+            key = application_key({"location": None} | entry, forms, places)
             if key not in known if key[2] else key[:2] not in roles:
                 known.add(key)
                 roles.add(key[:2])

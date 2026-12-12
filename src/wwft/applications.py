@@ -12,7 +12,8 @@ from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.db import inserted_id
 from wwft.messages import Message, t
-from wwft.packs import MarketPack, NonEmpty, city_name
+from wwft.packs import NonEmpty, installed_packs
+from wwft.packs.localities import Gazetteer
 from wwft.pipeline import Candidate
 from wwft.settings import SettingError, Store, active_packs
 from wwft.skills import find_skills, taxonomy
@@ -46,8 +47,8 @@ class TrackApplication(BaseModel):
     note: str | None = None  # about this status change, kept in its history
 
 
-def _title_words(title: str) -> frozenset[str]:
-    words = SINGLE_LETTERS.sub(" ", re.sub(r"[^\w\s]", " ", normalize(title))).split()
+def _title_words(title: str, gender: re.Pattern[str]) -> frozenset[str]:
+    words = SINGLE_LETTERS.sub(" ", re.sub(r"[^\w\s]", " ", jobs.normalize_title(title, gender))).split()
     return frozenset(words) - SENIORITY
 
 
@@ -55,8 +56,14 @@ def _stack(title: str) -> frozenset[str]:
     return frozenset(skill for skill in find_skills(title) if taxonomy()[skill].stack)
 
 
-def city(location: str | None, packs: list[MarketPack]) -> str:
-    return normalize(city_name(location, packs))
+def city_name(location: str | None, places: Gazetteer) -> str:
+    """The municipality a location names, as its pack spells it; else its first part as written."""
+    found = places.locate(location) if location else None
+    return found.name if found else jobs.city_name(location)
+
+
+def city(location: str | None, places: Gazetteer) -> str:
+    return normalize(city_name(location, places))
 
 
 def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -74,9 +81,16 @@ def _day(applied_at: str | None) -> str:
 class History:
     """Applications indexed by employer, so each job is compared with its own employer's only."""
 
-    def __init__(self, applications: list[dict[str, Any]], packs: list[MarketPack]) -> None:
-        self.forms = legal_forms(packs)
-        self.packs = packs
+    def __init__(
+        self,
+        applications: list[dict[str, Any]],
+        forms: frozenset[str],
+        gender: re.Pattern[str],
+        places: Gazetteer,
+    ) -> None:
+        self.forms = forms
+        self.gender = gender  # title gender forms (jobs.gender_forms)
+        self.places = places
         self._titles: dict[str, tuple[frozenset[str], frozenset[str]]] = {}  # per search: words, stack
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
@@ -86,7 +100,7 @@ class History:
 
     def _read(self, title: str) -> tuple[frozenset[str], frozenset[str]]:
         if title not in self._titles:
-            self._titles[title] = (_title_words(title), _stack(title))
+            self._titles[title] = (_title_words(title, self.gender), _stack(title))
         return self._titles[title]
 
     def similar_titles(self, first: str, second: str) -> bool:
@@ -115,9 +129,9 @@ class History:
         if found := self.by_job.get(job["id"]):
             return self._already(found), True
         same_role = self._same_role(job, company) if company else []
-        here = city(job["location"], self.packs)
+        here = city(job["location"], self.places)
         if found := next(
-            (app for app in same_role if here and city(app["location"], self.packs) == here), None
+            (app for app in same_role if here and city(app["location"], self.places) == here), None
         ):
             return self._already(found), True
         if same_role:
@@ -138,7 +152,7 @@ class History:
         return Message.of("job.already_applied", "already applied on {date} via {via}", **values)
 
     def _elsewhere(self, app: dict[str, Any]) -> Message:
-        where = city_name(app["location"], self.packs)
+        where = city_name(app["location"], self.places)
         return Message.of(
             "job.applied_same_role_elsewhere",
             "You applied to the same role{where} on {date}",
@@ -160,7 +174,7 @@ def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
         if candidate.set_aside or not job["company"]:
             continue
         group = kept.setdefault(
-            (normalize_company(job["company"], history.forms), city(job["location"], history.packs)), []
+            (normalize_company(job["company"], history.forms), city(job["location"], history.places)), []
         )
         twin = next((other for other in group if history.similar_titles(other["title"], job["title"])), None)
         if twin:
@@ -194,12 +208,12 @@ def _event(conn: sqlite3.Connection, application_id: int, **fields: str | None) 
     )
 
 
-def application_key(app: dict[str, Any], forms: frozenset[str], packs: list[MarketPack]) -> tuple[str, ...]:
+def application_key(app: dict[str, Any], forms: frozenset[str], places: Gazetteer) -> tuple[str, ...]:
     """Title, employer and city ("" when unknown): an application's name when it is not tracked by job."""
     return (
         normalize(app["title"]),
         normalize_company(app["company"] or "", forms),
-        city(app["location"], packs),
+        city(app["location"], places),
     )
 
 
@@ -215,10 +229,9 @@ def find_application(conn: sqlite3.Connection, job_id: int | None, named: dict[s
         row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
         if row:
             return int(row["id"])
-    packs = active_packs(conn)
-    forms = legal_forms(packs)
-    key = application_key(named, forms, packs)
-    same = [app for app in load_applications(conn) if _same_name(key, application_key(app, forms, packs))]
+    forms, places = legal_forms(active_packs(conn)), Gazetteer(installed_packs())
+    key = application_key(named, forms, places)
+    same = [app for app in load_applications(conn) if _same_name(key, application_key(app, forms, places))]
     unlinked = [app for app in same if app["job_id"] is None]
     if job_id is not None:
         return int(unlinked[0]["id"]) if unlinked else None

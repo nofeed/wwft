@@ -190,6 +190,7 @@ class Context:
     query: SearchQuery
     phrases: WorkModePhrases
     legal_forms: frozenset[str]
+    gender_forms: re.Pattern[str]
     rate_limits: dict[str, float]
     max_wait: float
     active_filters: frozenset[str]
@@ -271,7 +272,7 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
         # The type, never the message or a traceback: an HTTP error carries the request URL and its API key.
         code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
         return {"status": "failed", "error": type(exc).__name__ + (f" {code}" if code else "")}
-    keyed = [(jobs.dedupe_key(job, ctx.legal_forms), job) for job in listings]
+    keyed = [(jobs.dedupe_key(job, ctx.legal_forms, ctx.gender_forms), job) for job in listings]
     jobs.save_listings(ctx.store.conn, info, keyed, task.scope, started)
     status = "partial" if client.stopped_short else "ok"
     record_fetch(ctx.store.conn, info.id, task.scope, status, started)
@@ -585,6 +586,7 @@ async def _fetch(
             query,
             work_mode_phrases(store.conn, packs),
             legal_forms(packs),
+            jobs.gender_forms(installed_packs()),
             current(store.conn, "sources.rate_limits"),
             current(store.conn, "sources.max_wait_seconds"),
             _active_filters(filters.model_copy(update={"locations": where})),
@@ -639,6 +641,9 @@ def _notices(store: Store) -> list[str]:
     if merged := found.get("jobs.merged"):
         message = "{count} duplicate jobs merged: names now match without accents"
         notices.append(t("notice.jobs_merged", message, count=merged))
+    if merged := found.get("jobs.merged_titles"):
+        message = "{count} duplicate jobs merged: job titles now match without gender forms (/a, (m/f))"
+        notices.append(t("notice.jobs_merged_titles", message, count=merged))
     if "work_rights.unset" in found and current(store.conn, "work_rights") is None:
         suggested = ",".join(found["work_rights.unset"]).upper()
         unset = "work_rights isn't set, so no remote job is set aside for region. "
