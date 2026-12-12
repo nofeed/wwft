@@ -83,6 +83,8 @@ def test_every_setting_resolves_through_global_profile_and_search(ready):
         "layer": "default",
     }
     assert get_config(ready.conn, None, None)["deal_breakers"] == {"value": None, "layer": "unknown"}
+    set_setting(ready, "protected_category", "no", "user")
+    assert get_config(ready.conn, None, None)["protected_category"] == {"value": "set", "layer": "global"}
     profile = set_setting(ready, "profile:italy/remote", "onsite", "user")
     assert profile.field == "profile:italy/remote"
     assert current(ready.conn, "remote") == "any"  # a profile applies only while it is in use

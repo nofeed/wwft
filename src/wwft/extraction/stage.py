@@ -16,7 +16,7 @@ from wwft.extraction import Extraction, extract, listing_text
 from wwft.packs import installed_packs
 from wwft.pipeline import Candidate, PipelineContext
 
-EXTRACTOR_VERSION = 5  # bump when extractor code changes what it returns for the same text
+EXTRACTOR_VERSION = 6  # bump when extractor code changes what it returns for the same text
 
 
 @cache

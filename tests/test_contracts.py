@@ -4,6 +4,7 @@ import sqlite3
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 from mcp import Client
@@ -12,6 +13,7 @@ import wwft
 from wwft import db, embeddings, messages, pipeline, search
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.eligibility import hiring_places
+from wwft.extraction.models import ContractType, Seniority
 from wwft.messages import Message, t
 from wwft.paths import resolve_paths
 from wwft.search import Judge
@@ -149,7 +151,18 @@ def test_declared_defaults_are_the_ones_from_before_c0():
         "search.page_cache_minutes": 30, "remote.respect_region_restrictions": True,
         "remote.timezone_overlap_check": False, "work_mode.phrases": None, "sources.companies": [],
     }  # fmt: skip
-    assert {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT} == before
+    c0b = {
+        "part_time_floor": None, "driving_licence": None, "own_car": None, "shifts_ok": None,
+        "travel_ok": None, "protected_category": None, "salary.floor_tolerance_pct": 0,
+        "salary.assume_gross_annual": True, "filters.hide_evergreen": False, "location.max_commute_km": None,
+        "applications.reapply_after_days": 180, "applications.no_response_days": 30,
+        "ranking.weights.remote": {"skill": 50, "seniority": 20, "location": 15, "language": 10, "salary": 5},
+        "ranking.weights.onsite": {
+            "skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10,
+        },
+    }  # fmt: skip
+    assert {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT} == before | c0b
+    assert "freelance_floor" not in SETTINGS  # R4
     assert SETTINGS["sources.max_wait_seconds"].default == 2.0
     assert SETTINGS["search.page_cache_minutes"].default == 30
 
@@ -299,3 +312,26 @@ def test_the_salary_floor_reason_keeps_its_text_and_gets_its_enum_code():
     reason, _ = judge.verdict(job)
     assert (reason.code, reason.render()) == ("job.below_salary_floor", "below your salary floor")
     assert ReasonCode.BELOW_SALARY_FLOOR.value == reason.code.removeprefix("job.")
+
+
+def test_the_shared_codes_and_scales_are_pinned():
+    assert {code.value for code in ReasonCode} == {
+        "deal_breaker", "excluded_role_family", "excluded_stack", "below_match_threshold",
+        "region_restricted", "not_eligible", "required_language", "ad_language", "below_salary_floor",
+        "below_day_rate_floor",
+        "excluded_seniority", "excluded_contract_type", "blacklisted", "already_applied", "already_rejected",
+        "duplicate", "probably_closed", "closed", "below_min_verification", "reserved_category",
+        "no_query_match", "other_family", "needs_stack", "work_mode", "outside_locations", "too_old",
+        "ad_language_foreign", "required_language_unknown", "sources_disagree", "region_unrecognised",
+        "hybrid_option", "office_option", "family_unclear", "work_mode_unknown", "location_unknown",
+        "ad_text_unavailable", "pay_not_compared", "below_floor_at_entry", "reserved_category_unknown",
+        "evergreen", "italian_likely_required", "may_not_comply", "asks_candidate_to_pay",
+        "applied_same_role_elsewhere", "rejected_before",
+    }  # fmt: skip
+    assert get_args(Seniority) == (
+        "intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive",
+    )  # fmt: skip
+    assert set(get_args(ContractType)) == {
+        "permanent", "fixed_term", "apprenticeship", "agency_temp", "internship", "freelance_vat",
+        "collaboration", "on_call", "seasonal", "employee",
+    }  # fmt: skip
