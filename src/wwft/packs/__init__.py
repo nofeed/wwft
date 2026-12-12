@@ -24,6 +24,7 @@ from pydantic import (
 
 from wwft.claims import normalize
 from wwft.eligibility import hiring_places, place_keys
+from wwft.languages import LANGUAGES
 from wwft.messages import t
 from wwft.paths import resolve_paths
 
@@ -125,13 +126,11 @@ class RequirementWords(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Read as word starts: "gradit" also in "graditi".
     optional: list[NonEmpty] = Field(default_factory=list)
     required: list[NonEmpty] = Field(default_factory=list)
     # Headings that open the requirements, close them (perks, nice to have), and name duties or the company.
     required_headings: list[NonEmpty] = Field(default_factory=list)
     closing_headings: list[NonEmpty] = Field(default_factory=list)
-    # Read as word starts: "mansion" also in "mansioni".
     duties_headings: list[NonEmpty] = Field(default_factory=list)
     about_headings: list[NonEmpty] = Field(default_factory=list)
     # What opens a list of examples ("ad esempio"), and words that address the candidate ("hai").
@@ -155,6 +154,13 @@ class LanguageWords(BaseModel):
     headings: list[NonEmpty] = Field(default_factory=list)
     # What splits a sentence into two claims ("ma").
     contrast: list[NonEmpty] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _names_known_languages(self) -> "LanguageWords":
+        unknown = sorted(set(self.names) - set(LANGUAGES))
+        if unknown:
+            raise ValueError(f"language_words names a language wwft does not know: {', '.join(unknown)}")
+        return self
 
 
 class ProfileWords(BaseModel):

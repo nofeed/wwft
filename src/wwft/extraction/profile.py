@@ -8,7 +8,7 @@ from typing import NamedTuple
 from wwft.extraction.models import ContractType, Inferred, Seniority, Stated
 from wwft.extraction.requirements import clause_bounds, headings, section_at
 from wwft.extraction.vocabulary import any_of, vocabulary
-from wwft.packs import ProfileWords, installed_packs, union_words
+from wwft.packs import installed_packs
 from wwft.rank import without_company
 
 _WORD = r"(?<![\w-]){}(?![\w-])"
@@ -71,10 +71,10 @@ class _Patterns(NamedTuple):
 @cache
 def _patterns() -> _Patterns:
     """Core's words and the installed packs'."""
-    packs = installed_packs()
-    words = union_words(ProfileWords(), *(pack.profile_words for pack in packs))
+    found = vocabulary()
+    words = found.profile
     level_words = _LEVEL_WORDS | {"intern": f"{_LEVEL_WORDS['intern']}|{any_of(words.intern)}"}
-    ages = any_of(word for pack in packs for word in pack.age_words)
+    ages = any_of(word for pack in installed_packs() for word in pack.age_words)
     return _Patterns(
         levels={
             level: re.compile(_WORD.format(f"(?:{spelled})"), re.IGNORECASE)
@@ -89,7 +89,7 @@ def _patterns() -> _Patterns:
             re.IGNORECASE,
         ),
         experience_words=re.compile(
-            rf"{_EXPERIENCE_WORDS}|{any_of(words.experience)}|{vocabulary().required_words}", re.IGNORECASE
+            rf"{_EXPERIENCE_WORDS}|{any_of(words.experience)}|{found.required_words}", re.IGNORECASE
         ),
         age=re.compile(rf"(?<!\w)(?:{_AGE}|{ages})(?!\w)", re.IGNORECASE),
         company_age=re.compile(rf"(?:{_COMPANY_AGE}|{any_of(words.company_age)})\s+$", re.IGNORECASE),

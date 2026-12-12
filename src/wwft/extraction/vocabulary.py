@@ -1,6 +1,9 @@
 """The words that make something optional or required, and the language names, shared by the extractors.
 
-Core holds the English, German, French and Spanish words; each installed market pack adds its language's.
+Each installed market pack adds its language's words. Core keeps English, German, French and Spanish, and
+Italian only where it is not a word list: regex structure (agency client phrases, which T5 moves; "ha N
+anni"), contract words (T3 moves them), the "ad es" abbreviation core masks, spellings another core language
+shares (italiano, nativo, e, o, a, un, solo, non) and the ad-language stopwords.
 """
 
 import re
@@ -8,7 +11,15 @@ from collections.abc import Iterable
 from functools import cache
 from typing import NamedTuple
 
-from wwft.packs import LanguageWords, RequirementWords, installed_packs, union_words
+from wwft.languages import LANGUAGES
+from wwft.packs import (
+    LanguageWords,
+    ProfileWords,
+    RequirementWords,
+    ResumeWords,
+    installed_packs,
+    union_words,
+)
 
 _OPTIONAL_WORDS = (
     r"nice[- ]to[- ]haves?|a plus|is a plus|are a plus|\bplus\b|a bonus|bonus|an advantage|preferred|"
@@ -31,30 +42,10 @@ _REQUIRED_END = (
     r"wir bieten|was wir bieten|von vorteil|w[üu]nschenswert"
 )
 
-# code: (name, the words that name it in the languages ads are written in)
-_LANGUAGES: dict[str, tuple[str, tuple[str, ...]]] = {
-    "en": ("English", ("english", "englisch", "anglais", "inglés", "ingles")),
-    "it": ("Italian", ("italian", "italiano", "italiana", "italienisch", "italien")),
-    "de": ("German", ("german", "deutsch", "allemand", "alemán", "aleman")),
-    "fr": ("French", ("french", "französisch", "franzoesisch", "francais", "français", "francés", "frances")),
-    "es": ("Spanish", ("spanish", "spanisch", "espagnol", "español", "espanol")),
-    "pt": ("Portuguese", ("portuguese", "portugiesisch", "portugais", "portugués")),
-    "nl": ("Dutch", ("dutch", "niederländisch", "néerlandais")),
-    "ru": ("Russian", ("russian", "russisch")),
-    "zh": ("Chinese", ("chinese", "chinesisch", "mandarin")),
-    "ja": ("Japanese", ("japanese", "japanisch")),
-    "ar": ("Arabic", ("arabic", "arabisch")),
-}
-
 
 def any_of(words: Iterable[str]) -> str:
     """A pattern matching any of the words literally; one matching nothing when there are none."""
     return "|".join(re.escape(word) for word in words) or r"(?!)"
-
-
-def word_starts(words: Iterable[str]) -> str:
-    """A pattern matching any of the words literally, with the rest of the word they start."""
-    return rf"(?:{any_of(words)})\w*"
 
 
 class Vocabulary(NamedTuple):
@@ -62,6 +53,8 @@ class Vocabulary(NamedTuple):
 
     requirement: RequirementWords
     language: LanguageWords
+    profile: ProfileWords
+    resume: ResumeWords
     optional_words: str
     optional: re.Pattern[str]
     required_words: str
@@ -74,8 +67,8 @@ class Vocabulary(NamedTuple):
 
 
 def _languages(names: dict[str, list[str]]) -> dict[str, tuple[str, tuple[str, ...]]]:
-    """Core's language table with the packs' names added; a code core does not know raises KeyError."""
-    languages = dict(_LANGUAGES)
+    """Core's language table with the packs' names added (a pack names only codes the table has)."""
+    languages = dict(LANGUAGES)
     for code, words in names.items():
         name, known = languages[code]
         languages[code] = (name, (*known, *(word for word in words if word not in known)))
@@ -88,14 +81,16 @@ def vocabulary() -> Vocabulary:
     packs = installed_packs()
     requirement = union_words(RequirementWords(), *(pack.requirement_words for pack in packs))
     language = union_words(LanguageWords(), *(pack.language_words for pack in packs))
-    optional_words = f"{_OPTIONAL_WORDS}|{word_starts(requirement.optional)}"
+    optional_words = f"{_OPTIONAL_WORDS}|{any_of(requirement.optional)}"
     languages = _languages(language.names)
     return Vocabulary(
         requirement=requirement,
         language=language,
+        profile=union_words(ProfileWords(), *(pack.profile_words for pack in packs)),
+        resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
-        required_words=f"{_REQUIRED_WORDS}|{word_starts(requirement.required)}",
+        required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
         native=f"{_NATIVE}|{any_of(language.native)}",
         required_start=re.compile(
             rf"\b(?:{_REQUIRED_START}|{any_of(requirement.required_headings)})\b", re.IGNORECASE

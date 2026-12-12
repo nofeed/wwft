@@ -1,12 +1,11 @@
 """Rule-based prefill for the CLI: only values the resume states outright, each with its quote."""
 
 import re
-from functools import cache
 from typing import NamedTuple
 
 from wwft.claims import Claim
 from wwft.extraction.vocabulary import CEFR, any_of, vocabulary
-from wwft.packs import ResumeWords, RoleFamily, family_hits, installed_packs, union_words
+from wwft.packs import RoleFamily, family_hits
 from wwft.skills import find_skills
 
 HEADER_LINES = 15
@@ -22,11 +21,10 @@ class _Patterns(NamedTuple):
     remote: re.Pattern[str]
 
 
-@cache
 def _patterns() -> _Patterns:
-    """Core's words and the installed packs'."""
+    """Core's words and the installed packs'; built per call, as the prefill runs once per resume."""
     found = vocabulary()
-    words = union_words(ResumeWords(), *(pack.resume_words for pack in installed_packs()))
+    words = found.resume
     lang = "|".join(sorted(found.code_by_name, key=len, reverse=True))
     return _Patterns(
         # The gap between a language and its level may not cross a sentence, a list item or another language.

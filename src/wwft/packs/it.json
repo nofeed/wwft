@@ -110,17 +110,36 @@
   ],
   "requirement_words": {
     "optional": [
-      "gradit",
+      "gradito",
+      "gradita",
+      "graditi",
+      "gradite",
       "costituisce un plus",
       "sarà un plus",
       "è un plus",
-      "preferenzial",
-      "apprezzat"
+      "preferenziale",
+      "preferenziali",
+      "preferenzialmente",
+      "apprezzato",
+      "apprezzata",
+      "apprezzati",
+      "apprezzate"
     ],
     "required": [
-      "richiest",
-      "obbligator",
+      "richiesto",
+      "richiesta",
+      "richiesti",
+      "richieste",
+      "obbligatorio",
+      "obbligatoria",
+      "obbligatori",
+      "obbligatorie",
+      "obbligatoriamente",
+      "necessario",
+      "necessaria",
       "necessari",
+      "necessarie",
+      "necessariamente",
       "requisito"
     ],
     "required_headings": [
@@ -142,7 +161,9 @@
       "cosa farai",
       "principali attività",
       "tipologia attività",
-      "mansion"
+      "mansione",
+      "mansioni",
+      "mansionario"
     ],
     "about_headings": [
       "chi siamo",
@@ -242,7 +263,8 @@
       "anno"
     ],
     "experience": [
-      "esperienz"
+      "esperienza",
+      "esperienze"
     ],
     "company_age": [
       "oltre"

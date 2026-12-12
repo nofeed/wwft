@@ -13,7 +13,6 @@ from wwft.extraction.vocabulary import (
     TECH_BEFORE,
     any_of,
     vocabulary,
-    word_starts,
 )
 from wwft.packs import RoleFamily, all_families, family_hits, installed_packs, with_subfamilies
 from wwft.rank import without_company
@@ -84,7 +83,7 @@ def _patterns() -> _Patterns:
                 re.compile(rf"{found.required_start.pattern}|{_REQUIRED_HEADING}", re.IGNORECASE),
             ),
             ("desirable", found.optional),
-            ("other", re.compile(rf"{_DUTIES}|{word_starts(words.duties_headings)}", re.IGNORECASE)),
+            ("other", re.compile(rf"{_DUTIES}|{any_of(words.duties_headings)}", re.IGNORECASE)),
             ("other", found.required_end),
             ("other", re.compile(rf"{_ABOUT}|{any_of(words.about_headings)}", re.IGNORECASE)),
         ),
