@@ -29,6 +29,7 @@ from wwft.settings import (
     active_packs,
     mark_setup_complete,
     open_store,
+    refuse_sensitive,
     set_setting,
     setup_complete,
     undo_change,
@@ -77,6 +78,7 @@ def setup(
             rejected_answers = {}
             for name, value in (answers or {}).items():
                 try:
+                    refuse_sensitive(name)
                     set_setting(store, name, value, "user")
                 except SettingError as exc:
                     rejected_answers[name] = str(exc)
@@ -109,6 +111,7 @@ def update_preferences(field: str, value: Any, layer: str = GLOBAL) -> dict[str,
     Every change is logged and can be undone with undo_change; the result says what the change did to
     stored jobs, if anything."""
     try:
+        refuse_sensitive(field)
         with open_store() as store:
             return asdict(set_setting(store, field_key(layer, field), value, "user"))
     except USER_ERRORS as exc:

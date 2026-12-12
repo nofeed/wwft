@@ -7,8 +7,19 @@ from pydantic import BaseModel, Field
 from wwft.packs import SalaryPeriod
 
 Requirement = Literal["required", "desirable", "example", "unknown"]
-Seniority = Literal["intern", "junior", "mid", "senior", "lead"]
-ContractType = Literal["permanent", "fixed-term", "b2b", "freelance", "internship"]
+Seniority = Literal["intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive"]
+ContractType = Literal[
+    "permanent", "fixed_term", "apprenticeship", "agency_temp", "internship", "freelance_vat",
+    "collaboration", "on_call", "seasonal", "employee",
+]  # fmt: skip
+PayBasis = Literal["employee_gross", "employee_net", "freelance_fee", "day_rate", "hourly", "stipend"]
+WorkingTime = Literal["full_time", "part_time"]
+ReservedCategory = Literal["l68_art1", "l68_art18", "open_also", "none"]
+CcnlCategory = Literal["operaio", "impiegato", "quadro", "dirigente"]
+Practical = Literal["driving_licence", "own_car", "shifts", "nights_weekends", "travel", "on_call_duty"]
+AgencySignal = Literal[
+    "somministrazione", "ricerca_selezione", "direct_hire", "staff_leasing", "authorisation_line"
+]  # fmt: skip
 AdLanguage = Literal["IT", "EN", "DE", "FR", "ES", "PT", "NL"]
 
 
@@ -24,11 +35,18 @@ class Salary(Quoted):
     period: SalaryPeriod | None = None
     gross_net: Literal["gross", "net"] | None = None
     ral: bool = False
+    pay_basis: PayBasis | None = None
+    pay_basis_assumed: bool = False  # an unstated basis taken from the market's convention
+    payments_per_year: Literal[12, 13, 14] | None = None
     doubtful: bool = False  # implausible figure, or a unit the ad does not state
 
 
 class Stated[T](Quoted):
     value: T
+
+
+class Contract(Stated[ContractType]):
+    agency_term: Literal["fixed", "open_ended"] | None = None  # agency_temp only
 
 
 class Inferred(BaseModel):
@@ -57,7 +75,18 @@ class Extraction(BaseModel):
     seniority_inferred: Inferred | None = None
     min_experience_years: Stated[int] | None = None
     ad_language: Stated[AdLanguage] | None = None
-    contract_type: Stated[ContractType] | None = None
+    contract_type: list[Contract] = Field(default_factory=list)
+    working_time: Stated[WorkingTime] | None = None
+    hours_per_week: Stated[float] | None = None
+    conversion_prospect: Stated[bool] | None = None
+    reserved_category: Stated[ReservedCategory] | None = None
+    evergreen: Stated[bool] | None = None
+    ccnl: Stated[str] | None = None
+    ccnl_level: Stated[str] | None = None
+    ccnl_category: Stated[CcnlCategory] | None = None
+    practical: list[Stated[Practical]] = Field(default_factory=list)
+    certificates: list[Stated[str]] = Field(default_factory=list)
+    agency_signals: list[Stated[AgencySignal]] = Field(default_factory=list)
     employer: Stated[str] | None = None
     agency_name: Stated[str] | None = None
     skills: list[Skill] = Field(default_factory=list)
@@ -68,8 +97,11 @@ class Extraction(BaseModel):
     def quotes(self) -> list[str]:
         """Every quote the extraction rests on; each is an exact substring of the listing text."""
         single: list[Quoted | None] = [self.salary, self.seniority_stated, self.min_experience_years]
-        single += [self.ad_language, self.contract_type, self.employer, self.agency_name]
-        single.append(self.region_restriction)
+        single += [self.ad_language, self.employer, self.agency_name, self.region_restriction]
+        single += [self.working_time, self.hours_per_week, self.conversion_prospect, self.reserved_category]
+        single += [self.evergreen, self.ccnl, self.ccnl_level, self.ccnl_category]
         found = [item.quote for item in single if item]
         found += self.seniority_inferred.quotes if self.seniority_inferred else []
-        return found + [item.quote for item in (*self.skills, *self.spoken_languages)]
+        many: list[Quoted] = [*self.contract_type, *self.skills, *self.spoken_languages, *self.practical]
+        many += [*self.certificates, *self.agency_signals]
+        return found + [item.quote for item in many]

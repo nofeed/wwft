@@ -101,5 +101,5 @@ async def run_saved_search(store: Store, name: str, only_new: bool) -> dict[str,
 def get_config(conn: sqlite3.Connection, profile: str | None, search: str | None) -> dict[str, Any]:
     """Every setting's effective value and the layer it comes from, as a search under these layers sees it."""
     with using(layers_for(conn, profile, search)):
-        found = {spec.name: resolve(conn, spec.name) for spec in PREFERENCES}
-    return {name: {"value": value, "layer": layer} for name, (layer, value) in found.items()}
+        found = [(spec, *resolve(conn, spec.name)) for spec in PREFERENCES]
+    return {spec.name: {"value": spec.shown(value), "layer": layer} for spec, layer, value in found}

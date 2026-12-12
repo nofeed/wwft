@@ -31,6 +31,7 @@ class ReasonCode(StrEnum):
     PROBABLY_CLOSED = "probably_closed"  # E
     CLOSED = "closed"  # E
     BELOW_MIN_VERIFICATION = "below_min_verification"  # E
+    RESERVED_CATEGORY = "reserved_category"  # F: only when the profile says no
     # Set aside by the core search before the lanes land.
     NO_QUERY_MATCH = "no_query_match"
     OTHER_FAMILY = "other_family"
@@ -49,6 +50,15 @@ class ReasonCode(StrEnum):
     WORK_MODE_UNKNOWN = "work_mode_unknown"
     LOCATION_UNKNOWN = "location_unknown"
     AD_TEXT_UNAVAILABLE = "ad_text_unavailable"  # F
+    PAY_NOT_COMPARED = "pay_not_compared"  # F: net, hourly without hours, monthly without payments, no basis
+    BELOW_FLOOR_AT_ENTRY = "below_floor_at_entry"  # F: the lower end is below the floor, the upper is not
+    RESERVED_CATEGORY_UNKNOWN = "reserved_category_unknown"  # F
+    EVERGREEN = "evergreen"  # F: set aside only with filters.hide_evergreen on
+    ITALIAN_LIKELY_REQUIRED = "italian_likely_required"  # F
+    MAY_NOT_COMPLY = "may_not_comply"  # F
+    ASKS_CANDIDATE_TO_PAY = "asks_candidate_to_pay"  # F
+    APPLIED_SAME_ROLE_ELSEWHERE = "applied_same_role_elsewhere"  # C
+    REJECTED_BEFORE = "rejected_before"  # C: after already_rejected expires
 
 
 class SetAside(BaseModel):
