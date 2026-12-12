@@ -3,17 +3,21 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from wwft.budget import Budget, record_fetch
+from wwft.claims import normalize
 from wwft.jobs import (
     age_day,
     current_job_ids,
     dates,
     dedupe_key,
+    gender_forms,
     load_jobs,
     matching_ids,
     merged_fields,
+    normalize_title,
     save_listings,
     with_stated_zone,
 )
+from wwft.packs import load_packs
 from wwft.sources import Job
 from wwft.sources.adzuna import Adzuna
 from wwft.sources.arbeitnow import Arbeitnow
@@ -33,7 +37,13 @@ def _listing(source, **fields):
 
 
 def _save(store, info, job):
-    save_listings(store.conn, info, [(dedupe_key(job, frozenset()), job)], "it", "2026-12-04T00:00:00+00:00")
+    save_listings(
+        store.conn,
+        info,
+        [(dedupe_key(job, frozenset(), gender_forms([])), job)],
+        "it",
+        "2026-12-04T00:00:00+00:00",
+    )
 
 
 def _job(store):
@@ -243,3 +253,33 @@ def test_a_literal_unknown_description_is_empty(store):
     _save(store, Lever.info, _listing("lever", description="FULL LEVER TEXT"))
     _save(store, Lever.info, _listing("lever", description="unknown"))
     assert _job(store)["description"] == "FULL LEVER TEXT"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Sviluppatore/a Backend",
+        "Sviluppatore / a backend",
+        "Sviluppatore Backend (m/f)",
+        "Sviluppatore backend (M/F/X)",
+        "sviluppatore backend (m/w/d)",
+        "Sviluppatore Backend (H/F)",
+    ],
+)
+def test_title_gender_forms_do_not_tell_jobs_apart(title):
+    forms = gender_forms(load_packs(["it"]))
+    job = _listing("lever").model_copy(update={"title": title})
+    assert dedupe_key(job, frozenset(), forms) == "acme|sviluppatore backend|milano"
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Dottore/essa commercialista", "dottore commercialista"),
+        ("Sales/Account Manager", "sales/account manager"),
+        ("Frontend/Angular developer", "frontend/angular developer"),
+    ],
+)
+def test_only_whole_gender_forms_are_dropped(title, expected):
+    assert normalize_title(title, gender_forms(load_packs(["it"]))) == expected
+    assert normalize_title(title, gender_forms([])) == normalize(title)

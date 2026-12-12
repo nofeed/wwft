@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -11,7 +12,7 @@ from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
 from wwft.messages import Message
-from wwft.packs import WorkModePhrases
+from wwft.packs import MarketPack, WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode
 
 _SPLIT = re.compile(r"[,(/]")
@@ -83,11 +84,68 @@ def retag(conn: sqlite3.Connection, phrases: WorkModePhrases) -> dict[str, int]:
     return changed
 
 
-def dedupe_key(job: Job, legal_forms: frozenset[str]) -> str:
-    """Exact match on company (legal form ignored), title and city; no company only matches itself."""
+def gender_forms(packs: list[MarketPack]) -> re.Pattern[str]:
+    """Every pack's title gender forms; spaces may sit around their slashes ("Sviluppatore / a")."""
+    forms = sorted(
+        {normalize(form) for pack in packs for form in pack.title_gender_forms}, key=len, reverse=True
+    )
+    alternatives = "|".join(re.escape(form).replace("/", r"\s*/\s*") for form in forms)
+    return re.compile(rf"\s*(?:{alternatives})(?!\w)" if forms else "(?!)")
+
+
+def normalize_title(title: str, forms: re.Pattern[str]) -> str:
+    return normalize(forms.sub(" ", normalize(title)))
+
+
+def dedupe_key(job: Job, legal_forms: frozenset[str], title_forms: re.Pattern[str]) -> str:
+    """Exact match on company (legal form ignored), title (gender forms ignored) and city.
+
+    No company only matches itself.
+    """
     if not job.company:
         return f"{job.source}:{job.source_id}"
-    return "|".join((normalize_company(job.company, legal_forms), normalize(job.title), _city(job.location)))
+    company = normalize_company(job.company, legal_forms)
+    return "|".join((company, normalize_title(job.title, title_forms), _city(job.location)))
+
+
+def _absorb(conn: sqlite3.Connection, kept: int, other: int) -> None:
+    """Move a duplicate's listings to the job kept, and drop the duplicate."""
+    conn.execute("UPDATE job_sources SET job_id = ? WHERE job_id = ?", (kept, other))
+    conn.execute(
+        "UPDATE jobs SET "
+        "posted_at = min(coalesce(jobs.posted_at, o.posted_at), coalesce(o.posted_at, jobs.posted_at)), "
+        "first_seen_at = min(jobs.first_seen_at, o.first_seen_at), "
+        "last_seen_at = max(jobs.last_seen_at, o.last_seen_at), "
+        "description = coalesce(nullif(jobs.description, ''), o.description) "
+        "FROM (SELECT * FROM jobs WHERE id = ?) AS o WHERE jobs.id = ?",
+        (other, kept),
+    )
+    conn.execute("DELETE FROM job_vectors WHERE job_id = ?", (other,))
+    conn.execute(
+        "INSERT INTO jobs_fts (jobs_fts, rowid, title, company, description) "
+        "SELECT 'delete', id, title, company, description FROM jobs WHERE id = ?",
+        (other,),
+    )
+    conn.execute("DELETE FROM jobs WHERE id = ?", (other,))
+
+
+def rekey(conn: sqlite3.Connection, key_of: Callable[[sqlite3.Row], str]) -> int:
+    """Give every job the key key_of computes; jobs that now share one merge into the oldest.
+
+    How many merged. Runs inside the caller's transaction.
+    """
+    groups: dict[str, list[int]] = {}
+    for row in conn.execute("SELECT id, dedupe_key, company FROM jobs ORDER BY first_seen_at, id"):
+        groups.setdefault(key_of(row), []).append(row["id"])
+    merged = 0
+    for key, (kept, *others) in groups.items():
+        for other in others:
+            _absorb(conn, kept, other)
+        conn.execute("UPDATE jobs SET dedupe_key = ? WHERE id = ?", (key, kept))
+        if others:
+            refresh_job(conn, kept)
+        merged += len(others)
+    return merged
 
 
 def _city(location: str | None) -> str:

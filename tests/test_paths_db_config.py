@@ -319,3 +319,28 @@ def test_stored_greenhouse_and_workable_jobs_keep_only_a_stated_posting_date(mon
         None, "2026-11-15", "2026-11-10", "2026-11-01", None, None, "2026-11-01",
     ]  # fmt: skip
     conn.close()
+
+
+@pytest.mark.parametrize(
+    ("markets", "keys"), [(["it"], ["acme|sviluppatore backend|milano", "x:1"]), (["zz"], None)]
+)
+def test_dedupe_keys_drop_title_gender_forms(monkeypatch, markets, keys):
+    paths = resolve_paths()
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] < 450])
+    conn = db.open_db(paths)
+    old = ["acme|sviluppatore/a backend|milano", "acme|sviluppatore backend (m/f)|milano", "x:1"]
+    with conn:
+        write_preference(conn, "markets", markets, "user", None)
+        for at, (key, company) in enumerate(zip(old, ["Acme", "Acme", None], strict=True)):
+            conn.execute(
+                "INSERT INTO jobs (dedupe_key, title, company, remote, description, first_seen_at, "
+                "last_seen_at) VALUES (?, 'Sviluppatore/a backend', ?, 'unknown', '', ?, ?)",
+                (key, company, str(at), str(at)),
+            )
+    conn.close()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    conn = db.open_db(paths)
+    # An unknown market is a pack error: the keys stay as they were.
+    assert [r[0] for r in conn.execute("SELECT dedupe_key FROM jobs ORDER BY id")] == (keys or old)
+    conn.close()

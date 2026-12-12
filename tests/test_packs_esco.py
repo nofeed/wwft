@@ -36,7 +36,7 @@ def test_role_families_from_tech_and_non_tech_resumes(resume, expected):
 def test_the_pack_covers_any_job_seeker_with_tech_as_one_group():
     pack = italy()
     families = {f.id: f for f in pack.role_families}
-    assert pack.version == 5
+    assert pack.version == 6
     assert {
         "sales",
         "admin",

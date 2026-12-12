@@ -18,7 +18,7 @@ from wwft import embeddings
 from wwft.db import set_notice
 from wwft.eligibility import hiring_places
 from wwft.extraction import extract
-from wwft.jobs import dedupe_key, save_listings
+from wwft.jobs import dedupe_key, gender_forms, save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
 from wwft.packs import all_families, italy, load_packs
@@ -437,7 +437,7 @@ async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_inc
         save_listings(
             store.conn,
             Remotive.info,
-            [(dedupe_key(job, frozenset()), job)],
+            [(dedupe_key(job, frozenset(), gender_forms([])), job)],
             "remote",
             f"2026-12-{seen}T08:00:00+00:00",
         )

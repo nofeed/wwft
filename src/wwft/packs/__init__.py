@@ -4,6 +4,7 @@ Every entry point registered under a pack id contributes to that pack: a built-i
 first found) defines it, the rest add families, synonyms and word lists. A merge never removes anything.
 """
 
+import gzip
 import json
 import re
 from functools import cached_property
@@ -78,13 +79,42 @@ class Company(BaseModel):
     region: Literal["eu", "global"] | None = None
 
 
-class Place(BaseModel):
+class Named(BaseModel):
     name: str
     aliases: list[str] = Field(default_factory=list)
-    region: str | None = None  # a city's region; None for a region itself
 
     def names(self) -> list[str]:
         return [self.name, *self.aliases]
+
+
+class Place(Named):
+    region: str | None = None  # a city's region; None for a region itself
+
+
+class Municipality(Named):
+    province: str  # its province's code (MI)
+    lat: float
+    lon: float
+
+
+class Province(BaseModel):
+    name: str
+    capital: str  # the municipality standing for the province's coordinates
+
+
+class Area(Named):
+    """A name for the provinces around somewhere (Brianza, hinterland milanese)."""
+
+    provinces: list[str] = Field(min_length=1)
+
+
+class AreaPhrases(BaseModel):
+    """Wording that widens a place, "{place}" standing for it: "zona {place}", "{place} e provincia"."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    around: list[Annotated[str, StringConstraints(pattern=r"\{place\}")]] = Field(default_factory=list)
+    province: list[Annotated[str, StringConstraints(pattern=r"\{place\}")]] = Field(default_factory=list)
 
 
 class WorkModePhrases(BaseModel):
@@ -149,6 +179,13 @@ class MarketPack(BaseModel):
     # Words that make a number of years an age limit, not experience (età).
     age_words: list[NonEmpty] = Field(default_factory=list)
     places_source: str | None = None
+    municipalities: list[Municipality] = Field(default_factory=list)
+    provinces: dict[str, Province] = Field(default_factory=dict)  # by code
+    municipalities_source: str | None = None
+    areas: list[Area] = Field(default_factory=list)
+    area_phrases: AreaPhrases = Field(default_factory=AreaPhrases)
+    # Gender forms a job title carries ("Sviluppatore/a", "(m/f)"), dropped before titles are compared.
+    title_gender_forms: list[NonEmpty] = Field(default_factory=list)
     # More names for core's countries and hiring regions (country code or region id -> names).
     region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
 
@@ -164,7 +201,10 @@ class MarketPack(BaseModel):
 
 
 def italy() -> MarketPack:
-    return MarketPack.model_validate_json(files("wwft.packs").joinpath("it.json").read_text(encoding="utf-8"))
+    data = files("wwft.packs")
+    pack = json.loads(data.joinpath("it.json").read_text(encoding="utf-8"))
+    municipalities = json.loads(gzip.decompress(data.joinpath("it_municipalities.json.gz").read_bytes()))
+    return MarketPack.model_validate(pack | municipalities)
 
 
 def _union[T](base: list[T], extra: list[T]) -> list[T]:
@@ -204,13 +244,15 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
         keywords.extend(word for word in family.keywords if word not in keywords)
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
-        "remote_search_words", "age_words",
+        "remote_search_words", "age_words", "municipalities", "areas", "title_gender_forms",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {
         "role_families": list(families.values()),
         "work_mode_phrases": union_words(base.work_mode_phrases, extra.work_mode_phrases),
         "pay_words": union_words(base.pay_words, extra.pay_words),
+        "area_phrases": union_words(base.area_phrases, extra.area_phrases),
+        "provinces": extra.provinces | base.provinces,
         "companies": _boards(base.companies, extra.companies),
         "region_names": _union_map(base.region_names, extra.region_names),
     }
@@ -279,7 +321,7 @@ def installed_packs() -> list[MarketPack]:
     return load_packs(sorted({entry.name for entry in entry_points(group=GROUP)}))
 
 
-def _parts(location: str) -> list[str]:
+def location_parts(location: str) -> list[str]:
     """Milano (MI), Lombardia -> [milano, lombardia]: comma, slash or " - " parts, without parentheses."""
     parts = re.split(r"[,/]|\s-\s", re.sub(r"\(.*?\)", " ", location))
     return [normalize(part) for part in parts if part.strip()]
@@ -293,7 +335,7 @@ def _place(name: str, pack: MarketPack) -> Place | None:
 def _foreign_parts(location: str, packs: list[MarketPack]) -> list[str] | None:
     """The parts of a location that are not country names; None for a blank one."""
     country = {normalize(name) for pack in packs for name in pack.country_names}
-    parts = _parts(location)
+    parts = location_parts(location)
     return [part for part in parts if part not in country] if parts else None
 
 

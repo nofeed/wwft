@@ -44,8 +44,13 @@ Your markets (the countries to search) come from your locations: a city or regio
 sets that market, and setup shows it for you to confirm. If none matches, setup asks; wwft never
 assumes a country. Italy (`it`) is the first pack: its place names are the 20 regions and the
 provincial capitals from ISTAT's list of Italian municipalities (CC BY 4.0), plus English names such
-as Milan and Turin. Restart the server after installing or removing a market pack: extraction
-reads the installed packs' words once, when it starts.
+as Milan and Turin. The pack also ships every Italian comune with its province and coordinates,
+from ISTAT's [list of municipalities](https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx)
+and [administrative boundaries](https://www.istat.it/storage/cartografia/confini_amministrativi/generalizzati/2026/Limiti01012026_g.zip)
+(© ISTAT, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); coordinates are boundary
+centroids computed by wwft, regenerated with `scripts/build_it_municipalities.py`).
+Restart the server after installing or removing a market pack: extraction reads the installed packs'
+words once, when it starts.
 
 Setup also builds the role pack for your market (`wwft pack build` reruns it). wwft's role families
 (sales, admin and back office, logistics, healthcare, hospitality, drivers and transport, IT and

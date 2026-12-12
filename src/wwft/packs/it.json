@@ -1,6 +1,6 @@
 {
   "id": "it",
-  "version": 5,
+  "version": 6,
   "name": "Italy",
   "country": "IT",
   "country_names": [
@@ -290,6 +290,15 @@
     }
   ],
   "places_source": "ISTAT, Elenco dei comuni italiani (CC BY 4.0), regions and provincial capitals, fetched 2026-12-04; English names added by wwft",
+  "areas": [
+    {"name": "Brianza", "provinces": ["MB"]},
+    {"name": "hinterland milanese", "aliases": ["hinterland di Milano", "Milano hinterland"], "provinces": ["MI"]}
+  ],
+  "area_phrases": {
+    "around": ["zona {place}"],
+    "province": ["{place} e provincia"]
+  },
+  "title_gender_forms": ["/a", "/essa", "(m/f)", "(m/f/x)", "(m/w/d)", "(h/f)"],
   "places": [
     {
       "name": "Piemonte",
