@@ -104,6 +104,7 @@ class _Patterns(NamedTuple):
     stipend: re.Pattern[str]
     internship: re.Pattern[str]
     freelance: re.Pattern[str]
+    freelance_before: re.Pattern[str]
     payments: dict[PaymentsPerYear, re.Pattern[str]]
     conventions: dict[str, SalaryConvention]  # country: the pay convention its market pack states
 
@@ -149,6 +150,8 @@ def _patterns() -> _Patterns:
     one = rf"(?:(?P<open>{open_min}|{open_max})\s+)?{_amount('a', thousands)}"
     join = rf"(?:\s*[-–—]\s*|/|\s+(?:to|bis|and|{any_of(pay.joins)})\s+)"
     term = any_of(term for term, _ in terms)
+    # "P.IVA 01234567890" in a footer is a company number, not a freelance contract.
+    freelance = rf"(?<!\w)(?:{_FREELANCE}|{any_of(pay.freelance)})(?!\w)(?!:?\s*\d)"
     return _Patterns(
         amounts=re.compile(rf"{one}(?:{join}{_amount('b', thousands)})?", re.IGNORECASE),
         single=re.compile(rf"{one}(?:(?!){_amount('b', thousands)})?", re.IGNORECASE),
@@ -173,8 +176,8 @@ def _patterns() -> _Patterns:
         target=_before(rf"{_TARGET}|(?<!\w)(?:{any_of(pay.target)})", 40, "(?!)"),
         stipend=_before(rf"(?<!\w)(?:{any_of(pay.stipend)})", 40, "(?!)"),
         internship=re.compile(rf"(?<!\w)(?:{any_of(pay.internship)})(?!\w)", re.I),
-        # "P.IVA 01234567890" in a footer is a company number, not a freelance contract.
-        freelance=re.compile(rf"(?<!\w)(?:{_FREELANCE}|{any_of(pay.freelance)})(?!\w)(?![\s:.]*\d)", re.I),
+        freelance=re.compile(freelance, re.I),
+        freelance_before=re.compile(rf"(?:{freelance})[^\n.;!?]{{0,40}}$", re.I),  # its sentence
         payments={n: re.compile(rf"(?<!\w)(?:{any_of(words)})", re.I) for n, words in pay.payments.items()},
         conventions={pack.country: pack.salary for pack in packs if pack.salary},
     )
@@ -258,6 +261,7 @@ class _Figure(NamedTuple):
     word: Literal["gross", "net"] | None  # a gross or net word, or the RAL term
     allowance: bool  # "rimborso spese" in its clause
     ral: bool
+    freelance: bool  # in its sentence, or anywhere in an ad that labels it with no pay word
 
 
 def _pay_basis(figure: _Figure, ad: _Ad) -> tuple[PayBasis | None, bool]:
@@ -266,7 +270,7 @@ def _pay_basis(figure: _Figure, ad: _Ad) -> tuple[PayBasis | None, bool]:
         _ON_PERIOD.get(figure.period)
         or ("stipend" if figure.allowance and ad.internship and not figure.ral else None)
         or (_ON_WORD[figure.word] if figure.word else None)
-        or ("freelance_fee" if ad.freelance else None)
+        or ("freelance_fee" if figure.freelance else None)
     )
     convention = ad.convention
     if (
@@ -301,7 +305,8 @@ def _read(text: str, match: re.Match[str], keyword: bool, ad: _Ad) -> Salary | N
     currency = None if _AMBIGUOUS.match(after) else currency
     word = _basis(patterns, context, len(context) - len(after) - len(match[0]), len(context) - len(after))
     allowance = bool(patterns.stipend.search(before))
-    basis, assumed = _pay_basis(_Figure(period, currency, word, allowance, ral), ad)
+    freelance = bool(patterns.freelance_before.search(before)) or (ad.freelance and not keyword)
+    basis, assumed = _pay_basis(_Figure(period, currency, word, allowance, ral, freelance), ad)
     return Salary(
         quote=match.group(0),
         confidence=0.9 if keyword and currency else 0.75,

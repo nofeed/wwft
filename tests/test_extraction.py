@@ -956,9 +956,12 @@ def test_an_hour_word_counts_only_on_the_amount_and_a_period_only_in_its_clause(
             None,
             "employee_net",
         ),
-        ("Si richiede partita IVA. Compenso 2.000 € al mese", None, "freelance_fee"),
-        ("Stipendio 30.000 € annui. Sede legale Milano - P.IVA 01234567890", "IT", "employee_gross"),
-        ("Stipendio 30.000 € annui. Sede legale Milano - P.IVA: 01234567890", None, None),
+        ("Si richiede partita IVA. 2.000 € al mese", None, "freelance_fee"),
+        ("Si richiede partita IVA. Compenso 2.000 € al mese", None, None),
+        ("Stipendio 30.000 € annui. Non si accettano freelance.", None, None),
+        ("Stipendio 30.000 € annui. Non si accettano freelance.", "IT", "employee_gross"),
+        ("30.000 € annui. Sede legale Milano - P.IVA 01234567890", "IT", "employee_gross"),
+        ("30.000 € annui. Sede legale Milano - P.IVA: 01234567890", None, None),
     ],
 )
 def test_a_word_labelling_the_figure_beats_a_freelance_word_and_a_vat_number_is_none(text, country, basis):
