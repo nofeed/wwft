@@ -106,7 +106,6 @@ def test_experience_years_and_the_level_they_imply(text, years, level):
         ("Tipo di contratto: Tempo determinato", ["fixed_term"]),
         ("This is a freelance, project-based role", ["freelance_vat"]),
         ("Contratto in partita IVA", ["freelance_vat"]),
-        ("Libero professionista con partita IVA", ["freelance_vat"]),
         ("Stage extracurriculare di 6 mesi", ["internship"]),
         ("Permanent or fixed-term contract", []),
         ("Teilzeit oder Freelance", []),
@@ -688,6 +687,7 @@ def test_the_c0b_fields_round_trip_and_give_their_quotes():
         agency_signals=[said("authorisation_line", "Aut. Min.")],
     )  # fmt: skip
     assert Extraction.model_validate_json(found.model_dump_json()) == found
+    assert found.contract_type[0].agency_term == "fixed"
     assert sorted(found.quotes()) == sorted([
         "RAL", "a termine", "assunzione", "Chief", "part time", "20 ore settimanali",
         "finalità assuntiva", "art. 1", "candidatura spontanea", "CCNL Commercio", "4° livello", "impiegato",

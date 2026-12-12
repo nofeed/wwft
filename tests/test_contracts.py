@@ -4,6 +4,7 @@ import sqlite3
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 from mcp import Client
@@ -12,6 +13,7 @@ import wwft
 from wwft import db, embeddings, messages, pipeline, search
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.eligibility import hiring_places
+from wwft.extraction.models import ContractType, Seniority
 from wwft.messages import Message, t
 from wwft.paths import resolve_paths
 from wwft.search import Judge
@@ -310,3 +312,26 @@ def test_the_salary_floor_reason_keeps_its_text_and_gets_its_enum_code():
     reason, _ = judge.verdict(job)
     assert (reason.code, reason.render()) == ("job.below_salary_floor", "below your salary floor")
     assert ReasonCode.BELOW_SALARY_FLOOR.value == reason.code.removeprefix("job.")
+
+
+def test_the_shared_codes_and_scales_are_pinned():
+    assert {code.value for code in ReasonCode} == {
+        "deal_breaker", "excluded_role_family", "excluded_stack", "below_match_threshold",
+        "region_restricted", "not_eligible", "required_language", "ad_language", "below_salary_floor",
+        "below_day_rate_floor",
+        "excluded_seniority", "excluded_contract_type", "blacklisted", "already_applied", "already_rejected",
+        "duplicate", "probably_closed", "closed", "below_min_verification", "reserved_category",
+        "no_query_match", "other_family", "needs_stack", "work_mode", "outside_locations", "too_old",
+        "ad_language_foreign", "required_language_unknown", "sources_disagree", "region_unrecognised",
+        "hybrid_option", "office_option", "family_unclear", "work_mode_unknown", "location_unknown",
+        "ad_text_unavailable", "pay_not_compared", "below_floor_at_entry", "reserved_category_unknown",
+        "evergreen", "italian_likely_required", "may_not_comply", "asks_candidate_to_pay",
+        "applied_same_role_elsewhere", "rejected_before",
+    }  # fmt: skip
+    assert get_args(Seniority) == (
+        "intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive",
+    )  # fmt: skip
+    assert set(get_args(ContractType)) == {
+        "permanent", "fixed_term", "apprenticeship", "agency_temp", "internship", "freelance_vat",
+        "collaboration", "on_call", "seasonal", "employee",
+    }  # fmt: skip

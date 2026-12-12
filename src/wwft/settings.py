@@ -8,7 +8,16 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypedDict
 
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+    with_config,
+)
 
 from wwft import config, embeddings, jobs, skills
 from wwft.db import get_meta, inserted_id, now, open_db, set_meta
@@ -81,6 +90,7 @@ class SalaryFloor(BaseModel):
     currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
 
 
+@with_config(ConfigDict(extra="forbid"))
 class ScoreWeights(TypedDict):
     skill: Percent
     seniority: Percent
@@ -401,6 +411,19 @@ ALIASES = {
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
 
 
+def terminal_only(name: str) -> str:
+    return t(
+        "setting.terminal_only", "{name} is private: set it in a terminal with `wwft set {name}`", name=name
+    )
+
+
+def refuse_sensitive(name: str) -> None:
+    """The AI never carries a sensitive value; `name` may carry a layer."""
+    spec = setting(split_key(name)[1])
+    if spec.sensitive:
+        raise SettingError(terminal_only(spec.name))
+
+
 def setting(name: str) -> Setting:
     name = ALIASES.get(name, name)
     if name not in SETTINGS:
@@ -633,12 +656,13 @@ def unreported_changes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         {
             "change_id": row["id"],
             "field": row["field"],
-            "before": None if row["old_value"] is None else json.loads(row["old_value"]),
-            "after": None if row["new_value"] is None else json.loads(row["new_value"]),
+            "before": spec.shown(None if row["old_value"] is None else json.loads(row["old_value"])),
+            "after": spec.shown(None if row["new_value"] is None else json.loads(row["new_value"])),
             "source": row["source"],
             "undo": t("change.undo", "undo_change {change_id}", change_id=row["id"]),
         }
         for row in rows
+        for spec in [setting(split_key(row["field"])[1])]
     ]
 
 
