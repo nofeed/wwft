@@ -13,7 +13,7 @@ from typing import Any, get_args
 import httpx
 
 from wwft import config, embeddings, jobs, lists, pipeline, rank, verify
-from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, open_http, record_fetch
+from wwft.budget import RecordingClient, last_fetch, latest_fetch, open_http, record_fetch, source_budget
 from wwft.claims import normalize
 from wwft.companies import legal_forms
 from wwft.contracts import ResultRow, SearchFilters
@@ -245,7 +245,7 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     interval = info.feed_interval
     if _is_fresh(interval, last_fetch(ctx.store.conn, info.id, task.scope)):
         return {"status": "cached"} | approximate
-    budget = Budget(ctx.store.conn, info.id, ctx.rate_limits.get(info.id, info.rate_limit_per_minute))
+    budget = source_budget(ctx.store.conn, info, ctx.rate_limits)
     wait = (budget.next_slot() - datetime.now(UTC)).total_seconds()
     if wait > ctx.max_wait:
         until = budget.next_slot().isoformat(timespec="seconds")

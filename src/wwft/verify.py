@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from wwft import config, jobs
-from wwft.budget import Budget, RecordingClient, open_http
+from wwft.budget import Budget, RecordingClient, open_http, source_budget
 from wwft.claims import normalize
 from wwft.db import now
 from wwft.employers import Employer, Resolver, ats_listings, ats_of, host, links, site_name
@@ -175,15 +175,13 @@ def _words(words: list[str]) -> re.Pattern[str]:
 
 def _private(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%")[0])
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
     return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved
 
 
 async def _body(response: httpx.Response) -> str:
-    """The page's text, up to PAGE_BYTES once decompressed."""
+    """The page's text, up to PAGE_BYTES."""
     body = bytearray()
-    async for chunk in response.aiter_bytes():
+    async for chunk in response.aiter_raw():
         body += chunk[: PAGE_BYTES - len(body)]
         if len(body) >= PAGE_BYTES:
             break
@@ -251,17 +249,19 @@ class Checker:
         installed = discover_sources().get(info.id)
         if board is None or installed is None:
             return None
-        rate = current(self.store.conn, "sources.rate_limits").get(info.id, info.rate_limit_per_minute)
-        client = RecordingClient(
-            self.http, Budget(self.store.conn, info.id, rate), item["scope"], CHECK_SECONDS, 2 * CHECK_SECONDS
-        )
+        budget = source_budget(self.store.conn, info, current(self.store.conn, "sources.rate_limits"))
+        client = RecordingClient(self.http, budget, item["scope"], CHECK_SECONDS, 2 * CHECK_SECONDS)
         adapter = installed.adapter(config.source_keys(self.store.paths, info.id, info.key_fields), client)
         listing = Job(source=info.id, source_id=item["source_id"], url=item["url"], title="")
         return await adapter.is_live(listing, NormaliseContext(SearchQuery(company=board), company=board))
 
     def _aggregator(self, url: str) -> bool:
         sites = {site_name(info.homepage) for info in self.resolver.sources.values() if not info.ats}
-        return site_name(url) in sites | {"adzuna"}
+        return site_name(url) in sites
+
+    def _own(self, url: str, name: str | None) -> bool:
+        """An employer's own page: on an ATS, or on a site carrying its name."""
+        return bool(ats_of(url)) or bool(name and self.resolver.owns(name, site_name(url)))
 
     def _page_urls(self, job: dict[str, Any]) -> list[str]:
         """The employer's own pages for the job: its ATS posting, or links in the ad to its ATS or site."""
@@ -269,8 +269,7 @@ class Checker:
         ats = [item["url"] for item, _ in ats_listings(job, self.resolver.sources)]
         found = []
         for url in [*ats, *links(job["description"])]:
-            own = ats_of(url) or (name and self.resolver.owns(name, site_name(url)))
-            if own and not self._aggregator(url) and url not in found:
+            if self._own(url, name) and not self._aggregator(url) and url not in found:
                 found.append(url)
         return found
 
@@ -301,13 +300,21 @@ class Checker:
                 return None
             budget = Budget(self.store.conn, f"page:{host(url)}", PAGE_CHECKS_PER_MINUTE)
             client = RecordingClient(self.http, budget, "verify", CHECK_SECONDS, 2 * CHECK_SECONDS)
-            response = await client.open(url)
+            try:
+                response = await client.open(url)
+            except RateLimited:
+                busy = "Page {url} not checked: {site} was checked often just now."
+                steps.append(Message.of("verify.page_busy", busy, url=url, site=host(url)))
+                return None
             try:
                 if response.next_request is not None:
                     url, moved = str(response.next_request.url), True
                     continue
-                async with asyncio.timeout(CHECK_SECONDS):
-                    return Page(url, response.status_code, await _body(response), moved)
+                if response.headers.get("content-encoding", "identity").lower() != "identity":
+                    compressed = "Page {url} not read: it came compressed."
+                    steps.append(Message.of("verify.page_compressed", compressed, url=url))
+                    return None
+                return Page(url, response.status_code, await _body(response), moved)
             finally:
                 await response.aclose()
         steps.append(
@@ -327,18 +334,9 @@ class Checker:
             steps.append(Message.of("verify.no_page", "No ATS board or employer page links to it."))
             return None
         try:
-            page = await self._fetch(urls[0], steps)
-        except RateLimited:
-            steps.append(
-                Message.of(
-                    "verify.page_busy",
-                    "Page {url} not checked: {site} was checked often just now.",
-                    url=urls[0],
-                    site=host(urls[0]),
-                )
-            )
-            return None
-        except (httpx.HTTPError, TimeoutError, socket.gaierror) as exc:
+            async with asyncio.timeout(2 * CHECK_SECONDS):
+                page = await self._fetch(urls[0], steps)
+        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, socket.gaierror) as exc:
             steps.append(
                 Message.of(
                     "verify.page_failed",
@@ -355,6 +353,11 @@ class Checker:
     ) -> tuple[Category, Message] | None:
         method = Message.of("verify.method_page", "page check")
         url, status = page.url, page.status
+        if host(url) != host(requested) and not self._own(url, job["employer"].name):
+            steps.append(
+                Message.of("verify.page_elsewhere", "Page {url} is not the employer's own page.", url=url)
+            )
+            return None
         if status in (HTTPStatus.NOT_FOUND, HTTPStatus.GONE):
             steps.append(Message.of("verify.page_gone", "Page {url}: HTTP {status}.", url=url, status=status))
             return "closed", method

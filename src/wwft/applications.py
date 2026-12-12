@@ -72,7 +72,6 @@ class History:
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
         for app in applications:
-            # TODO(lane E): key on the resolved employer when a job has one; until then, the posted name.
             self.by_employer.setdefault(normalize_company(app["company"] or "", forms), []).append(app)
 
     def _read(self, title: str) -> tuple[frozenset[str], frozenset[str]]:
@@ -95,17 +94,18 @@ class History:
         """Why a job matches your history, and whether that sets it aside.
 
         The same job, or the same employer and a close title (a repost), sets it aside; a close title of an
-        application with no company is only a possible duplicate. A job with no company matches its own
-        application, and is a possible duplicate of a close title at the agency that posted it (C2).
+        application with no company is only a possible duplicate. The employer is the resolved one (C2): an
+        agency's post whose client is unknown is only a possible duplicate of a close title at that agency.
         """
-        company = normalize_company(job["company"] or "", self.forms)
+        employer = job.get("employer")  # absent while the employer stage is a pass-through
+        name, agency = (employer.name, employer.agency) if employer else (job["company"], None)
+        company = normalize_company(name or "", self.forms)
         found = self.by_job.get(job["id"])
         if found is None and company:
             found = self._similar(job, self.by_employer.get(company, []))
         if found:
             return self._already(found), True
-        employer = job.get("employer")
-        agency = normalize_company(employer.agency, self.forms) if employer and employer.agency else ""
+        agency = normalize_company(agency or "", self.forms)
         pool = "" if company else agency
         title_only = (company or agency) and self._similar(job, self.by_employer.get(pool, []))
         return (self._possible(title_only), False) if title_only else None

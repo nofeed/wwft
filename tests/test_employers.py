@@ -223,22 +223,46 @@ async def test_an_ats_job_with_no_place_joins_only_a_lone_aggregator_job(in_ital
     assert [c.job["id"] for c in out] == [ats]
 
 
-async def test_an_agency_post_with_no_company_is_a_possible_duplicate_through_the_agency(in_italy):
-    applied = TrackApplication(company="Adecco", title="Magazziniere", applied_at=date(2026, 11, 3))
-    track(in_italy, applied)
-    post = _adzuna(
-        in_italy, "1", title="Magazziniere", company=None, description="Company: Adecco\nPer azienda cliente."
+async def _listed(store, job_id):
+    ctx = context(store, [job_id])
+    (shown,) = await apply_lists(await employer_stage(candidates(store, job_id), ctx), ctx)
+    return shown
+
+
+@pytest.mark.parametrize(
+    ("company", "ad"),
+    [(None, "Company: Adecco\nPer azienda cliente."), ("Adecco", "Per azienda cliente.")],
+)
+async def test_an_agency_post_with_no_client_is_only_a_possible_duplicate_at_the_agency(
+    in_italy, company, ad
+):
+    track(in_italy, TrackApplication(company="Adecco", title="Magazziniere", applied_at=date(2026, 11, 3)))
+    shown = await _listed(
+        in_italy, _adzuna(in_italy, "1", title="Magazziniere", company=company, description=ad)
     )
-    ctx = context(in_italy, [post])
-    (shown,) = await apply_lists(await employer_stage(candidates(in_italy, post), ctx), ctx)
-    assert shown.job["company"] is None and shown.job["employer"].agency == "Adecco"
-    assert shown.set_aside is None
+    assert shown.job["employer"].agency == "Adecco" and shown.set_aside is None
     assert [(flag.code, flag.render()) for flag in shown.flags] == [
         (
             "job.possible_duplicate_agency",
             'Possible duplicate: on 3 Nov you applied to "Magazziniere" at Adecco',
         )
     ]
+
+
+async def test_an_agency_post_naming_its_client_matches_on_the_client(in_italy):
+    track(in_italy, TrackApplication(title="Analista Dati", applied_at=date(2026, 11, 3)))
+    track(in_italy, TrackApplication(company="Hays", title="Analista Dati", applied_at=date(2026, 11, 4)))
+    ad = "Selezioniamo per conto di Acme un analista."
+    shown = await _listed(
+        in_italy, _adzuna(in_italy, "1", title="Analista Dati", company="Hays", description=ad)
+    )
+    assert shown.set_aside is None
+    assert [flag.code for flag in shown.flags] == ["job.possible_duplicate"]
+    track(in_italy, TrackApplication(company="Acme", title="Analista Dati", applied_at=date(2026, 11, 5)))
+    shown = await _listed(
+        in_italy, _adzuna(in_italy, "2", title="Analista Dati", company="Hays", description=ad)
+    )
+    assert shown.set_aside.render().startswith("already applied on 5 Nov")
 
 
 def test_urls_name_their_ats_and_site():

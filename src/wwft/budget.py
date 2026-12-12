@@ -16,7 +16,7 @@ import httpx
 
 from wwft import __version__
 from wwft.db import inserted_id, now
-from wwft.sources import MAX_BACKOFF_SECONDS, RateLimited, retry_until
+from wwft.sources import MAX_BACKOFF_SECONDS, RateLimited, SourceInfo, retry_until
 
 BLOCKED = "blocked:"
 
@@ -78,6 +78,11 @@ class Budget:
         if len(recent) < allowed:
             return datetime.now(UTC)
         return recent[len(recent) - allowed] + span
+
+
+def source_budget(conn: sqlite3.Connection, info: SourceInfo, rate_limits: dict[str, float]) -> Budget:
+    """A source's budget: your rate limit for it (sources.rate_limits), or its own."""
+    return Budget(conn, info.id, rate_limits.get(info.id, info.rate_limit_per_minute))
 
 
 def _log(conn: sqlite3.Connection, *row: str) -> int:
@@ -172,8 +177,10 @@ class RecordingClient:
         return await self._send(self._http.build_request("GET", url, params=params))
 
     async def open(self, url: str) -> httpx.Response:
-        """One request, redirects not followed and the body not read: the caller reads and closes it."""
-        return await self._send(self._http.build_request("GET", url), stream=True, follow_redirects=False)
+        """One uncompressed request, redirects not followed and the body not read: the caller reads and
+        closes it."""
+        request = self._http.build_request("GET", url, headers={"Accept-Encoding": "identity"})
+        return await self._send(request, stream=True, follow_redirects=False)
 
     async def _send(self, request: httpx.Request, **options: Any) -> httpx.Response:
         url = str(request.url)

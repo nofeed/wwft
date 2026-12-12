@@ -1,3 +1,4 @@
+import gzip
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -123,12 +124,57 @@ async def test_a_redirect_to_a_page_with_the_job_is_read_and_named(in_italy):
 
 
 @respx.mock
-async def test_a_redirect_to_another_site_without_the_job_is_not_closed(in_italy):
-    respx.get(JOB_PAGE).respond(302, headers={"Location": "https://careers.example.org/"})
-    respx.get("https://careers.example.org/").respond(200, html=_page("careers"))
+@pytest.mark.parametrize("page", ["careers", "open"])
+@respx.mock
+async def test_a_page_on_another_site_neither_closes_nor_verifies_the_job(in_italy, page):
+    respx.get(JOB_PAGE).respond(302, headers={"Location": "https://jobs.example.org/x"})
+    respx.get("https://jobs.example.org/x").respond(200, html=_page(page))
     shown, explained = await _checked(in_italy)
     assert (shown.set_aside, shown.job["verification"].category) == (None, "unverifiable")
-    assert "isn't in its text" in explained
+    assert "Page https://jobs.example.org/x is not the employer's own page." in explained
+
+
+@respx.mock
+async def test_a_page_on_the_employers_ats_elsewhere_counts(in_italy):
+    ats = "https://apply.workable.com/bottegarossi/j/1"
+    respx.get(JOB_PAGE).respond(302, headers={"Location": ats})
+    respx.get(ats).respond(200, html=_page("open"))
+    shown, _ = await _checked(in_italy)
+    assert shown.job["verification"].category == "verified_page"
+
+
+@respx.mock
+async def test_a_bad_port_in_an_ad_link_leaves_the_job_unverifiable(in_italy):
+    shown, explained = await _checked(in_italy, f"{SITE}:8o80/lavora-con-noi/x")
+    assert (
+        shown.job["verification"].category == "unverifiable" and "couldn't be read (InvalidURL)" in explained
+    )
+
+
+@respx.mock
+async def test_only_an_uncompressed_page_is_read(in_italy):
+    route = respx.get(JOB_PAGE).respond(
+        200, content=gzip.compress(_page("open").encode()), headers={"Content-Encoding": "gzip"}
+    )
+    shown, explained = await _checked(in_italy)
+    assert route.calls.last.request.headers["Accept-Encoding"] == "identity"
+    assert (
+        shown.job["verification"].category == "unverifiable" and "not read: it came compressed" in explained
+    )
+
+
+@respx.mock
+async def test_the_busy_step_names_the_host_out_of_checks(in_italy):
+    careers = "https://careers.bottegarossi.it/x"
+    for _ in range(6):
+        in_italy.conn.execute(
+            "INSERT INTO source_fetches (source, scope, kind, status, at) VALUES (?, ?, 'request', '200', ?)",
+            ("page:careers.bottegarossi.it", "verify", now()),
+        )
+    in_italy.conn.commit()
+    respx.get(JOB_PAGE).respond(302, headers={"Location": careers})
+    _, explained = await _checked(in_italy)
+    assert f"Page {careers} not checked: careers.bottegarossi.it was checked often just now." in explained
 
 
 @pytest.mark.parametrize(
@@ -155,13 +201,14 @@ async def test_only_a_login_path_segment_makes_a_page_unreadable(in_italy, path,
         ("https://www.arbeitnow.com/jobs/1", "an aggregator's page never counts"),
         ("https://127.0.0.1:8080/admin/delete", "127.0.0.1 is not a public address"),
         ("https://intranet.bottegarossi.it/x", "intranet.bottegarossi.it is not a public address"),
+        ("https://reserved.bottegarossi.it/x", "reserved.bottegarossi.it is not a public address"),
         ("http://www.bottegarossi.it/x", "not an https page"),
         ("file:///etc/passwd", "not an https page"),
     ],
 )
 @respx.mock  # only the employer's page has a route: any other request fails the test
 async def test_every_redirect_hop_is_checked_before_it_is_fetched(in_italy, offline_dns, location, said):
-    offline_dns["intranet.bottegarossi.it"] = "10.0.0.7"
+    offline_dns.update({"intranet.bottegarossi.it": "10.0.0.7", "reserved.bottegarossi.it": "240.0.0.1"})
     respx.get(JOB_PAGE).respond(302, headers={"Location": location})
     shown, explained = await _checked(in_italy)
     assert shown.job["verification"].category == "unverifiable" and said in explained
@@ -329,7 +376,7 @@ async def test_a_job_long_past_is_probably_closed(in_italy):
     old = _found(in_italy, "Nessun link.", posted_at=date.today() - timedelta(days=100))
     (shown,) = await _verify(in_italy, old)
     assert shown.set_aside.render() == "probably closed"
-    assert "is long past" in _explained(shown)
+    assert "is long past" in _explained(shown) and "ask to see it anyway" in _explained(shown)
 
 
 @respx.mock
