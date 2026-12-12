@@ -118,12 +118,18 @@ class PayWords(BaseModel):
     net: list[NonEmpty] = Field(default_factory=list)
     period_after: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
     period_before: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
+    # A period word that names the period only right after the amount ("40 € ora").
+    period_attached: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
+    # A word after a number that makes it thousands, like "k" ("35 mila").
+    thousands: list[NonEmpty] = Field(default_factory=list)
     # Amounts that are not pay: the words after them ("dipendenti") and before them ("fatturato").
     not_pay_after: list[NonEmpty] = Field(default_factory=list)
     not_pay_before: list[NonEmpty] = Field(default_factory=list)
-    # Before an amount: a target that includes variable pay ("RAL + variabile"), an intern's allowance.
+    # Before an amount: a target that includes variable pay ("RAL + variabile"), an allowance ("rimborso
+    # spese"), which is a stipend only in an ad for an internship (its words, "tirocinio", anywhere).
     target: list[NonEmpty] = Field(default_factory=list)
     stipend: list[NonEmpty] = Field(default_factory=list)
+    internship: list[NonEmpty] = Field(default_factory=list)
     # Anywhere in the ad: the pay is a self-employed fee ("partita IVA").
     freelance: list[NonEmpty] = Field(default_factory=list)
     # The stated number of payments a year ("14 mensilità").

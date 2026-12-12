@@ -77,6 +77,13 @@ def test_a_new_country_extracts_again_since_the_pay_basis_follows_its_convention
     assert stored_extraction(store.conn, job | {"country": "IT"}).salary.pay_basis == "employee_gross"
 
 
+def test_a_job_found_in_a_new_market_extracts_again(store):
+    job = _insert(store.conn, "Salary: €30,000 a year")
+    assert stored_extraction(store.conn, job).salary.pay_basis is None
+    in_italy = job | {"listings": [{"scope": "it"}]}
+    assert stored_extraction(store.conn, in_italy).salary.pay_basis == "employee_gross"
+
+
 def test_the_migration_runs_in_lane_b_range(store):
     assert store.conn.execute("SELECT 1 FROM schema_migrations WHERE number = 150").fetchone()
 

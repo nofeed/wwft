@@ -27,7 +27,16 @@
       "compenso",
       "tariffa",
       "retributivo",
-      "retributiva"
+      "retributiva",
+      "retribuzione d'ingresso",
+      "retribuzione d’ingresso",
+      "lordo annuo",
+      "netto mensile",
+      "lordo",
+      "lorda",
+      "netto",
+      "netta",
+      "fisso"
     ],
     "lead": [
       "tra",
@@ -90,9 +99,7 @@
       "hour": [
         "all'ora",
         "/ora",
-        "ora",
-        "orari",
-        "orarie"
+        "l'ora"
       ],
       "month": [
         "al mese",
@@ -115,21 +122,36 @@
         "mensile"
       ],
       "day": [
-        "tariffa giornaliera"
+        "tariffa giornaliera",
+        "giornaliero",
+        "giornaliera"
       ],
       "hour": [
         "tariffa oraria",
         "paga oraria"
       ]
     },
+    "period_attached": {
+      "hour": [
+        "ora"
+      ]
+    },
+    "thousands": [
+      "mila"
+    ],
     "not_pay_after": [
       "dipendenti",
       "mensilità",
       "mensilita",
-      "esima"
+      "esima",
+      "di welfare",
+      "in welfare",
+      "di premio",
+      "in buoni"
     ],
     "not_pay_before": [
       "fatturato",
+      "margine",
       "buoni pasto",
       "buono pasto",
       "ticket restaurant",
@@ -162,6 +184,13 @@
       "indennità mensile",
       "borsa di studio"
     ],
+    "internship": [
+      "tirocinio",
+      "tirocini",
+      "tirocinante",
+      "stage",
+      "stagista"
+    ],
     "freelance": [
       "P.IVA",
       "P. IVA",
@@ -177,7 +206,8 @@
         "13° mensilità",
         "13a mensilità",
         "13esima",
-        "tredicesima"
+        "tredicesima",
+        "tredici mensilità"
       ],
       "14": [
         "14 mensilità",
@@ -185,7 +215,8 @@
         "14° mensilità",
         "14a mensilità",
         "14esima",
-        "quattordicesima"
+        "quattordicesima",
+        "quattordici mensilità"
       ]
     }
   },

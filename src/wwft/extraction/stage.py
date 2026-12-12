@@ -12,7 +12,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from wwft.db import now
-from wwft.extraction import Extraction, extract, listing_text
+from wwft.extraction import Extraction, extract, listing_text, pay_country
 from wwft.packs import installed_packs
 from wwft.pipeline import Candidate, PipelineContext
 
@@ -32,7 +32,7 @@ def _content_hash(job: dict[str, Any]) -> str:
         str(EXTRACTOR_VERSION),
         _data_fingerprint(),
         job["company"] or "",
-        job["country"] or "",
+        pay_country(job) or "",
         listing_text(job),
     )
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
