@@ -105,7 +105,7 @@ async def test_simple_duplicates_need_the_same_company_and_city(store):
     ],
 )
 def test_similar_titles_ignore_seniority_and_not_stack(first, second, same):
-    assert applications.History([], frozenset(), []).similar_titles(first, second) is same
+    assert applications.History([], []).similar_titles(first, second) is same
 
 
 def test_find_application_by_job_id_and_list_filters(ready):
@@ -438,7 +438,7 @@ def test_the_newest_application_for_a_job_speaks(ready):
         "INSERT INTO applications (job_id, company, title, applied_at, current_status) VALUES "
         "(1, 'Acme', 'Dev', '2026-01-01', 'rejected'), (1, 'Acme', 'Dev', '2026-06-01', 'applied')"
     )
-    history_ = applications.History(applications.load_applications(ready.conn), frozenset(), [])
+    history_ = applications.History(applications.load_applications(ready.conn), [])
     message, aside = history_.message(_job(1, title="Other"))
     assert aside and message.code == "job.already_applied"
 
@@ -533,9 +533,7 @@ def test_a_repost_of_an_application_tracked_by_job_is_already_applied(ready):
         "via": "Adzuna",
         "location": "Milano",
     }
-    found = applications.History(
-        [app | {"applied_at": "2026-11-03", "current_status": "applied"}], frozenset(), []
-    )
+    found = applications.History([app | {"applied_at": "2026-11-03", "current_status": "applied"}], [])
     message, aside = found.message(_job(2, title="Rails Developer (m/f/d)"))
     assert aside and message.render() == "already applied on 3 Nov via Adzuna"
 
@@ -654,16 +652,15 @@ async def test_lists_are_the_union_of_the_active_layers_and_get_list_names_each_
 def test_updating_by_name_after_tracking_by_job_updates_that_application_unless_there_are_several(ready):
     _job_with_listing(ready, 1, "Milano")
     applications.track(ready, TrackApplication(job_id=1))
-    milano = {"company": "Acme", "title": "Dev", "location": "Milano"}
-    applications.track(ready, TrackApplication(**milano, status="interviewing"))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", status="interviewing"))
     rows = ready.conn.execute("SELECT job_id, current_status FROM applications").fetchall()
     assert [tuple(r) for r in rows] == [(1, "interviewing")]
-    _job_with_listing(ready, 2, "Milan")
+    _job_with_listing(ready, 2, "Roma")
     applications.track(ready, TrackApplication(job_id=2))
     with pytest.raises(SettingError, match="2 jobs titled Dev at Acme"):
-        applications.track(ready, TrackApplication(**milano, status="offer"))
+        applications.track(ready, TrackApplication(company="Acme", title="Dev", status="offer"))
     with pytest.raises(SettingError, match="2 jobs titled Dev at Acme"):
-        applications.track(ready, TrackApplication(**milano, notes="call"))
+        applications.track(ready, TrackApplication(company="Acme", title="Dev", notes="call"))
     applications.track(ready, TrackApplication(company="Acme", title="Ops"))  # nothing matches: a new one
     rows = ready.conn.execute("SELECT job_id, title FROM applications ORDER BY id").fetchall()
     assert [tuple(r) for r in rows] == [(1, "Dev"), (2, "Dev"), (None, "Ops")]
@@ -677,7 +674,7 @@ def test_several_job_linked_matches_with_no_company_are_named_as_such(ready):
     for job_id in (1, 2):
         applications.track(ready, TrackApplication(job_id=job_id))
     with pytest.raises(SettingError, match="2 jobs titled Dev with no company"):
-        applications.track(ready, TrackApplication(title="Dev", location="Milano", status="offer"))
+        applications.track(ready, TrackApplication(title="Dev", status="offer"))
 
 
 def test_a_blank_title_or_a_legal_form_only_company_entry_is_refused(ready):
@@ -853,9 +850,8 @@ def test_a_repeated_kind_adds_to_its_list():
 def test_notes_then_a_status_by_name_both_go_to_the_application_tracked_by_job(ready):
     _job_with_listing(ready, 1, "Milano")
     applications.track(ready, TrackApplication(job_id=1))
-    milano = {"company": "Acme", "title": "Dev", "location": "Milano"}
-    applications.track(ready, TrackApplication(**milano, notes="recruiter call Monday"))
-    applications.track(ready, TrackApplication(**milano, status="interviewing"))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", notes="recruiter call Monday"))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", status="interviewing"))
     rows = ready.conn.execute("SELECT job_id, current_status, notes FROM applications").fetchall()
     assert [tuple(r) for r in rows] == [(1, "interviewing", "recruiter call Monday")]
 
@@ -964,7 +960,7 @@ async def test_cities_compare_as_their_pack_names_them_and_the_newest_elsewhere_
     applications.track(
         ready, TrackApplication(company="Acme", title="Dev", location="Roma", applied_at="2026-11-05")
     )
-    places = ["Milan, Lombardy, Italy", "Milano - Italia", "Remote - Milan", "milanò (MI)"]
+    places = ["Milan, Lombardy, Italy", "Milano - Italia", "Lombardia, Milano", "milanò (MI)"]
     staged = await _stage(ready, [_job(n, title="Dev", location=where) for n, where in enumerate(places, 1)])
     assert [job.set_aside.render() for job in staged] == ["already applied on 3 Nov via your history"] * 4
     (torino,) = await _stage(ready, [_job(9, title="Dev", location="Torino")])
@@ -1002,3 +998,42 @@ def test_the_same_role_in_two_cities_is_two_applications_and_a_job_keeps_its_loc
 def test_an_imported_role_in_two_cities_imports_twice(ready):
     table = "company,title,city\nAcme,Dev,Milano\nAcme,Dev,Bergamo\nAcme,Dev,Milan\n"
     assert history.import_history(ready, table) == {"imported": 2, "skipped": 1, "unreadable": []}
+
+
+async def test_a_homonym_abroad_is_not_the_pack_city(ready):
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", location="Venezia"))
+    (job,) = await _stage(ready, [_job(1, title="Dev", location="Venice, CA")])
+    assert job.set_aside is None and job.flags[0].code == "job.applied_same_role_elsewhere"
+
+
+def _rows(store, columns="job_id, location, current_status"):
+    return [tuple(r) for r in store.conn.execute(f"SELECT {columns} FROM applications ORDER BY id")]
+
+
+def test_by_name_without_a_city_updates_the_one_application_in_any_city(ready):
+    _job_with_listing(ready, 1, "Milano")
+    applications.track(ready, TrackApplication(job_id=1))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", status="interviewing"))
+    applications.track(ready, TrackApplication(company="Beta", title="QA", location="Roma"))
+    applications.track(ready, TrackApplication(company="Beta", title="QA", status="offer"))
+    assert _rows(ready) == [(1, "Milano", "interviewing"), (None, "Roma", "offer")]
+
+
+def test_by_name_without_a_city_over_several_cities_is_refused(ready):
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", location="Milano"))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", location="Roma"))
+    with pytest.raises(SettingError, match="2 jobs titled Dev at Acme: name the one with its job_id or city"):
+        applications.track(ready, TrackApplication(company="Acme", title="Dev", status="offer"))
+
+
+def test_tracking_by_job_adopts_an_application_with_no_city_and_gives_it_the_jobs(ready):
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", status="interviewing"))
+    _job_with_listing(ready, 1, "Milano")
+    applications.track(ready, TrackApplication(job_id=1))
+    assert _rows(ready) == [(1, "Milano", "interviewing")]
+
+
+def test_an_import_row_without_a_city_skips_any_city_and_one_with_a_city_only_its_own(ready):
+    applications.track(ready, TrackApplication(company="Beta", title="QA", location="Roma"))
+    table = "company,title,city\nBeta,QA,\nBeta,QA,Milano\nBeta,QA,Rome\n"
+    assert history.import_history(ready, table) == {"imported": 1, "skipped": 2, "unreadable": []}

@@ -55,10 +55,6 @@ def _stack(title: str) -> frozenset[str]:
     return frozenset(skill for skill in find_skills(title) if taxonomy()[skill].stack)
 
 
-def employer_forms(conn: sqlite3.Connection) -> frozenset[str]:
-    return legal_forms(active_packs(conn))
-
-
 def city(location: str | None, packs: list[MarketPack]) -> str:
     return normalize(city_name(location, packs))
 
@@ -78,17 +74,15 @@ def _day(applied_at: str | None) -> str:
 class History:
     """Applications indexed by employer, so each job is compared with its own employer's only."""
 
-    def __init__(
-        self, applications: list[dict[str, Any]], forms: frozenset[str], packs: list[MarketPack]
-    ) -> None:
-        self.forms = forms
+    def __init__(self, applications: list[dict[str, Any]], packs: list[MarketPack]) -> None:
+        self.forms = legal_forms(packs)
         self.packs = packs
         self._titles: dict[str, tuple[frozenset[str], frozenset[str]]] = {}  # per search: words, stack
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
         for app in applications:
             # TODO(lane E): key on the resolved employer when a job has one; until then, the posted name.
-            self.by_employer.setdefault(normalize_company(app["company"] or "", forms), []).append(app)
+            self.by_employer.setdefault(normalize_company(app["company"] or "", self.forms), []).append(app)
 
     def _read(self, title: str) -> tuple[frozenset[str], frozenset[str]]:
         if title not in self._titles:
@@ -166,7 +160,7 @@ def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
         if candidate.set_aside or not job["company"]:
             continue
         group = kept.setdefault(
-            (normalize_company(job["company"], history.forms), jobs.city(job["location"])), []
+            (normalize_company(job["company"], history.forms), city(job["location"], history.packs)), []
         )
         twin = next((other for other in group if history.similar_titles(other["title"], job["title"])), None)
         if twin:
@@ -201,7 +195,7 @@ def _event(conn: sqlite3.Connection, application_id: int, **fields: str | None) 
 
 
 def application_key(app: dict[str, Any], forms: frozenset[str], packs: list[MarketPack]) -> tuple[str, ...]:
-    """Employer, title and city: an application's name when it is not tracked by job."""
+    """Title, employer and city ("" when unknown): an application's name when it is not tracked by job."""
     return (
         normalize(app["title"]),
         normalize_company(app["company"] or "", forms),
@@ -209,9 +203,14 @@ def application_key(app: dict[str, Any], forms: frozenset[str], packs: list[Mark
     )
 
 
+def _same_name(first: tuple[str, ...], second: tuple[str, ...]) -> bool:
+    """The same title and employer, and the same city unless either is unknown."""
+    return first[:2] == second[:2] and (not first[2] or not second[2] or first[2] == second[2])
+
+
 def find_application(conn: sqlite3.Connection, job_id: int | None, named: dict[str, Any]) -> int | None:
-    """The application for this job, or else one with no job and the same employer, title and city;
-    named without a job_id, else the one job-linked application with them (several are refused)."""
+    """The application for this job, or else one with no job and the same name (an unknown city matches
+    any); named without a job_id, else the one job-linked application with it. Several are refused."""
     if job_id is not None:
         row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
         if row:
@@ -219,19 +218,21 @@ def find_application(conn: sqlite3.Connection, job_id: int | None, named: dict[s
     packs = active_packs(conn)
     forms = legal_forms(packs)
     key = application_key(named, forms, packs)
-    same = [app for app in load_applications(conn) if application_key(app, forms, packs) == key]
+    same = [app for app in load_applications(conn) if _same_name(key, application_key(app, forms, packs))]
+    unlinked = [app for app in same if app["job_id"] is None]
+    if job_id is not None:
+        return int(unlinked[0]["id"]) if unlinked else None
+    found = unlinked or same
     company, title = named["company"], named["title"]
-    if unlinked := [app for app in same if app["job_id"] is None]:
-        return int(unlinked[0]["id"])
-    if job_id is not None or not same:
-        return None
-    if len(same) > 1 and company:
-        message = "you applied to {count} jobs titled {title} at {company}: name the one with its job_id"
-        raise SettingError(t("track.ambiguous", message, count=len(same), title=title, company=company))
-    if len(same) > 1:
+    if len(found) > 1 and company:
+        message = (
+            "you applied to {count} jobs titled {title} at {company}: name the one with its job_id or city"
+        )
+        raise SettingError(t("track.ambiguous", message, count=len(found), title=title, company=company))
+    if len(found) > 1:
         message = "you applied to {count} jobs titled {title} with no company: name the one with its job_id"
-        raise SettingError(t("track.ambiguous_no_company", message, count=len(same), title=title))
-    return int(same[0]["id"])
+        raise SettingError(t("track.ambiguous_no_company", message, count=len(found), title=title))
+    return int(found[0]["id"]) if found else None
 
 
 def get_application(conn: sqlite3.Connection, application_id: int) -> dict[str, Any]:

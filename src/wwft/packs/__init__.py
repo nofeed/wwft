@@ -423,12 +423,10 @@ def pack_place_name(location: str, packs: list[MarketPack]) -> list[str]:
 
 
 def city_name(location: str | None, packs: list[MarketPack]) -> str:
-    """The first city a location names, as its pack spells it ("Remote - Milan" -> Milano); else its first
-    part as written; "" for a blank one."""
+    """The first city of a location that is wholly places, as its pack spells it ("Milan, Lombardy" ->
+    Milano; "Venice, CA" is not Venezia); else its first part as written; "" for a blank one."""
+    cities = (place.name for _, place in _resolved(location or "", packs) or [] if place.region)
     parts = _raw_parts(location or "")
-    cities = (
-        place.name for part in parts for pack in packs if (place := _place(part, pack)) and place.region
-    )
     return next(cities, parts[0] if parts else "")
 
 
