@@ -204,6 +204,7 @@ async def test_lane_c_tools_over_mcp(ready):
             "skipped"
         ] == 1
         assert (await client.call_tool("list_learned", {})).is_error is False
+        assert (await client.call_tool("get_list", {"profile": "typo"})).is_error
         job_id = (await _search(ready))["jobs"][0]["id"]
         refusal = {"job_id": job_id, "reasons": ["sector"], "text": "gambling2"}
         fed = (await client.call_tool("give_feedback", {"refusal": refusal})).structured_content

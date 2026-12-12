@@ -52,6 +52,7 @@ def setup_guide(store: Store) -> dict[str, Any]:
     return {
         "settings": {name: spec.help for name, spec in SETTINGS.items()},
         "role_families": [f.model_dump(include={"id", "name", "description"}) for f in families],
+        "blacklist": "ask for companies, platforms and keywords to set aside; add each with update_list",
     }
 
 

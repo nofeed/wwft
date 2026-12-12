@@ -12,6 +12,7 @@ from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.db import inserted_id
 from wwft.messages import Message, t
+from wwft.packs import NonEmpty
 from wwft.pipeline import Candidate
 from wwft.settings import SettingError, Store, active_packs
 from wwft.skills import find_skills, taxonomy
@@ -33,7 +34,7 @@ class TrackApplication(BaseModel):
 
     job_id: int | None = None
     company: str | None = None
-    title: str | None = None
+    title: NonEmpty | None = None
     status: Status | None = None
     applied_at: date | None = None
     channel: Channel | None = None
@@ -78,8 +79,6 @@ class History:
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
         for app in applications:
-            if app["job_id"] is not None:  # a job's own application matches only that job (C14)
-                continue
             # TODO(lane E): key on the resolved employer when a job has one; until then, the posted name.
             self.by_employer.setdefault(normalize_company(app["company"] or "", forms), []).append(app)
 
@@ -102,8 +101,9 @@ class History:
     def message(self, job: dict[str, Any]) -> tuple[Message, bool] | None:
         """Why a job matches your history, and whether that sets it aside.
 
-        The same job, or the same employer and a close title, sets it aside; a close title of an application
-        with no company is only a possible duplicate. A job with no company matches only its own application.
+        The same job, or the same employer and a close title (a repost), sets it aside; a close title of an
+        application with no company is only a possible duplicate. A job with no company matches only its own
+        application.
         """
         company = normalize_company(job["company"] or "", self.forms)
         found = self.by_job.get(job["id"])
@@ -145,7 +145,7 @@ def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
         twin = next((other for other in group if history.similar_titles(other["title"], job["title"])), None)
         if twin:
             candidate.set_aside = Message.of(
-                "job.duplicate", "duplicate", f"job {twin['id']}: {twin['title']}"
+                "job.duplicate", "duplicate of job {id}: {title}", id=twin["id"], title=twin["title"]
             )
         else:
             group.append(job)
@@ -181,20 +181,24 @@ def application_key(company: str | None, title: str, forms: frozenset[str]) -> t
 def find_application(
     conn: sqlite3.Connection, job_id: int | None, company: str | None, title: str, forms: frozenset[str]
 ) -> int | None:
-    """The application for this job, or else one with no job, the same employer and the same title."""
+    """The application for this job, or else one with no job and the same employer and title; named
+    without a job, also the one job-linked application with that employer and title."""
     if job_id is not None:
         row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
         if row:
             return int(row["id"])
     key = application_key(company, title, forms)
-    return next(
-        (
-            app["id"]
-            for app in load_applications(conn)
-            if app["job_id"] is None and application_key(app["company"], app["title"], forms) == key
-        ),
-        None,
-    )
+    same = [
+        app for app in load_applications(conn) if application_key(app["company"], app["title"], forms) == key
+    ]
+    if unlinked := [app for app in same if app["job_id"] is None]:
+        return int(unlinked[0]["id"])
+    if job_id is not None or not same:
+        return None
+    if len(same) > 1:
+        message = "you applied to {count} jobs titled {title} at {company}: name the one with its job_id"
+        raise SettingError(t("track.ambiguous", message, count=len(same), title=title, company=company))
+    return int(same[0]["id"])
 
 
 def get_application(conn: sqlite3.Connection, application_id: int) -> dict[str, Any]:

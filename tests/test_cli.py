@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from wwft import cli, config, embeddings
+from wwft import cli, config, embeddings, lists
 from wwft.settings import open_store, preference_rows, setup_complete, unknown_fields
 
 
@@ -37,6 +37,8 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
         "",  # spoken languages: accept
         "",  # markets: confirm what the locations suggest
         "",  # work rights: confirm what the locations suggest
+        "Acme",  # blacklist: no kind, asked again
+        "company: Acme; keyword: gambling",
         "test-id",  # adzuna app id
         "",  # adzuna app key: skip
     )
@@ -58,6 +60,11 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     assert "work_rights: your locations (Turin, Milan) suggest it" in out
     assert rows["work_rights"] == {"value": ["eu"], "source": "user"}
     assert "Example Payments" not in caplog.text
+    with open_store() as store:
+        assert [(e["kind"], e["value"]) for e in lists.get_lists(store.conn)["blacklist"]] == [
+            ("company", "Acme"),
+            ("keyword", "gambling"),
+        ]
 
 
 def test_init_retries_a_bad_resume_and_reads_italian_docx(answers, resume_file, tmp_path, capsys):
@@ -75,7 +82,7 @@ def test_init_retries_a_bad_resume_and_reads_italian_docx(answers, resume_file, 
 
 
 def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_file, capsys):
-    answers(str(resume_file("minimal", "md")), *[""] * 10)
+    answers(str(resume_file("minimal", "md")), *[""] * 11)
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
     assert "the resume says" not in out
@@ -85,7 +92,7 @@ def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_fi
 
 
 def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
-    answers(str(resume_file("minimal", "md")), *[""] * 6, "remote", "", "", "", "")
+    answers(str(resume_file("minimal", "md")), *[""] * 6, "remote", "", "", "", "", "")
     assert cli.main(["init"]) == 0
     assert "Remote jobs aren't a market" in capsys.readouterr().out
 
@@ -94,7 +101,7 @@ def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     cli.main(["set", "skills", "ruby"])
     cli.main(["set", "locations", "Milano"])
     cli.main(["set", "work_rights", "EU, ch"])
-    answers(str(resume_file("minimal", "md")), *[""] * 10)
+    answers(str(resume_file("minimal", "md")), *[""] * 11)
     cli.main(["init"])
     out = capsys.readouterr().out
     assert "[ruby]" in out and "[eu, ch]" in out and "suggest it" not in out

@@ -10,7 +10,7 @@ from wwft import applications
 from wwft.claims import normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import now
-from wwft.layers import ACTIVE, GLOBAL, check_layer
+from wwft.layers import ACTIVE, GLOBAL, check_layer, layers_for, using
 from wwft.messages import Message, t
 from wwft.packs import NonEmpty
 from wwft.pipeline import Candidate, PipelineContext
@@ -31,8 +31,10 @@ class ListChange(BaseModel):
     layer: str = GLOBAL
 
 
-def layer_lists(conn: sqlite3.Connection, layer: str) -> dict[str, list[dict[str, Any]]]:
-    rows = conn.execute("SELECT * FROM list_entries WHERE layer = ? ORDER BY id", (layer,))
+def layer_lists(conn: sqlite3.Connection, *layers: str) -> dict[str, list[dict[str, Any]]]:
+    """The entries of these layers together, each with its layer."""
+    marks = ", ".join("?" * len(layers))
+    rows = conn.execute(f"SELECT * FROM list_entries WHERE layer IN ({marks}) ORDER BY id", layers)
     found: dict[str, list[dict[str, Any]]] = {which: [] for which in LISTS}
     for row in rows:
         found[row["list"]].append(dict(row))
@@ -40,16 +42,21 @@ def layer_lists(conn: sqlite3.Connection, layer: str) -> dict[str, list[dict[str
 
 
 def get_lists(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
-    """Each list from the most specific active layer that has entries, as settings resolve."""
-    layers = [layer_lists(conn, layer) for layer in (*ACTIVE.get(), GLOBAL)]
-    return {which: next((lists[which] for lists in layers if lists[which]), []) for which in LISTS}
+    """The lists in effect: every active layer's entries and the global ones."""
+    return layer_lists(conn, *ACTIVE.get(), GLOBAL)
 
 
-def find_entry(conn: sqlite3.Connection, change: ListChange) -> int | None:
-    """The id of the same entry (kind and value, as normalised) on that list in that layer."""
+def lists_in_effect(conn: sqlite3.Connection, profile: str | None, search: str | None) -> dict[str, Any]:
+    """get_lists under the named or active profile and saved search, as get_config reads settings."""
+    with using(layers_for(conn, profile, search)):
+        return get_lists(conn)
+
+
+def find_entry(conn: sqlite3.Connection, change: ListChange) -> dict[str, Any] | None:
+    """The same entry (kind and value, as normalised) on that list in that layer."""
     return next(
         (
-            entry["id"]
+            entry
             for entry in layer_lists(conn, change.layer)[change.which]
             if entry["kind"] == change.kind and normalize(entry["value"]) == normalize(change.value)
         ),
@@ -68,15 +75,23 @@ def add_entry(conn: sqlite3.Connection, change: ListChange, source: EntrySource)
 def apply_list_change(conn: sqlite3.Connection, change: ListChange, source: EntrySource) -> None:
     """update_list inside the caller's transaction; an error when there is nothing to add or remove."""
     check_layer(conn, change.layer)
+    forms = applications.employer_forms(conn)
+    if (
+        change.action == "add"
+        and change.kind == "company"
+        and normalize_company(change.value, forms) in forms
+    ):
+        message = "{value} is only a legal form, not a company name"
+        raise SettingError(t("list.no_company", message, value=change.value))
     found = find_entry(conn, change)
-    if change.action == "add" and found:
-        raise SettingError(t("list.exists", "{value} is already on your {which}", **change.model_dump()))
-    if change.action == "remove" and not found:
-        raise SettingError(t("list.missing", "{value} is not on your {which}", **change.model_dump()))
     if change.action == "add":
+        if found:
+            raise SettingError(t("list.exists", "{value} is already on your {which}", **change.model_dump()))
         add_entry(conn, change, source)
+    elif found:
+        conn.execute("DELETE FROM list_entries WHERE id = ?", (found["id"],))
     else:
-        conn.execute("DELETE FROM list_entries WHERE id = ?", (found,))
+        raise SettingError(t("list.missing", "{value} is not on your {which}", **change.model_dump()))
 
 
 def update_list(store: Store, change: ListChange) -> dict[str, list[dict[str, Any]]]:

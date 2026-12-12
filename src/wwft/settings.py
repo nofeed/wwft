@@ -122,7 +122,7 @@ def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:
     return parse
 
 
-def _groups(how: str) -> Callable[[str], dict[str, list[str]]]:
+def groups(how: str) -> Callable[[str], dict[str, list[str]]]:
     """Parses "key: a, b; other: c" into lists per key; `how` says how to write it."""
 
     def parse(text: str) -> dict[str, list[str]]:
@@ -184,7 +184,7 @@ DECLARED: tuple[Setting, ...] = (
         "remote.region_coverage",
         "countries a region in an ad covers, replacing wwft's own, e.g. eu: at, be, ch",
         TypeAdapter(dict[RegionId, list[CountryCode]]),
-        _groups("write countries per region, e.g. eu: at, be, ch; europe: it, gb"),
+        groups("write countries per region, e.g. eu: at, be, ch; europe: it, gb"),
         default={},
     ),
     Setting(
@@ -260,7 +260,7 @@ DECLARED: tuple[Setting, ...] = (
         "work_mode.phrases",
         "wording that marks a job remote or hybrid, replacing the market packs' lists",
         TypeAdapter(WorkModePhrases),
-        _groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
+        groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
         after=retag_jobs,
         default=None,
     ),

@@ -11,7 +11,7 @@ from wwft.learning import Refusal
 from wwft.lists import ListChange
 from wwft.pipeline import Candidate, PipelineContext, set_aside_counts
 from wwft.search import SearchFilters, _summary
-from wwft.settings import SettingError, current, set_setting
+from wwft.settings import SettingError, current, set_setting, undo_change
 
 
 def _job(job_id=1, urls=(), **fields):
@@ -38,8 +38,6 @@ def _add(store, kind, value, which="blacklist"):
 def test_a_list_value_without_letters_or_digits_is_refused(store, value):
     with pytest.raises(ValidationError):
         ListChange(which="blacklist", action="add", kind="company", value=value)
-    with pytest.raises(SettingError):
-        set_setting(store, "lists.blacklist", [{"kind": "company", "value": value, "added_at": "x"}], "user")
 
 
 async def test_keywords_match_whole_words_and_agencies_only_the_company(store):
@@ -223,7 +221,7 @@ def test_revert_all_reverts_every_active_item_and_a_second_revert_is_refused(rea
     assert [r["status"] for r in done] == ["reverted", "reverted"]
     assert sorted(r["id"] for r in done) == [first["proposals"][0]["id"], second["proposals"][0]["id"]]
     assert lists.get_lists(ready.conn)["blacklist"] == []
-    with pytest.raises(SettingError, match="is not applied"):
+    with pytest.raises(SettingError, match="is already reverted"):
         learning.revert_learning(ready, first["proposals"][0]["id"])
     assert learning.revert_learning(ready, "all") == []
 
@@ -276,7 +274,9 @@ def test_old_deal_breakers_move_into_the_blacklist_once_with_a_learning_log_item
         == 0
     )
     (item,) = learning.list_learned(ready.conn, None, "migration")
-    assert item["status"] == "active" and item["what"].endswith("2 blacklist entries")
+    assert item["status"] == "active" and item["what"] == (
+        "moved your old deal_breakers, platform_denylist into your blacklist: gambling, toptal"
+    )
     assert {e["source"] for e in lists.get_lists(ready.conn)["blacklist"]} == {"migration"}
     learning.revert_learning(ready, item["id"])
     assert lists.get_lists(ready.conn)["blacklist"] == []
@@ -339,13 +339,13 @@ async def test_a_keyword_is_a_whole_word(store):
     assert [bool(c.set_aside) for c in result] == [False, True]
 
 
-async def test_the_search_summary_has_one_line_per_reason(ready):
+async def test_a_duplicate_names_the_job_it_repeats(ready):
     jobs = [
         _job(n, title=f"{t} Engineer{x}")
         for n, (t, x) in enumerate([("Rails", ""), ("Rails", " (m/f/d)"), ("Ops", ""), ("Ops", " (m/f/d)")])
     ]
     summary = _summary(set_aside_counts(await _stage(ready, jobs)))
-    assert list(summary.values()) == [2] and next(iter(summary)).startswith("duplicate (")
+    assert summary == {"duplicate of job 0: Rails Engineer": 1, "duplicate of job 2: Ops Engineer": 1}
 
 
 def test_tracking_by_job_after_tracking_by_name_is_one_application(ready):
@@ -517,13 +517,13 @@ def test_a_second_job_with_the_same_title_is_its_own_application(ready):
     assert [tuple(r) for r in rows] == [(1, "2026-11-01", "interviewing"), (2, "2026-12-01", "applied")]
 
 
-def test_an_application_linked_to_a_job_does_not_set_aside_another_job_with_its_title(ready):
-    app = {"id": 1, "job_id": 1, "company": "Acme", "title": "Dev", "via": "Adzuna"}
+def test_a_repost_of_an_application_tracked_by_job_is_already_applied(ready):
+    app = {"id": 1, "job_id": 1, "company": "Acme", "title": "Rails Developer", "via": "Adzuna"}
     found = applications.History(
         [app | {"applied_at": "2026-11-03", "current_status": "applied"}], frozenset()
     )
-    assert found.message(_job(1, title="Dev")) is not None
-    assert found.message(_job(2, title="Dev")) is None
+    message, aside = found.message(_job(2, title="Rails Developer (m/f/d)"))
+    assert aside and message.render() == "already applied on 3 Nov via Adzuna"
 
 
 def test_the_floor_takes_the_newest_three_qualifying_refusals_and_names_their_jobs(ready):
@@ -605,11 +605,13 @@ def test_a_confirmed_floor_is_stored_as_learned_and_a_second_revert_is_refused(r
     source = ready.conn.execute("SELECT source FROM preferences WHERE field = 'salary_floor'").fetchone()[0]
     assert source == "learned"
     learning.revert_learning(ready, proposal["id"])
-    with pytest.raises(SettingError, match="is not applied"):
+    with pytest.raises(SettingError, match="is already reverted"):
         learning.revert_learning(ready, proposal["id"])
+    with pytest.raises(SettingError, match="is already reverted"):
+        learning.confirm_learning(ready, proposal["id"])
 
 
-async def test_each_layer_keeps_its_own_lists_and_the_most_specific_one_with_entries_wins(ready):
+async def test_lists_are_the_union_of_the_active_layers_and_get_list_names_each_entrys_layer(ready):
     from wwft.layers import LayerError, using
 
     saved.create_profile(ready, "it")
@@ -624,7 +626,130 @@ async def test_each_layer_keeps_its_own_lists_and_the_most_specific_one_with_ent
     ]
     with using(["profile:it"]):
         assert [bool(c.set_aside) for c in await _stage(ready, [_job(1), _job(2, company="Beta")])] == [
-            False,
+            True,
             True,
         ]
+    saved.set_active_profile(ready, "it")
+    shown = lists.lists_in_effect(ready.conn, None, None)["blacklist"]
+    assert [(e["value"], e["layer"]) for e in shown] == [("Acme", "global"), ("Beta", "profile:it")]
+    with pytest.raises(LayerError):
+        lists.lists_in_effect(ready.conn, "typo", None)
     assert not any(name.startswith("lists.") for name in saved.get_config(ready.conn, None, None))
+
+
+def test_updating_by_name_after_tracking_by_job_updates_that_application_unless_there_are_several(ready):
+    _job_with_listing(ready, 1, "Milano")
+    applications.track(ready, TrackApplication(job_id=1))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", status="interviewing"))
+    rows = ready.conn.execute("SELECT job_id, current_status FROM applications").fetchall()
+    assert [tuple(r) for r in rows] == [(1, "interviewing")]
+    _job_with_listing(ready, 2, "Roma")
+    applications.track(ready, TrackApplication(job_id=2))
+    with pytest.raises(SettingError, match="2 jobs titled Dev at Acme"):
+        applications.track(ready, TrackApplication(company="Acme", title="Dev", status="offer"))
+
+
+def test_a_blank_title_or_a_legal_form_only_company_entry_is_refused(ready):
+    with pytest.raises(ValidationError):
+        TrackApplication(company="Acme", title="   ")
+    with pytest.raises(SettingError, match="only a legal form"):
+        _add(ready, "company", "S.r.l.")
+
+
+def test_revert_leaves_an_entry_you_added_back_yourself(ready):
+    _first_job(ready)
+    done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["company"]))
+    learning.confirm_learning(ready, done["proposals"][0]["id"])
+    removal = ListChange(which="blacklist", action="remove", kind="company", value="Acme")
+    lists.update_list(ready, removal)
+    lists.update_list(ready, removal.model_copy(update={"action": "add", "reason": "mine"}))
+    learning.revert_learning(ready, done["proposals"][0]["id"])
+    assert [e["reason"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["mine"]
+
+
+def test_refusing_the_same_job_three_times_proposes_no_floor(ready):
+    _stored_job(ready)
+    ready.conn.execute("UPDATE jobs SET salary_max = 60000")
+    for _ in range(3):
+        done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["salary_too_low"]))
+    assert done["proposals"] == []
+
+
+def test_the_floor_proposal_reads_and_sets_the_active_profiles_floor(ready):
+    saved.create_profile(ready, "it")
+    set_setting(ready, "profile:it/salary_floor", {"amount": 55000, "currency": "EUR"}, "user")
+    saved.set_active_profile(ready, "it")
+    (proposal,) = refuse_for_pay(ready, [70000, 60000, 62000])["proposals"]
+    learning.confirm_learning(ready, proposal["id"])
+    assert current(ready.conn, "salary_floor") == {"amount": 45000, "currency": "EUR"}
+    stored = ready.conn.execute("SELECT value FROM preferences WHERE field = 'profile:it/salary_floor'")
+    assert stored.fetchone()[0] == '{"amount": 61000, "currency": "EUR"}'
+
+
+def test_revert_all_undoes_two_floors_newest_first_and_skips_one_undone_by_hand(ready):
+    first = refuse_for_pay(ready, [60000, 50000, 52000])["proposals"][0]
+    learning.confirm_learning(ready, first["id"])
+    second = refuse_for_pay(ready, [70000, 65000, 66000])["proposals"][0]
+    learning.confirm_learning(ready, second["id"])
+    assert [r["id"] for r in learning.revert_learning(ready, "all")] == [second["id"], first["id"]]
+    assert current(ready.conn, "salary_floor")["amount"] == 45000
+    third = refuse_for_pay(ready, [80000, 81000, 82000])["proposals"][0]
+    learning.confirm_learning(ready, third["id"])
+    undo_change(ready, ready.conn.execute("SELECT max(id) FROM preference_changes").fetchone()[0])
+    assert learning.revert_learning(ready, "all") == []
+
+
+def test_duplicate_old_deal_breakers_make_one_entry_and_a_notice(ready):
+    from wwft.db import pop_notices
+
+    _old_prefs(ready, deal_breakers='["gambling", "Gambling"]')
+    _migrate(ready)
+    assert [e["value"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["gambling"]
+    assert pop_notices(ready.conn) == {"lists.migrated": ["gambling"]}
+
+
+async def test_the_next_search_announces_the_migrated_entries(ready):
+    _old_prefs(ready, deal_breakers='["gambling"]')
+    _migrate(ready)
+    assert (
+        "Moved from your old settings into your blacklist: gambling" in (await _search(ready))["notices"][0]
+    )
+
+
+def test_setup_asks_for_blacklist_entries_through_update_list(ready):
+    from wwft.onboarding import setup_guide
+
+    assert "update_list" in setup_guide(ready)["blacklist"]
+
+
+def _search_layer_entries_go_with_the_search(store):
+    saved.save_search(store, "s", SearchFilters())
+    lists.update_list(
+        store, ListChange(which="blacklist", action="add", kind="keyword", value="casino", layer="search:s")
+    )
+    _add(store, "keyword", "gambling")
+    saved.delete_saved_search(store, "s")
+    saved.save_search(store, "s", SearchFilters())
+    assert [e["value"] for e in lists.lists_in_effect(store.conn, None, "s")["blacklist"]] == ["gambling"]
+
+
+def test_deleting_a_saved_search_deletes_its_list_entries_on_a_fresh_install(ready):
+    _search_layer_entries_go_with_the_search(ready)
+
+
+def test_deleting_a_saved_search_deletes_its_list_entries_after_an_upgrade(ready, monkeypatch, tmp_path):
+    import sqlite3
+
+    from wwft import db
+    from wwft.settings import Store
+
+    every = db.migrations()
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.row_factory = sqlite3.Row
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] not in (14, 200, 201, 251)])
+    db.migrate(conn)
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    db.migrate(conn)
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'saved_search_list_entries'").fetchone()
+    _search_layer_entries_go_with_the_search(Store(conn, ready.paths))
+    conn.close()

@@ -1,7 +1,7 @@
 """Lane C: deal_breakers (and a platform_denylist, if one was stored) become blacklist entries, once.
 
-Each layer (global, profile:<n>, search:<n>) moves into its own blacklist, with a learning-log item, so it
-is reported and `revert_learning` removes those entries; values that make no valid entry are left out and
+Each layer (global, profile:<n>, search:<n>) moves into its own blacklist, with a learning-log item that
+`revert_learning` undoes, and a notice in the next search. Values that make no valid entry are left out and
 named in that item's evidence. Idempotent: the old keys are deleted, whatever their value.
 """
 
@@ -10,7 +10,7 @@ import sqlite3
 
 from pydantic import ValidationError
 
-from wwft.db import now
+from wwft.db import now, set_notice
 from wwft.layers import split_key
 from wwft.lists import ListChange, add_entry, find_entry
 
@@ -43,6 +43,7 @@ def migrate(conn: sqlite3.Connection) -> None:
         by_layer.setdefault(split_key(row["field"])[0], []).append(
             (row["field"], json.loads(row["value"] or "[]"))
         )
+    announced: list[str] = []
     for layer, fields in by_layer.items():
         moved, skipped = [], []
         for field, values in fields:
@@ -50,14 +51,18 @@ def migrate(conn: sqlite3.Connection) -> None:
             moved += done
             skipped += bad
         if moved:
+            announced += [change.value for change in moved]
+            keys = [key for key, kind in OLD_KEYS.items() if any(change.kind == kind for change in moved)]
             evidence = {"job_ids": [], "layer": layer, "old": dict(fields), "skipped": skipped}
             conn.execute(
                 "INSERT INTO learned_rules (kind, payload, evidence, status, created_at) "
                 "VALUES ('migration', ?, ?, 'active', ?)",
                 (
-                    json.dumps({"entries": [change.model_dump() for change in moved]}),
+                    json.dumps({"entries": [change.model_dump() for change in moved], "from": keys}),
                     json.dumps(evidence),
                     now(),
                 ),
             )
+    if announced:
+        set_notice(conn, "lists.migrated", announced)
     conn.executemany("DELETE FROM preferences WHERE field = ?", [(row["field"],) for row in old])

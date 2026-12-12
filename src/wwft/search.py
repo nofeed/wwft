@@ -647,6 +647,9 @@ def _notices(store: Store) -> list[str]:
         else:
             message = unset + "Set it, for example: wwft set work_rights {rights}"
         notices.append(t("notice.work_rights_unset", message, rights=suggested or "EU"))
+    if "lists.migrated" in found:
+        message = "Moved from your old settings into your blacklist: {values}. list_learned has the undo"
+        notices.append(t("notice.lists_migrated", message, values=", ".join(found["lists.migrated"])))
     return notices
 
 

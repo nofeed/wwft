@@ -220,15 +220,15 @@ def update_list(change: ListChange) -> dict[str, Any]:
     whitelist (matching jobs are flagged and never set aside by the blacklist; the search's own filters,
     such as locations, role family, age and salary floor, still apply). `kind` is company (the whole name,
     legal form aside: "Acme" catches "Acme S.r.l.", not "Acme Italia"), agency, keyword or platform (a source
-    id or name). `layer` is global (default), profile:<name> or search:<name>; a search uses the lists of its
-    most specific layer that has entries. The opposite call reverses an edit."""
+    id or name). `layer` is global (default), profile:<name> or search:<name>; a search uses the entries of
+    every layer it runs under. The opposite call reverses an edit."""
     return in_store(lambda store: lists.update_list(store, change))
 
 
-def get_list(layer: str = GLOBAL) -> dict[str, list[dict[str, Any]]]:
-    """A layer's lists, each entry with its reason, when it was added and who added it (you, wwft's
-    learning, or the move of your old deal breakers)."""
-    return in_store(lambda store: lists.layer_lists(store.conn, layer))
+def get_list(profile: str | None = None, search: str | None = None) -> dict[str, list[dict[str, Any]]]:
+    """The lists in effect for the active profile (or the one named) and saved search, each entry with its
+    layer, reason, when it was added and who added it (you, wwft's learning, or your old deal breakers)."""
+    return in_store(lambda store: lists.lists_in_effect(store.conn, profile, search))
 
 
 def track_application(application: TrackApplication) -> dict[str, Any]:

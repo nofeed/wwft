@@ -14,8 +14,9 @@ from pydantic import BaseModel, Field, ValidationError
 from wwft import lists
 from wwft.applications import require_job
 from wwft.db import inserted_id, now
+from wwft.layers import field_key, layers_for, split_key, using
 from wwft.messages import t
-from wwft.settings import SettingError, Store, apply_setting, apply_undo, current
+from wwft.settings import SettingError, Store, apply_setting, apply_undo, current, resolve
 
 RefusalReason = Literal[
     "salary_too_low", "wrong_stack", "wrong_seniority", "location_or_remote", "contract_type", "language",
@@ -34,9 +35,10 @@ FLOOR_WINDOW = timedelta(days=90)
 
 
 def _floor_above(conn: sqlite3.Connection) -> tuple[dict[str, Any], list[int]] | None:
-    """A higher floor and the jobs behind it, once three too-low refusals within 90 days were of jobs paying
-    at or above the floor (same currency): just above the lowest upper figure, up to the next thousand."""
-    floor = current(conn, "salary_floor")
+    """A higher floor, for the layer the floor in effect comes from, and the jobs behind it: once three jobs
+    refused as too low within 90 days paid at or above the floor (same currency), just above the lowest upper
+    figure, up to the next thousand."""
+    layer, floor = resolve(conn, "salary_floor")
     if not floor:
         return None
     since = (datetime.now(UTC) - FLOOR_WINDOW).isoformat()
@@ -44,14 +46,15 @@ def _floor_above(conn: sqlite3.Connection) -> tuple[dict[str, Any], list[int]] |
     jobs = conn.execute(
         "SELECT j.id, coalesce(j.salary_max, j.salary_min) AS pay FROM feedback f "
         "JOIN jobs j ON j.id = f.job_id WHERE f.reasons LIKE '%\"salary_too_low\"%' AND f.created_at >= ? "
-        "AND j.currency = ? AND pay >= ? ORDER BY f.id DESC LIMIT ?",
+        "AND j.currency = ? AND pay >= ? GROUP BY j.id ORDER BY max(f.id) DESC LIMIT ?",
         (since, floor["currency"], floor["amount"], REFUSALS_FOR_A_FLOOR),
     ).fetchall()
     if len(jobs) < REFUSALS_FOR_A_FLOOR:
         return None
     pays = [job["pay"] for job in jobs]
     value = {"amount": -(-(int(min(pays)) + 1) // 1000) * 1000, "currency": floor["currency"]}
-    proposal = {"setting": "salary_floor", "value": value, "was": floor, "highest": int(max(pays))}
+    setting = field_key(layer, "salary_floor")
+    proposal = {"setting": setting, "value": value, "was": floor, "highest": int(max(pays))}
     return proposal, [job["id"] for job in jobs]
 
 
@@ -81,8 +84,9 @@ def _proposal(
 
 def _describe(kind: str, payload: dict[str, Any]) -> str:
     if kind == "migration":
-        message = "moved your old deal breakers and platform denylist into {count} blacklist entries"
-        return t("learned.migration", message, count=len(payload["entries"]))
+        values = ", ".join(entry["value"] for entry in payload["entries"])
+        message = "moved your old {keys} into your blacklist: {values}"
+        return t("learned.migration", message, keys=", ".join(payload["from"]), values=values)
     if kind == "list_entry":
         message = "add {kind} {value} to your {which}"
         return t(
@@ -122,7 +126,7 @@ def record_refusal(store: Store, refusal: Refusal) -> dict[str, Any]:
     """Store why a job was refused and propose the list or setting change each reason suggests."""
     conn = store.conn
     job = require_job(conn, refusal.job_id)
-    with conn:
+    with conn, using(layers_for(conn, None)):
         cursor = conn.execute(
             "INSERT INTO feedback (job_id, signal, reasons, text, created_at) VALUES (?, 'refused', ?, ?, ?)",
             (refusal.job_id, json.dumps(refusal.reasons), refusal.text, now()),
@@ -145,6 +149,17 @@ def _rule(conn: sqlite3.Connection, rule_id: int) -> sqlite3.Row:
     return row  # type: ignore[no-any-return]
 
 
+def _expect(row: sqlite3.Row, status: str) -> None:
+    rule_id = row["id"]
+    if row["status"] == status:
+        return
+    if row["status"] == "proposed":
+        raise SettingError(t("learned.not_applied", "learned item {rule_id} is not applied", rule_id=rule_id))
+    if row["status"] == "active":
+        raise SettingError(t("learned.applied", "learned item {rule_id} is already applied", rule_id=rule_id))
+    raise SettingError(t("learned.reverted", "learned item {rule_id} is already reverted", rule_id=rule_id))
+
+
 def _report(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
     payload, evidence = json.loads(row["payload"]), json.loads(row["evidence"])
     report: dict[str, Any] = {
@@ -161,8 +176,7 @@ def _report(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
             None if change[key] is None else json.loads(change[key]) for key in ("old_value", "new_value")
         )
         report["diff"] = {"field": change["field"], "before": old, "after": new}
-        report["status"] = "reverted" if change["undone"] else row["status"]
-    if report["status"] == "active":
+    if row["status"] == "active":
         report["undo"] = t("learned.undo", "revert_learning {id}", id=row["id"])
     return report
 
@@ -180,7 +194,7 @@ def _apply(store: Store, row: sqlite3.Row) -> int | None:
             lists.apply_list_change(store.conn, entry, "learned")
         return None
     payload = json.loads(row["payload"])
-    if current(store.conn, payload["setting"]) != payload["was"]:
+    if current(store.conn, split_key(payload["setting"])[1]) != payload["was"]:
         message = "{setting} has changed since this was proposed: give the feedback again for a new proposal"
         raise SettingError(t("learned.stale", message, setting=payload["setting"]))
     evidence = [f"job {job_id}" for job_id in json.loads(row["evidence"])["job_ids"]]
@@ -191,9 +205,8 @@ def confirm_learning(store: Store, rule_id: int) -> dict[str, Any]:
     """Apply one proposal as a learned change; the report carries its one-step undo. The change and the
     rule's new status commit together."""
     row = _rule(store.conn, rule_id)
-    if row["status"] != "proposed":
-        raise SettingError(t("learned.applied", "learned item {rule_id} is already applied", rule_id=rule_id))
-    with store.conn:
+    _expect(row, "proposed")
+    with store.conn, using(layers_for(store.conn, None)):
         change_id = _apply(store, row)
         store.conn.execute(
             "UPDATE learned_rules SET status = 'active', change_id = ? WHERE id = ?", (change_id, rule_id)
@@ -211,15 +224,14 @@ def list_learned(conn: sqlite3.Connection, since: str | None, kind: str | None) 
 
 def _revert(store: Store, row: sqlite3.Row) -> None:
     """Undo one applied item in the caller's transaction: a setting as the logged change it made, list
-    entries each by itself through the list write, however the list has changed since."""
-    if _report(store.conn, row)["status"] != "active":
-        message = "learned item {rule_id} is not applied"
-        raise SettingError(t("learned.not_applied", message, rule_id=row["id"]))
+    entries each by itself through the list write, unless you have since replaced it with your own."""
+    _expect(row, "active")
     if row["kind"] == "setting":
         apply_undo(store, row["change_id"])
     else:
         for entry in _entries(row):
-            if lists.find_entry(store.conn, entry):
+            found = lists.find_entry(store.conn, entry)
+            if found and found["source"] != "user":
                 lists.apply_list_change(store.conn, entry.model_copy(update={"action": "remove"}), "learned")
     store.conn.execute("UPDATE learned_rules SET status = 'reverted' WHERE id = ?", (row["id"],))
 
