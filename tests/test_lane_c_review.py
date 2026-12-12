@@ -960,9 +960,15 @@ async def test_cities_compare_as_their_pack_names_them_and_the_newest_elsewhere_
     applications.track(
         ready, TrackApplication(company="Acme", title="Dev", location="Roma", applied_at="2026-11-05")
     )
-    places = ["Milan, Lombardy, Italy", "Milano - Italia", "Lombardia, Milano", "milanò (MI)"]
+    places = [
+        "Milan, Lombardy, Italy",
+        "Milano - Italia",
+        "Lombardia, Milano",
+        "milanò (MI)",
+        "Remote - Milan",
+    ]
     staged = await _stage(ready, [_job(n, title="Dev", location=where) for n, where in enumerate(places, 1)])
-    assert [job.set_aside.render() for job in staged] == ["already applied on 3 Nov via your history"] * 4
+    assert [job.set_aside.render() for job in staged] == ["already applied on 3 Nov via your history"] * 5
     (torino,) = await _stage(ready, [_job(9, title="Dev", location="Torino")])
     assert [flag.render() for flag in torino.flags] == ["You applied to the same role in Roma on 5 Nov"]
 

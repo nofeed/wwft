@@ -423,11 +423,22 @@ def pack_place_name(location: str, packs: list[MarketPack]) -> list[str]:
 
 
 def city_name(location: str | None, packs: list[MarketPack]) -> str:
-    """The first city of a location that is wholly places, as its pack spells it ("Milan, Lombardy" ->
-    Milano; "Venice, CA" is not Venezia); else its first part as written; "" for a blank one."""
-    cities = (place.name for _, place in _resolved(location or "", packs) or [] if place.region)
+    """The first city of a location that is wholly places once work-mode words are dropped, as its pack
+    spells it ("Remote - Milan" -> Milano; "Venice, CA" is not Venezia); else its first such part as
+    written; "" for a blank one."""
+    modes = {
+        normalize(word)
+        for pack in packs
+        for word in [
+            *pack.work_mode_phrases.remote,
+            *pack.work_mode_phrases.hybrid,
+            *pack.remote_search_words,
+        ]
+    }
     parts = _raw_parts(location or "")
-    return next(cities, parts[0] if parts else "")
+    places = [part for part in parts if normalize(part) not in modes] or parts
+    cities = (place.name for _, place in _resolved(", ".join(places), packs) or [] if place.region)
+    return next(cities, places[0] if places else "")
 
 
 def all_families(packs: list[MarketPack]) -> list[RoleFamily]:
