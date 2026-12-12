@@ -12,14 +12,14 @@ from typing import Any, get_args
 
 import httpx
 
-from wwft import config, embeddings, jobs, pipeline, rank, verify
+from wwft import config, embeddings, jobs, lists, pipeline, rank, verify
 from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, open_http, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
 from wwft.contracts import ResultRow, SearchFilters
 from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
-from wwft.employers import employer_stage
+from wwft.employers import Employer, ats_listings, employer_stage
 from wwft.extraction.stage import extract_stage
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
@@ -450,7 +450,7 @@ def _links(
     job: dict[str, Any], sources: dict[str, SourceInfo], names: dict[str, str]
 ) -> list[dict[str, str]]:
     """The employer's ATS posting first, as the link to apply; an aggregator is then where it was found."""
-    ats = [item for item in job["listings"] if (info := sources.get(item["source"])) and info.ats]
+    ats = [item for item, _ in ats_listings(job, sources)]
     others = [item for item in job["listings"] if item not in ats]
 
     def name(item: dict[str, Any]) -> str:
@@ -462,9 +462,10 @@ def _links(
 
 def _checked(job: dict[str, Any]) -> dict[str, Any]:
     """The employer and verification fields; a stage still a pass-through leaves its part out."""
-    employer = job.get("employer")
-    company = employer.shown_fields() if employer else {"company": job["company"]}
-    return verify.shown_fields(job.get("verification")) | company
+    employer: Employer | None = job.get("employer")
+    if employer is None:
+        return {"company": job["company"]}
+    return verify.shown_fields(job.get("verification"), employer) | employer.shown_fields()
 
 
 def _row(
@@ -656,6 +657,9 @@ def _notices(store: Store) -> list[str]:
         else:
             message = unset + "Set it, for example: wwft set work_rights {rights}"
         notices.append(t("notice.work_rights_unset", message, rights=suggested or "EU"))
+    if "lists.migrated" in found:
+        message = "Moved from your old settings into your blacklist: {values}. list_learned has the undo"
+        notices.append(t("notice.lists_migrated", message, values=", ".join(found["lists.migrated"])))
     return notices
 
 
@@ -691,6 +695,7 @@ async def _normalise(_: list[Candidate], ctx: PipelineContext) -> list[Candidate
 
 stage("employer")(employer_stage)
 stage("extract")(extract_stage)
+stage("lists")(lists.apply_lists)
 stage("verify")(verify.verify_stage)
 
 

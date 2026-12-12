@@ -31,27 +31,33 @@ Corrected = Literal["confirmed", "likely"]
 class AtsUrl(NamedTuple):
     name: str
     ats: str | None  # the adapter's ats id when wwft reads this ATS's public API
-    pattern: re.Pattern[str]  # group 1 is the board's slug when the URL carries it
+    pattern: re.Pattern[str]  # matched from the host on; group 1 is the board's slug when the path has it
 
 
 ATS_URLS = (
     AtsUrl("Greenhouse", "greenhouse", re.compile(r"(?:boards|job-boards)\.greenhouse\.io/([\w-]+)")),
     AtsUrl("Lever", "lever", re.compile(r"jobs(?:\.eu)?\.lever\.co/([\w.-]+)")),
     AtsUrl("Workable", "workable", re.compile(r"apply\.workable\.com/([\w-]+)")),
-    AtsUrl("inRecruiting", None, re.compile(r"intervieweb\.it|inrecruiting\.")),
-    AtsUrl("Altamira", None, re.compile(r"altamira\w*\.(?:com|it|net)")),
-    AtsUrl("SAP SuccessFactors", None, re.compile(r"successfactors\.|jobs\.sap\.com")),
-    AtsUrl("Workday", None, re.compile(r"myworkday(?:jobs|site)\.com")),
+    AtsUrl("inRecruiting", None, re.compile(r"(?:[\w-]+\.)*(?:intervieweb\.it|inrecruiting\.\w+)/")),
+    AtsUrl("Altamira", None, re.compile(r"(?:[\w-]+\.)*altamira\w*\.(?:com|it|net)/")),
+    AtsUrl("SAP SuccessFactors", None, re.compile(r"(?:[\w-]+\.)*(?:successfactors\.\w+|jobs\.sap\.com)/")),
+    AtsUrl("Workday", None, re.compile(r"(?:[\w-]+\.)*myworkday(?:jobs|site)\.com/")),
 )
 _URL = re.compile(r"https?://[^\s<>\"'()\[\]]+")
 _EMAIL = re.compile(r"[\w.+-]+@((?:[\w-]+\.)+[a-z]{2,})", re.IGNORECASE)
 _SECOND_LEVEL = frozenset({"co", "com", "org", "net", "gov", "ac", "edu"})
 
 
+def host(url: str) -> str:
+    """A URL's host name, lower case and without the trailing dot of a fully qualified name."""
+    return (urlsplit(url).hostname or "").rstrip(".")
+
+
 def ats_of(url: str) -> tuple[AtsUrl, str | None] | None:
-    """The ATS a URL belongs to, and the board slug it names."""
+    """The ATS a URL belongs to, by its host only, and the board slug its path names."""
+    where = f"{host(url)}{urlsplit(url).path.lower()}/"
     for known in ATS_URLS:
-        if match := known.pattern.search(url.lower()):
+        if match := known.pattern.match(where):
             return known, match.group(1) if known.pattern.groups else None
     return None
 
@@ -62,8 +68,7 @@ def links(text: str) -> list[str]:
 
 def site_name(url_or_host: str) -> str:
     """The registered name of a site: acme for careers.acme.it, acme.co.uk or https://www.acme.com/jobs."""
-    host = urlsplit(url_or_host).hostname if "//" in url_or_host else url_or_host
-    labels = (host or "").lower().split(".")
+    labels = (host(url_or_host) if "//" in url_or_host else url_or_host.lower().rstrip(".")).split(".")
     if len(labels) >= 3 and labels[-2] in _SECOND_LEVEL:
         return labels[-3]
     return labels[-2] if len(labels) >= 2 else labels[0]
@@ -103,27 +108,52 @@ class Employer:
 
 
 def agency_employer(job: dict[str, Any]) -> Employer | None:
-    """An agency's post: the client it names is likely the employer; one it doesn't name is unknown."""
-    text, posted = f"{job['title']}\n{job['description']}", company_name(job)
-    client, agency = employer_and_agency(text, posted)
-    authorised = next((s for s in agency_signals(text) if s.value == "authorisation_line"), None)
-    name = agency.value if agency else posted if authorised else None
-    if name is None:
+    """An agency's post: the client it names is likely the employer; one it doesn't name is unknown. With
+    "inserimento diretto" the client hires you and the agency only recruits."""
+    text = f"{job['title']}\n{job['description']}"
+    client, agency = employer_and_agency(text, company_name(job))
+    if agency is None:
         return None
-    quote = authorised.quote if authorised else None
-    if agency and client:  # without an agency, lane B reads the poster as the employer
-        how = Message.of(
-            "employer.agency_client",
-            "Agency post by {agency}; the ad names the client {name}.",
-            quote,
-            agency=name,
-            name=client.value,
-        )
-        return Employer(client.value, "likely", how, name)
-    how = Message.of(
-        "employer.agency_post", "Agency post by {agency}; the ad doesn't name the client.", quote, agency=name
-    )
-    return Employer(None, "unknown", how, name)
+    signals = {signal.value: signal.quote for signal in agency_signals(text)}
+    values = {"agency": agency.value, "name": client.value if client else None}
+    match client, signals.get("direct_hire"):
+        case None, None:
+            how = Message.of(
+                "employer.agency_post",
+                "Agency post by {agency}; the ad doesn't name the client.",
+                signals.get("authorisation_line"),
+                **values,
+            )
+        case None, direct:
+            how = Message.of(
+                "employer.agency_direct",
+                "Agency post by {agency}, recruiting for a client who hires you directly; the ad doesn't "
+                "name it.",
+                direct,
+                **values,
+            )
+        case _, None:
+            how = Message.of(
+                "employer.agency_client",
+                "Agency post by {agency}; the ad names the client {name}.",
+                signals.get("authorisation_line"),
+                **values,
+            )
+        case _, direct:
+            how = Message.of(
+                "employer.agency_client_direct",
+                "Agency post by {agency}, recruiting for {name}, who hires you directly.",
+                direct,
+                **values,
+            )
+    return Employer(values["name"], "likely" if client else "unknown", how, agency.value)
+
+
+def ats_listings(
+    job: dict[str, Any], sources: dict[str, SourceInfo]
+) -> list[tuple[dict[str, Any], SourceInfo]]:
+    """A job's listings from an employer's own ATS board, with the board's source."""
+    return [(item, info) for item in job["listings"] if (info := sources.get(item["source"])) and info.ats]
 
 
 @dataclass(frozen=True)
@@ -150,7 +180,12 @@ class Resolver:
     def key(self, name: str) -> str:
         return normalize_company(name, self.forms)
 
+    def owns(self, name: str, label: str) -> bool:
+        """Whether a site's name or an ATS board's slug is the employer's: bottega-rossi, bottegarossi."""
+        return label.replace("-", "") == self.key(name).replace(" ", "")
+
     def resolve(self, job: dict[str, Any]) -> Employer:
+        agency = agency_employer(job)
         if fixed := self.by_job.get(job["id"]):
             how = Message.of(
                 "employer.corrected",
@@ -158,8 +193,8 @@ class Resolver:
                 name=fixed["company"],
                 reason=fixed["reason"],
             )
-            return Employer(fixed["company"], fixed["confidence"], how)
-        if agency := agency_employer(job):
+            return Employer(fixed["company"], fixed["confidence"], how, agency.agency if agency else None)
+        if agency:
             return agency
         name = company_of(f"{job['title']}\n{job['description']}", company_name(job))  # lane B's reading
         if not name:
@@ -187,23 +222,18 @@ class Resolver:
 
     def _confirmed(self, job: dict[str, Any], name: str) -> Employer | None:
         """Confirmed by the employer's own ATS board, an ATS link to its board, or a link to its domain."""
-        ats = next(
-            (info for item in job["listings"] if (info := self.sources.get(item["source"])) and info.ats),
-            None,
-        )
-        if ats:
+        if listed := ats_listings(job, self.sources):
             how = Message.of(
                 "employer.ats_board",
                 "Employer {name} confirmed: listed on its own {ats} board.",
                 name=name,
-                ats=ats.name,
+                ats=listed[0][1].name,
             )
             return Employer(name, "confirmed", how)
-        compact = self.key(name).replace(" ", "")
         found = links(job["description"])
         for url in found:
             known = ats_of(url)
-            if known and known[1] and self._board_is(known[0], known[1], name, compact):
+            if known and known[1] and self._board_is(known[0], known[1], name):
                 how = Message.of(
                     "employer.ats_link",
                     "Employer {name} confirmed: the ad links to its {ats} board {slug}.",
@@ -212,9 +242,8 @@ class Resolver:
                     slug=known[1],
                 )
                 return Employer(name, "confirmed", how)
-        domains = [urlsplit(url).hostname or "" for url in found] + _EMAIL.findall(job["description"])
-        for domain in domains:
-            if site_name(domain).replace("-", "") == compact:
+        for domain in [host(url) for url in found] + _EMAIL.findall(job["description"]):
+            if self.owns(name, site_name(domain)):
                 how = Message.of(
                     "employer.domain",
                     "Employer {name} confirmed: the ad links to its domain {domain}.",
@@ -224,48 +253,49 @@ class Resolver:
                 return Employer(name, "confirmed", how)
         return None
 
-    def _board_is(self, ats: AtsUrl, slug: str, name: str, compact: str) -> bool:
-        if slug.replace("-", "") == compact:
-            return True
-        return any(
+    def _board_is(self, ats: AtsUrl, slug: str, name: str) -> bool:
+        return self.owns(name, slug) or any(
             b.ats == ats.ats and b.slug.lower() == slug and self.key(b.name) == self.key(name)
             for b in self.boards
         )
 
 
-def _is_ats(job: dict[str, Any], sources: dict[str, SourceInfo]) -> bool:
-    return any((info := sources.get(item["source"])) and info.ats for item in job["listings"])
-
-
-def _same_place(job: dict[str, Any], other: dict[str, Any], packs: list[MarketPack]) -> bool:
+def _same_place(job: dict[str, Any], other: dict[str, Any], packs: list[MarketPack]) -> bool | None:
+    """Whether two jobs are in the same place; None when either doesn't say."""
     if not job["location"] or not other["location"]:
-        return True
+        return None
     return bool(place_names(job["location"], packs) & place_names(other["location"], packs))
 
 
 def trace_to_ats(candidates: list[Candidate], resolver: Resolver, packs: list[MarketPack]) -> list[Candidate]:
     """An aggregator's job found on its employer's ATS board joins that job: the ATS text and link then
-    stand for it, and the aggregator stays as "found via"."""
+    stand for it, and the aggregator stays as "found via". A job with no place joins only when it is the
+    one aggregator job of that employer and title."""
 
     def twin_key(job: dict[str, Any]) -> tuple[str, str] | None:
         employer: Employer = job["employer"]
         return (resolver.key(employer.name), normalize(job["title"])) if employer.name else None
 
     boards: dict[tuple[str, str], list[Candidate]] = {}
+    found: dict[tuple[str, str], list[Candidate]] = {}
     for c in candidates:
-        if _is_ats(c.job, resolver.sources) and (key := twin_key(c.job)):
-            boards.setdefault(key, []).append(c)
-    kept = []
-    for c in candidates:
-        key = None if _is_ats(c.job, resolver.sources) else twin_key(c.job)
-        twin = (
-            next((b for b in boards.get(key, []) if _same_place(b.job, c.job, packs)), None) if key else None
-        )
-        if twin:
-            twin.job["listings"] += c.job["listings"]
-        else:
-            kept.append(c)
-    return kept
+        if key := twin_key(c.job):
+            (boards if ats_listings(c.job, resolver.sources) else found).setdefault(key, []).append(c)
+    joined = set()
+    for key, group in found.items():
+        for c in group:
+            twin = next(
+                (
+                    b
+                    for b in boards.get(key, [])
+                    if (same := _same_place(b.job, c.job, packs)) or (same is None and len(group) == 1)
+                ),
+                None,
+            )
+            if twin:
+                twin.job["listings"] += c.job["listings"]
+                joined.add(id(c))
+    return [c for c in candidates if id(c) not in joined]
 
 
 async def employer_stage(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:

@@ -39,7 +39,7 @@ from wwft.packs import (
 from wwft.paths import Paths, resolve_paths
 from wwft.sources import discover_sources
 
-Source = Literal["resume", "user", "migration", "prefill", "undo"]
+Source = Literal["resume", "user", "migration", "prefill", "undo", "learned"]
 UNKNOWN = "unknown"
 REDACTED = "<redacted>"
 SET, NOT_SET = "set", "not set"
@@ -154,14 +154,18 @@ def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:
     return parse
 
 
-def _groups(how: str) -> Callable[[str], dict[str, list[str]]]:
-    """Parses "key: a, b; other: c" into lists per key; `how` says how to write it."""
+def groups(how: str) -> Callable[[str], dict[str, list[str]]]:
+    """Parses "key: a, b; other: c" into lists per key (a repeated key adds to its list); `how` says how to
+    write it."""
 
     def parse(text: str) -> dict[str, list[str]]:
         parts = [part.split(":", 1) for part in text.split(";") if part.strip()]
         if any(len(part) != 2 for part in parts):
             raise SettingError(how)
-        return {key.strip(): _items(words) for key, words in parts}
+        found: dict[str, list[str]] = {}
+        for key, words in parts:
+            found.setdefault(key.strip(), []).extend(_items(words))
+        return found
 
     return parse
 
@@ -225,7 +229,7 @@ DECLARED: tuple[Setting, ...] = (
         "remote.region_coverage",
         "countries a region in an ad covers, replacing wwft's own, e.g. eu: at, be, ch",
         TypeAdapter(dict[RegionId, list[CountryCode]]),
-        _groups("write countries per region, e.g. eu: at, be, ch; europe: it, gb"),
+        groups("write countries per region, e.g. eu: at, be, ch; europe: it, gb"),
         default={},
     ),
     Setting(
@@ -242,7 +246,6 @@ DECLARED: tuple[Setting, ...] = (
         TypeAdapter(list[SpokenLanguage]),
         _languages,
     ),
-    Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
     Setting(
         "work_rights",
         "where you can be hired without a permit: eu, eea or country codes, comma separated",
@@ -302,7 +305,7 @@ DECLARED: tuple[Setting, ...] = (
         "work_mode.phrases",
         "wording that marks a job remote or hybrid, replacing the market packs' lists",
         TypeAdapter(WorkModePhrases),
-        _groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
+        groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
         after=retag_jobs,
         default=None,
     ),
@@ -407,17 +410,10 @@ DECLARED: tuple[Setting, ...] = (
     ),
     Setting(
         "min_verification",
-        "the weakest verification shown: verified_ats, verified_page, likely_open or unverifiable",
+        "the weakest verification of a checked job: verified_ats, verified_page, likely_open, unverifiable",
         TypeAdapter(ShownVerification),
         str.strip,
         default="unverifiable",
-    ),
-    Setting(
-        "verify.unseen_days",
-        "days no source lists a job before it is probably closed",
-        TypeAdapter(Annotated[int, Field(ge=1)]),
-        _number("verify.unseen_days", int),
-        default=14,
     ),
     Setting(
         "verify.max_age_days",
@@ -636,6 +632,14 @@ def set_setting(
 ) -> Change:
     """Validate and store one setting, logging the change; None marks it unknown again. `name` may carry a
     layer (`profile:italy/markets`); there None unsets the override, so the layer below shows through."""
+    with store.conn:
+        return apply_setting(store, name, value, source, evidence)
+
+
+def apply_setting(
+    store: Store, name: str, value: Any, source: Source, evidence: list[str] | None = None
+) -> Change:
+    """set_setting inside the caller's transaction, so other writes can commit or roll back with it."""
     layer, name = split_key(name)
     spec = setting(name)
     field = field_key(layer, spec.name)
@@ -643,12 +647,11 @@ def set_setting(
     if spec.secret and layer != GLOBAL:
         raise LayerError(t("layer.secret", "API keys are global: set {name} without a layer", name=spec.name))
     clean = None if value is None else validate(spec.name, value, store.conn)
-    with store.conn:
-        if spec.secret:
-            change_id = _set_secret(store, spec, clean, source)
-        else:
-            change_id = write_preference(store.conn, field, clean, source, evidence)
-        effect = spec.after(store.conn) if spec.after else {}
+    if spec.secret:
+        change_id = _set_secret(store, spec, clean, source)
+    else:
+        change_id = write_preference(store.conn, field, clean, source, evidence)
+    effect = spec.after(store.conn) if spec.after else {}
     return Change(field, spec.shown(clean), change_id, effect)
 
 

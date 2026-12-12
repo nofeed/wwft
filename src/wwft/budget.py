@@ -169,10 +169,18 @@ class RecordingClient:
             _log(self._budget.conn, self._budget.source, self._scope, "request", until, now())
 
     async def get(self, url: str, params: Mapping[str, Any] | None = None) -> httpx.Response:
+        return await self._send(self._http.build_request("GET", url, params=params))
+
+    async def open(self, url: str) -> httpx.Response:
+        """One request, redirects not followed and the body not read: the caller reads and closes it."""
+        return await self._send(self._http.build_request("GET", url), stream=True, follow_redirects=False)
+
+    async def _send(self, request: httpx.Request, **options: Any) -> httpx.Response:
+        url = str(request.url)
         request_id = self._claim()
         try:
             async with asyncio.timeout(self._request_seconds):
-                response = await self._http.get(url, params=params)
+                response = await self._http.send(request, **options)
         except (httpx.HTTPError, TimeoutError) as exc:
             self._set_status(request_id, type(exc).__name__)
             if isinstance(exc, httpx.TimeoutException | TimeoutError):

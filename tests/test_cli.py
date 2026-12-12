@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from wwft import cli, config, embeddings
+from wwft import cli, config, embeddings, lists
 from wwft.settings import open_store, preference_rows, setup_complete, unknown_fields
 
 
@@ -35,9 +35,10 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
         "a lot",  # salary floor: invalid, asked again
         "55000 EUR",
         "",  # spoken languages: accept
-        "",  # deal breakers: leave unknown
         "",  # markets: confirm what the locations suggest
         "",  # work rights: confirm what the locations suggest
+        "Acme",  # blacklist: no kind, asked again
+        "company: Acme; keyword: gambling",
         "test-id",  # adzuna app id
         "",  # adzuna app key: skip
     )
@@ -45,11 +46,11 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     out = capsys.readouterr().out
     assert 'the resume says "Italian: native"; "English (C1"; "German – B1"' in out
     assert "amount and currency" in out
-    assert "Still unknown: deal_breakers." in out
+    assert "Still unknown" not in out
     with open_store() as store:
         rows = preference_rows(store.conn)
         assert setup_complete(store.conn)
-        assert unknown_fields(store.conn) == ["deal_breakers"]
+        assert unknown_fields(store.conn) == []
         assert config.get_key(store.paths, "adzuna", "app_id") == "test-id"
     assert rows["role_families"] == {"value": ["backend", "platform"], "source": "resume"}
     assert rows["locations"] == {"value": ["Turin", "Milan"], "source": "user"}
@@ -59,6 +60,11 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     assert "work_rights: your locations (Turin, Milan) suggest it" in out
     assert rows["work_rights"] == {"value": ["eu"], "source": "user"}
     assert "Example Payments" not in caplog.text
+    with open_store() as store:
+        assert [(e["kind"], e["value"]) for e in lists.get_lists(store.conn)["blacklist"]] == [
+            ("company", "Acme"),
+            ("keyword", "gambling"),
+        ]
 
 
 def test_init_retries_a_bad_resume_and_reads_italian_docx(answers, resume_file, tmp_path, capsys):
@@ -81,30 +87,27 @@ def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_fi
     out = capsys.readouterr().out
     assert "the resume says" not in out
     assert "Loading the ranking model" not in out
-    unknown = (
-        "markets, role_families, skills, locations, remote, salary_floor, spoken_languages, deal_breakers, "
-        "work_rights"
-    )
+    unknown = "markets, role_families, skills, locations, remote, salary_floor, spoken_languages, work_rights"
     assert f"Still unknown: {unknown}." in out
 
 
 def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
-    answers(str(resume_file("minimal", "md")), *[""] * 7, "remote", "", "", "", "")
+    answers(str(resume_file("minimal", "md")), *[""] * 6, "remote", "", "", "", "", "")
     assert cli.main(["init"]) == 0
     assert "Remote jobs aren't a market" in capsys.readouterr().out
 
 
 def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
-    cli.main(["set", "deal_breakers", "gambling"])
+    cli.main(["set", "skills", "ruby"])
     cli.main(["set", "locations", "Milano"])
     cli.main(["set", "work_rights", "EU, ch"])
     answers(str(resume_file("minimal", "md")), *[""] * 11)
     cli.main(["init"])
     out = capsys.readouterr().out
-    assert "[gambling]" in out and "[eu, ch]" in out and "suggest it" not in out
+    assert "[ruby]" in out and "[eu, ch]" in out and "suggest it" not in out
     with open_store() as store:
         rows = preference_rows(store.conn)
-        assert (rows["deal_breakers"]["value"], rows["work_rights"]["value"]) == (["gambling"], ["eu", "ch"])
+        assert (rows["skills"]["value"], rows["work_rights"]["value"]) == (["ruby"], ["eu", "ch"])
 
 
 def test_set(capsys):

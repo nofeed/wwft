@@ -161,8 +161,7 @@ def test_declared_defaults_are_the_ones_from_before_c0():
             "skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10,
         },
     }  # fmt: skip
-    lane_e = {"verify.top_n": 20, "min_verification": "unverifiable", "verify.unseen_days": 14,
-              "verify.max_age_days": 60}  # fmt: skip
+    lane_e = {"verify.top_n": 20, "min_verification": "unverifiable", "verify.max_age_days": 60}
     assert {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT} == (
         before | c0b | lane_e
     )
@@ -330,7 +329,7 @@ def test_the_shared_codes_and_scales_are_pinned():
         "hybrid_option", "office_option", "family_unclear", "work_mode_unknown", "location_unknown",
         "ad_text_unavailable", "pay_not_compared", "below_floor_at_entry", "reserved_category_unknown",
         "evergreen", "italian_likely_required", "may_not_comply", "asks_candidate_to_pay",
-        "applied_same_role_elsewhere", "rejected_before",
+        "applied_same_role_elsewhere", "rejected_before", "whitelisted", "possible_duplicate",
     }  # fmt: skip
     assert get_args(Seniority) == (
         "intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive",

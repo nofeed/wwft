@@ -32,12 +32,12 @@ GROUP = "wwft.markets"
 
 
 def _has_words(text: str) -> str:
-    if not normalize(text):
+    if not re.search(r"\w", text):
         raise ValueError("has no letters or digits")
     return text
 
 
-# Text that still says something once normalised ("-" matches everything, so it doesn't).
+# Text with a letter or digit ("-" or "!!!" would match everything once normalised).
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_has_words)]
 
 
