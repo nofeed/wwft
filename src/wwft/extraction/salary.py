@@ -2,7 +2,7 @@
 
 import re
 from bisect import bisect_right
-from functools import cache, reduce
+from functools import cache
 from typing import Literal, NamedTuple
 
 from wwft.extraction.models import Salary
@@ -93,7 +93,7 @@ def _periods(
 def _patterns() -> _Patterns:
     """Core's words and the installed packs': the market's language reads through its pack."""
     packs = installed_packs()
-    pay = reduce(union_words, (pack.pay_words for pack in packs), PayWords())
+    pay = union_words(PayWords(), *(pack.pay_words for pack in packs))
     terms = [(pack.salary.term, pack.salary.basis) for pack in packs if pack.salary and pack.salary.term]
     gross_terms = any_of(term for term, basis in terms if basis == "gross")
     open_min, open_max = f"{_OPEN_MIN}|{any_of(pay.open_min)}", f"{_OPEN_MAX}|{any_of(pay.open_max)}"

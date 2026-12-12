@@ -1,28 +1,46 @@
-"""The words that make something optional or required, and the language names, shared by the extractors."""
+"""The words that make something optional or required, and the language names, shared by the extractors.
+
+Each installed market pack adds its language's words. Core keeps English, German, French and Spanish, and
+Italian only where it is not a word list: regex structure (agency client phrases, which T5 moves; "ha N
+anni"), contract words (T3 moves them), the "ad es" abbreviation core masks, spellings another core language
+shares (italiano, nativo, e, o, a, un, solo, non) and the ad-language stopwords.
+"""
 
 import re
 from collections.abc import Iterable
+from functools import cache
+from typing import NamedTuple
 
-OPTIONAL_WORDS = (
+from wwft.languages import LANGUAGES
+from wwft.packs import (
+    LanguageWords,
+    ProfileWords,
+    RequirementWords,
+    ResumeWords,
+    installed_packs,
+    union_words,
+)
+
+_OPTIONAL_WORDS = (
     r"nice[- ]to[- ]haves?|a plus|is a plus|are a plus|\bplus\b|a bonus|bonus|an advantage|preferred|"
-    r"preferably|ideally|desirable|optional|would be great|gradit\w*|deseable|costituisce un plus|"
-    r"sarà un plus|è un plus|preferenzial\w*|apprezzat\w*|von vorteil|w[üu]nschenswert"
+    r"preferably|ideally|desirable|optional|would be great|deseable|von vorteil|w[üu]nschenswert"
 )
-OPTIONAL = re.compile(OPTIONAL_WORDS, re.IGNORECASE)
-REQUIRED_WORDS = (
-    r"required|must|essential|mandatory|richiest\w*|obbligator\w*|necessari\w*|requisito|erforderlich|"
-    r"zwingend|voraussetzung"
-)
+_REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
 # Native-speaker wording, which counts as C2, and a CEFR level.
-NATIVE = (
-    r"native(?: speaker)?|mother tongue|madrelingua|lingua madre|muttersprach\w*|langue maternelle|"
-    r"lengua materna|nativo"
-)
+_NATIVE = r"native(?: speaker)?|mother tongue|muttersprach\w*|langue maternelle|lengua materna|nativo"
 CEFR = r"[ABC][12]"
 # Skills whose bare name is also a common word: a mention counts only beside tech wording or other skills.
 PROSE_SKILLS = frozenset({"spark"})
 TECH_BEFORE = r"apache\s+$"
 TECH_AFTER = r"^\s+(?:sql|streaming|mllib|jobs?|clusters?|applications?|dataframes?)\b"
+_REQUIRED_START = (
+    r"requirements?|required(?: skills)?|must haves?|what you(?:['’]ll)? (?:need|bring)|qualifications?|"
+    r"your profile|about you|who you are|anforderungen|dein profil|ihr profil|das bringst du mit"
+)
+_REQUIRED_END = (
+    r"nice to haves?|bonus(?: points)?|preferred|a plus|pluses|benefits|perks|what we offer|we offer|"
+    r"wir bieten|was wir bieten|von vorteil|w[üu]nschenswert"
+)
 
 
 def any_of(words: Iterable[str]) -> str:
@@ -30,43 +48,56 @@ def any_of(words: Iterable[str]) -> str:
     return "|".join(re.escape(word) for word in words) or r"(?!)"
 
 
-REQUIRED_START = re.compile(
-    r"\b(?:requirements?|required(?: skills)?|must haves?|what you(?:['’]ll)? (?:need|bring)|qualifications?|"
-    r"your profile|about you|who you are|requisiti(?: richiesti)?|competenze richieste|cosa cerchiamo|"
-    r"il tuo profilo|anforderungen|dein profil|ihr profil|das bringst du mit)\b",
-    re.IGNORECASE,
-)
-REQUIRED_END = re.compile(
-    r"\b(?:nice to haves?|bonus(?: points)?|preferred|a plus|pluses|benefits|perks|what we offer|we offer|"
-    r"costituisce un plus|sarà un plus|graditi?|offriamo|cosa offriamo|wir bieten|was wir bieten|"
-    r"von vorteil|w[üu]nschenswert)\b",
-    re.IGNORECASE,
-)
+class Vocabulary(NamedTuple):
+    """Core's words with the installed packs' added, and the patterns several extractors share."""
 
-# code: (name, the words that name it in the languages ads are written in)
-LANGUAGES: dict[str, tuple[str, tuple[str, ...]]] = {
-    "en": ("English", ("english", "inglese", "englisch", "anglais", "inglés", "ingles")),
-    "it": ("Italian", ("italian", "italiano", "italiana", "italienisch", "italien")),
-    "de": ("German", ("german", "tedesco", "deutsch", "allemand", "alemán", "aleman")),
-    "fr": (
-        "French",
-        (
-            "french",
-            "francese",
-            "französisch",
-            "franzoesisch",
-            "francais",
-            "français",
-            "francés",
-            "frances",
+    requirement: RequirementWords
+    language: LanguageWords
+    profile: ProfileWords
+    resume: ResumeWords
+    optional_words: str
+    optional: re.Pattern[str]
+    required_words: str
+    native: str
+    required_start: re.Pattern[str]
+    required_end: re.Pattern[str]
+    # code: (name, the words that name it)
+    languages: dict[str, tuple[str, tuple[str, ...]]]
+    code_by_name: dict[str, str]
+
+
+def _languages(names: dict[str, list[str]]) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """Core's language table with the packs' names added (a pack names only codes the table has)."""
+    languages = dict(LANGUAGES)
+    for code, words in names.items():
+        name, known = languages[code]
+        languages[code] = (name, (*known, *(word for word in words if word not in known)))
+    return languages
+
+
+@cache
+def vocabulary() -> Vocabulary:
+    """Built once, on first use: the installed packs are read through their entry points."""
+    packs = installed_packs()
+    requirement = union_words(RequirementWords(), *(pack.requirement_words for pack in packs))
+    language = union_words(LanguageWords(), *(pack.language_words for pack in packs))
+    optional_words = f"{_OPTIONAL_WORDS}|{any_of(requirement.optional)}"
+    languages = _languages(language.names)
+    return Vocabulary(
+        requirement=requirement,
+        language=language,
+        profile=union_words(ProfileWords(), *(pack.profile_words for pack in packs)),
+        resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
+        optional_words=optional_words,
+        optional=re.compile(optional_words, re.IGNORECASE),
+        required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
+        native=f"{_NATIVE}|{any_of(language.native)}",
+        required_start=re.compile(
+            rf"\b(?:{_REQUIRED_START}|{any_of(requirement.required_headings)})\b", re.IGNORECASE
         ),
-    ),
-    "es": ("Spanish", ("spanish", "spagnolo", "spanisch", "espagnol", "español", "espanol")),
-    "pt": ("Portuguese", ("portuguese", "portoghese", "portugiesisch", "portugais", "portugués")),
-    "nl": ("Dutch", ("dutch", "olandese", "niederländisch", "néerlandais")),
-    "ru": ("Russian", ("russian", "russo", "russisch")),
-    "zh": ("Chinese", ("chinese", "cinese", "chinesisch", "mandarin")),
-    "ja": ("Japanese", ("japanese", "giapponese", "japanisch")),
-    "ar": ("Arabic", ("arabic", "arabo", "arabisch")),
-}
-CODE_BY_NAME = {word: code for code, (_, words) in LANGUAGES.items() for word in words}
+        required_end=re.compile(
+            rf"\b(?:{_REQUIRED_END}|{any_of(requirement.closing_headings)})\b", re.IGNORECASE
+        ),
+        languages=languages,
+        code_by_name={word: code for code, (_, words) in languages.items() for word in words},
+    )
