@@ -239,10 +239,12 @@ def get_list(profile: str | None = None, search: str | None = None) -> dict[str,
 
 
 def track_application(application: TrackApplication) -> dict[str, Any]:
-    """Record an application, or update one, and give what changed; a new status is added to its history and
-    a repost of an applied job is then set aside. With job_id, each job has its own application. By company
-    and title, the single matching application is updated (one with no job first, else the one tracked by
-    job; several are refused: name the job_id); only when nothing matches is a new one recorded."""
+    """Record an application, or update one, and give what changed; a new status is added to its history.
+    A repost of an applied job (same employer, title and city) is then set aside; the same role in another
+    or an unknown city is only flagged. With job_id, each job has its own application and the job's location.
+    By company and title (give location, the city you applied for), the single matching application is
+    updated (one with no job first, else the one tracked by job; several are refused: name the job_id); only
+    when nothing matches is a new one recorded."""
     return in_store(lambda store: applications.track(store, application))
 
 
@@ -255,8 +257,8 @@ def list_applications(
 
 def import_history(content: str) -> dict[str, Any]:
     """Import jobs already applied to, from a CSV or Markdown table (company and title columns, optional
-    date, status, channel, notes) or lines of text such as "Rails developer at Acme" or "Acme - Rails
-    developer", with an optional YYYY-MM-DD date. Lines it can't read are returned, not guessed."""
+    date, status, channel, notes, location) or lines of text such as "Rails developer at Acme" or "Acme -
+    Rails developer", with an optional YYYY-MM-DD date. Lines it can't read are returned, not guessed."""
     return in_store(lambda store: history.import_history(store, content))
 
 

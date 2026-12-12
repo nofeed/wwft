@@ -23,6 +23,7 @@ COLUMNS = {
     "current_status": ("status", "stato"),
     "channel": ("channel", "canale"),
     "notes": ("notes", "note"),
+    "location": ("location", "city", "citta", "sede"),
 }
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 BULLET = re.compile(r"^(?:[-*+]|\d+[.)])\s+")

@@ -7,6 +7,7 @@ from test_lane_c import _search, refuse_for_pay
 
 from wwft import applications, history, learning, lists, saved
 from wwft.applications import TrackApplication
+from wwft.contracts import ReasonCode
 from wwft.learning import Refusal
 from wwft.lists import ListChange
 from wwft.pipeline import Candidate, PipelineContext, set_aside_counts
@@ -234,7 +235,10 @@ async def test_a_title_only_match_is_a_possible_duplicate_flag_not_a_set_aside(r
         'Possible duplicate: on 3 Nov you applied to "Rails Developer" (no company recorded)'
     ]
     assert result[1].flags == []
-    applications.track(ready, TrackApplication(company="Beta", title="Ops Engineer", applied_at="2026-11-04"))
+    applications.track(
+        ready,
+        TrackApplication(company="Beta", title="Ops Engineer", location="Milano", applied_at="2026-11-04"),
+    )
     (nameless,) = await _stage(ready, [_job(3, title="Ops Engineer", company=None)])
     assert nameless.set_aside is None and nameless.flags == []
     (same,) = await _stage(ready, [_job(4, title="Ops Engineer", company="Beta Srl")])
@@ -478,7 +482,9 @@ def test_a_floor_you_changed_since_shows_reverted_and_revert_all_leaves_it(ready
 
 async def test_facts_beat_the_whitelist_an_applied_job_is_set_aside_even_when_whitelisted(ready):
     _add(ready, "company", "Acme", which="whitelist")
-    applications.track(ready, TrackApplication(company="Acme", title="Role 1", applied_at="2026-11-03"))
+    applications.track(
+        ready, TrackApplication(company="Acme", title="Role 1", location="Milano", applied_at="2026-11-03")
+    )
     (job,) = await _stage(ready, [_job(1)])
     assert job.set_aside.render() == "already applied on 3 Nov via your history"
 
@@ -518,7 +524,14 @@ def test_a_second_job_with_the_same_title_is_its_own_application(ready):
 
 
 def test_a_repost_of_an_application_tracked_by_job_is_already_applied(ready):
-    app = {"id": 1, "job_id": 1, "company": "Acme", "title": "Rails Developer", "via": "Adzuna"}
+    app = {
+        "id": 1,
+        "job_id": 1,
+        "company": "Acme",
+        "title": "Rails Developer",
+        "via": "Adzuna",
+        "location": "Milano",
+    }
     found = applications.History(
         [app | {"applied_at": "2026-11-03", "current_status": "applied"}], frozenset()
     )
@@ -768,7 +781,7 @@ def test_deleting_a_saved_search_deletes_its_list_entries_after_an_upgrade(ready
     every = db.migrations()
     conn = sqlite3.connect(tmp_path / "old.db")
     conn.row_factory = sqlite3.Row
-    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] not in (14, 200, 201, 251)])
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] not in (14, 200, 201, 202, 251)])
     db.migrate(conn)
     monkeypatch.setattr(db, "migrations", lambda: every)
     db.migrate(conn)
@@ -883,3 +896,59 @@ def test_a_layer_where_nothing_moves_leaves_no_learning_item(ready):
     _migrate(ready)
     assert ready.conn.execute("SELECT count(*) FROM learned_rules").fetchone()[0] == 0
     assert learning.list_learned(ready.conn, None, None) == []
+
+
+async def test_the_same_employer_and_title_in_another_city_is_flagged_not_set_aside(ready):
+    applications.track(
+        ready, TrackApplication(company="Acme", title="Dev", location="Bergamo (BG)", applied_at="2026-11-03")
+    )
+    milano, bergamo = await _stage(ready, [_job(1, title="Dev"), _job(2, title="Dev", location="Bergamo")])
+    assert milano.set_aside is None
+    assert [flag.render() for flag in milano.flags] == ["You applied to the same role in Bergamo on 3 Nov"]
+    assert milano.flags[0].code == f"job.{ReasonCode.APPLIED_SAME_ROLE_ELSEWHERE}"
+    assert bergamo.set_aside.render() == "already applied on 3 Nov via your history"
+
+
+async def test_an_application_or_a_job_with_no_city_is_only_flagged(ready):
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", applied_at="2026-11-03"))
+    applications.track(ready, TrackApplication(company="Beta", title="Ops", location="Roma"))
+    unknown, nowhere = await _stage(
+        ready, [_job(1, title="Dev"), _job(2, title="Ops", company="Beta", location=None)]
+    )
+    assert unknown.set_aside is None and nowhere.set_aside is None
+    assert [flag.render() for flag in unknown.flags] == ["You applied to the same role on 3 Nov"]
+    assert nowhere.flags[0].code == "job.applied_same_role_elsewhere"
+
+
+def test_tracking_by_job_records_the_jobs_location(ready):
+    _job_with_listing(ready, 1, "Bergamo, Lombardia")
+    row = applications.track(ready, TrackApplication(job_id=1, location="Roma"))
+    assert row["location"] == "Bergamo, Lombardia"
+
+
+def test_the_migration_gives_job_linked_applications_their_jobs_location(ready, monkeypatch, tmp_path):
+    import sqlite3
+
+    from wwft import db
+
+    every = db.migrations()
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.row_factory = sqlite3.Row
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] != 202])
+    db.migrate(conn)
+    conn.execute(
+        "INSERT INTO jobs (id, dedupe_key, title, company, location, remote, description, first_seen_at, "
+        "last_seen_at) VALUES (1, 'k', 'Dev', 'Acme', 'Bergamo', 'onsite', 'd', 'x', 'x')"
+    )
+    conn.execute(
+        "INSERT INTO applications (job_id, company, title, current_status) VALUES "
+        "(1, 'Acme', 'Dev', 'applied'), (NULL, 'Acme', 'Dev', 'applied')"
+    )
+    conn.commit()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    db.migrate(conn)
+    assert [r["location"] for r in conn.execute("SELECT location FROM applications ORDER BY id")] == [
+        "Bergamo",
+        None,
+    ]
+    conn.close()

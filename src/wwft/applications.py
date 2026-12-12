@@ -30,11 +30,12 @@ SENIORITY = frozenset(
 
 
 class TrackApplication(BaseModel):
-    """Create or update one application: name it by job_id, or by company and title."""
+    """Create or update one application: name it by job_id, or by company, title and location."""
 
     job_id: int | None = None
     company: str | None = None
     title: NonEmpty | None = None
+    location: str | None = None  # by job_id, the job's
     status: Status | None = None
     applied_at: date | None = None
     channel: Channel | None = None
@@ -101,16 +102,20 @@ class History:
     def message(self, job: dict[str, Any]) -> tuple[Message, bool] | None:
         """Why a job matches your history, and whether that sets it aside.
 
-        The same job, or the same employer and a close title (a repost), sets it aside; a close title of an
-        application with no company is only a possible duplicate. A job with no company matches only its own
-        application.
+        The same job, or the same employer, a close title and the same city (a repost), sets it aside; the
+        same employer and title in another or an unknown city is only a flag, and so is a close title of an
+        application with no company. A job with no company matches only its own application.
         """
         company = normalize_company(job["company"] or "", self.forms)
-        found = self.by_job.get(job["id"])
-        if found is None and company:
-            found = self._similar(job, self.by_employer.get(company, []))
-        if found:
+        if found := self.by_job.get(job["id"]):
             return self._already(found), True
+        apps = self.by_employer.get(company, []) if company else []
+        same_role = [app for app in apps if self.similar_titles(job["title"], app["title"])]
+        here = jobs.city(job["location"])
+        if found := next((app for app in same_role if here and jobs.city(app["location"]) == here), None):
+            return self._already(found), True
+        if same_role:
+            return self._elsewhere(same_role[0]), False
         title_only = company and self._similar(job, self.by_employer.get("", []))
         return (self._possible(title_only), False) if title_only else None
 
@@ -125,6 +130,16 @@ class History:
                 "job.already_rejected", "already applied on {date} via {via}, then rejected", **values
             )
         return Message.of("job.already_applied", "already applied on {date} via {via}", **values)
+
+    @staticmethod
+    def _elsewhere(app: dict[str, Any]) -> Message:
+        where = jobs.city_name(app["location"])
+        return Message.of(
+            "job.applied_same_role_elsewhere",
+            "You applied to the same role{where} on {date}",
+            where=t("applied.in_city", " in {city}", city=where) if where else "",
+            date=_day(app["applied_at"]),
+        )
 
     @staticmethod
     def _possible(app: dict[str, Any]) -> Message:
@@ -243,11 +258,20 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
     if update.job_id is not None:
         job = require_job(conn, update.job_id)
         company, title, via = job["company"], job["title"], _source_name(job)
+        update = update.model_copy(update={"location": job["location"]})
     if not title:
         raise SettingError(t("track.need_job", "give a job_id, or the title and company of the job"))
     given = {
         name: value.isoformat() if isinstance(value, date) else value
-        for name in ("applied_at", "channel", "contact", "resume_label", "notes", "next_action_at")
+        for name in (
+            "applied_at",
+            "channel",
+            "contact",
+            "resume_label",
+            "notes",
+            "next_action_at",
+            "location",
+        )
         if (value := getattr(update, name)) is not None
     }
     with conn:
