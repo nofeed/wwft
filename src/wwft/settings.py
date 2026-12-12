@@ -123,13 +123,17 @@ def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:
 
 
 def groups(how: str) -> Callable[[str], dict[str, list[str]]]:
-    """Parses "key: a, b; other: c" into lists per key; `how` says how to write it."""
+    """Parses "key: a, b; other: c" into lists per key (a repeated key adds to its list); `how` says how to
+    write it."""
 
     def parse(text: str) -> dict[str, list[str]]:
         parts = [part.split(":", 1) for part in text.split(";") if part.strip()]
         if any(len(part) != 2 for part in parts):
             raise SettingError(how)
-        return {key.strip(): _items(words) for key, words in parts}
+        found: dict[str, list[str]] = {}
+        for key, words in parts:
+            found.setdefault(key.strip(), []).extend(_items(words))
+        return found
 
     return parse
 
@@ -484,12 +488,6 @@ def apply_setting(
 
 def undo_change(store: Store, change_id: int) -> Change:
     """Restore the value a logged change replaced; the undo is logged as a change of its own."""
-    with store.conn:
-        return apply_undo(store, change_id)
-
-
-def apply_undo(store: Store, change_id: int) -> Change:
-    """undo_change inside the caller's transaction, so several undos commit or roll back together."""
     row = store.conn.execute("SELECT * FROM preference_changes WHERE id = ?", (change_id,)).fetchone()
     if row is None:
         raise SettingError(t("undo.no_change", "no change {change_id}", change_id=change_id))
@@ -512,9 +510,10 @@ def apply_undo(store: Store, change_id: int) -> Change:
         ids = ", ".join(str(r["id"]) for r in later)
         raise SettingError(t("undo.later_change", message, field=field, change_id=change_id, later=ids))
     old = None if row["old_value"] is None else json.loads(row["old_value"])
-    new_id = write_preference(store.conn, field, old, "undo", None)
-    store.conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (change_id,))
-    effect = spec.after(store.conn) if spec.after else {}
+    with store.conn:
+        new_id = write_preference(store.conn, field, old, "undo", None)
+        store.conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (change_id,))
+        effect = spec.after(store.conn) if spec.after else {}
     return Change(field, old, new_id, effect)
 
 

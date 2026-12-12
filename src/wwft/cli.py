@@ -93,7 +93,7 @@ def _ask_setting(store: Store, name: str, proposal: Proposal | None) -> None:
 
 
 def _ask_blacklist(store: Store) -> None:
-    how = "write entries per kind, e.g. company: Acme, Beta; platform: toptal; keyword: gambling"
+    how = "write entries per kind and separate kinds with ;, e.g. company: Acme, Beta; keyword: gambling"
     while answer := _ask(f"Companies, platforms or keywords to set aside ({how}; Enter to skip): "):
         try:
             changes = [

@@ -463,17 +463,17 @@ def test_undoing_a_learned_entry_removes_just_that_entry_after_later_list_edits(
     assert [e["value"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["gambling"]
 
 
-def test_revert_all_changes_nothing_when_any_item_cannot_be_undone(ready):
+def test_a_floor_you_changed_since_shows_reverted_and_revert_all_leaves_it(ready):
     _first_job(ready)
     company = learning.record_refusal(ready, Refusal(job_id=1, reasons=["company"]))
     floor = refuse_for_pay(ready, [60000, 50000, 52000])
     learning.confirm_learning(ready, floor["proposals"][0]["id"])
     learning.confirm_learning(ready, company["proposals"][0]["id"])
     set_setting(ready, "salary_floor", {"amount": 47000, "currency": "EUR"}, "user")
-    with pytest.raises(SettingError, match="has changed since"):
-        learning.revert_learning(ready, "all")
-    assert [e["value"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["Acme"]
-    assert [r["status"] for r in learning.list_learned(ready.conn, None, None)][-2:] == ["active", "active"]
+    assert [r["status"] for r in learning.list_learned(ready.conn, None, None)][-2:] == ["active", "reverted"]
+    assert [r["id"] for r in learning.revert_learning(ready, "all")] == [company["proposals"][0]["id"]]
+    assert current(ready.conn, "salary_floor")["amount"] == 47000
+    assert lists.get_lists(ready.conn)["blacklist"] == []
 
 
 async def test_facts_beat_the_whitelist_an_applied_job_is_set_aside_even_when_whitelisted(ready):
@@ -647,6 +647,27 @@ def test_updating_by_name_after_tracking_by_job_updates_that_application_unless_
     applications.track(ready, TrackApplication(job_id=2))
     with pytest.raises(SettingError, match="2 jobs titled Dev at Acme"):
         applications.track(ready, TrackApplication(company="Acme", title="Dev", status="offer"))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev"))  # no status: a new one
+    rows = ready.conn.execute("SELECT job_id, current_status FROM applications ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [(1, "interviewing"), (2, "applied"), (None, "applied")]
+
+
+def test_without_a_status_tracking_by_name_never_merges_into_a_job_linked_application(ready):
+    _job_with_listing(ready, 1, "Milano")
+    applications.track(ready, TrackApplication(job_id=1))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", notes="another posting"))
+    assert ready.conn.execute("SELECT count(*) FROM applications").fetchone()[0] == 2
+
+
+def test_several_job_linked_matches_with_no_company_are_named_as_such(ready):
+    for job_id in (1, 2):
+        _job_with_listing(ready, job_id, "Milano")
+    ready.conn.execute("UPDATE jobs SET company = NULL")
+    ready.conn.commit()
+    for job_id in (1, 2):
+        applications.track(ready, TrackApplication(job_id=job_id))
+    with pytest.raises(SettingError, match="2 jobs titled Dev with no company"):
+        applications.track(ready, TrackApplication(title="Dev", status="offer"))
 
 
 def test_a_blank_title_or_a_legal_form_only_company_entry_is_refused(ready):
@@ -654,16 +675,22 @@ def test_a_blank_title_or_a_legal_form_only_company_entry_is_refused(ready):
         TrackApplication(company="Acme", title="   ")
     with pytest.raises(SettingError, match="only a legal form"):
         _add(ready, "company", "S.r.l.")
+    with pytest.raises(SettingError, match="only a legal form"):
+        _add(ready, "agency", "S.r.l.")
 
 
-def test_revert_leaves_an_entry_you_added_back_yourself(ready):
+def test_a_learned_entry_you_removed_shows_reverted_and_your_own_entry_stays(ready):
     _first_job(ready)
     done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["company"]))
     learning.confirm_learning(ready, done["proposals"][0]["id"])
     removal = ListChange(which="blacklist", action="remove", kind="company", value="Acme")
     lists.update_list(ready, removal)
     lists.update_list(ready, removal.model_copy(update={"action": "add", "reason": "mine"}))
-    learning.revert_learning(ready, done["proposals"][0]["id"])
+    (item,) = learning.list_learned(ready.conn, None, None)
+    assert item["status"] == "reverted" and "undo" not in item
+    with pytest.raises(SettingError, match="already reverted"):
+        learning.revert_learning(ready, done["proposals"][0]["id"])
+    assert learning.revert_learning(ready, "all") == []
     assert [e["reason"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["mine"]
 
 
@@ -753,3 +780,61 @@ def test_deleting_a_saved_search_deletes_its_list_entries_after_an_upgrade(ready
     assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'saved_search_list_entries'").fetchone()
     _search_layer_entries_go_with_the_search(Store(conn, ready.paths))
     conn.close()
+
+
+def test_a_learned_floor_undone_and_redone_by_hand_is_active_and_reverts(ready):
+    (proposal,) = refuse_for_pay(ready, [60000, 50000, 52000])["proposals"]
+    learning.confirm_learning(ready, proposal["id"])
+    last = lambda: ready.conn.execute("SELECT max(id) FROM preference_changes").fetchone()[0]  # noqa: E731
+    undo_change(ready, last())
+    assert learning.list_learned(ready.conn, None, None)[0]["status"] == "reverted"
+    undo_change(ready, last())
+    assert learning.list_learned(ready.conn, None, None)[0]["status"] == "active"
+    assert [r["status"] for r in learning.revert_learning(ready, "all")] == ["reverted"]
+    assert current(ready.conn, "salary_floor")["amount"] == 45000
+
+
+def test_reverting_a_migration_never_deletes_another_items_entry(ready):
+    _old_prefs(ready, deal_breakers='["Epsilon"]')
+    _migrate(ready)
+    lists.update_list(ready, ListChange(which="blacklist", action="remove", kind="keyword", value="Epsilon"))
+    _first_job(ready)
+    done = learning.record_refusal(ready, Refusal(job_id=1, reasons=["sector"], text="Epsilon"))
+    learning.confirm_learning(ready, done["proposals"][0]["id"])
+    migration, sector = learning.list_learned(ready.conn, None, None)
+    assert (migration["status"], sector["status"]) == ("reverted", "active")
+    with pytest.raises(SettingError, match="already reverted"):
+        learning.revert_learning(ready, migration["id"])
+    assert [e["source"] for e in lists.get_lists(ready.conn)["blacklist"]] == ["learned"]
+
+
+def test_the_migration_names_only_the_keys_it_moved_and_each_layer_once(ready):
+    from wwft.db import pop_notices
+
+    saved.create_profile(ready, "it")
+    _old_prefs(
+        ready,
+        **{
+            "deal_breakers": '["gambling"]',
+            "profile:it/deal_breakers": '["gambling", "casino"]',
+            "profile:it/platform_denylist": '["toptal"]',
+        },
+    )
+    _migrate(ready)
+    first, second = learning.list_learned(ready.conn, None, "migration")
+    assert first["what"] == "moved your old deal_breakers into your blacklist: gambling"
+    assert second["what"] == (
+        "moved your old deal_breakers, platform_denylist into your blacklist: "
+        "gambling (profile it), casino (profile it), toptal (profile it)"
+    )
+    assert pop_notices(ready.conn)["lists.migrated"] == [
+        "gambling", "gambling (profile it)", "casino (profile it)", "toptal (profile it)",
+    ]  # fmt: skip
+
+
+def test_a_repeated_kind_adds_to_its_list():
+    from wwft.settings import groups
+
+    assert groups("how")("company: Acme; company: Beta; keyword: a, b") == {
+        "company": ["Acme", "Beta"], "keyword": ["a", "b"],
+    }  # fmt: skip

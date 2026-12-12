@@ -16,7 +16,7 @@ from wwft.applications import require_job
 from wwft.db import inserted_id, now
 from wwft.layers import field_key, layers_for, split_key, using
 from wwft.messages import t
-from wwft.settings import SettingError, Store, apply_setting, apply_undo, current, resolve
+from wwft.settings import SettingError, Store, apply_setting, current, resolve
 
 RefusalReason = Literal[
     "salary_too_low", "wrong_stack", "wrong_seniority", "location_or_remote", "contract_type", "language",
@@ -84,7 +84,8 @@ def _proposal(
 
 def _describe(kind: str, payload: dict[str, Any]) -> str:
     if kind == "migration":
-        values = ", ".join(entry["value"] for entry in payload["entries"])
+        labels = (lists.entry_label(lists.ListChange.model_validate(entry)) for entry in payload["entries"])
+        values = ", ".join(dict.fromkeys(labels))
         message = "moved your old {keys} into your blacklist: {values}"
         return t("learned.migration", message, keys=", ".join(payload["from"]), values=values)
     if kind == "list_entry":
@@ -149,68 +150,74 @@ def _rule(conn: sqlite3.Connection, rule_id: int) -> sqlite3.Row:
     return row  # type: ignore[no-any-return]
 
 
-def _expect(row: sqlite3.Row, status: str) -> None:
-    rule_id = row["id"]
-    if row["status"] == status:
-        return
+def _status(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
+    """proposed; once applied, active while its change is live (the setting still holds the learned value, or
+    it still owns a list entry), else reverted."""
     if row["status"] == "proposed":
+        return "proposed"
+    payload = json.loads(row["payload"])
+    if row["kind"] == "setting":
+        stored = conn.execute(
+            "SELECT value FROM preferences WHERE field = ?", (payload["setting"],)
+        ).fetchone()
+        live = stored is not None and json.loads(stored["value"] or "null") == payload["value"]
+    else:
+        live = (
+            conn.execute("SELECT 1 FROM list_entries WHERE learned_id = ?", (row["id"],)).fetchone()
+            is not None
+        )
+    return "active" if live else "reverted"
+
+
+def _expect(conn: sqlite3.Connection, row: sqlite3.Row, status: str) -> None:
+    rule_id, found = row["id"], _status(conn, row)
+    if found == status:
+        return
+    if found == "proposed":
         raise SettingError(t("learned.not_applied", "learned item {rule_id} is not applied", rule_id=rule_id))
-    if row["status"] == "active":
+    if found == "active":
         raise SettingError(t("learned.applied", "learned item {rule_id} is already applied", rule_id=rule_id))
     raise SettingError(t("learned.reverted", "learned item {rule_id} is already reverted", rule_id=rule_id))
 
 
 def _report(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
-    payload, evidence = json.loads(row["payload"]), json.loads(row["evidence"])
+    payload, status = json.loads(row["payload"]), _status(conn, row)
     report: dict[str, Any] = {
         "id": row["id"],
         "kind": row["kind"],
-        "status": row["status"],
+        "status": status,
         "what": _describe(row["kind"], payload),
-        "evidence": evidence,
+        "evidence": json.loads(row["evidence"]),
         "created_at": row["created_at"],
     }
-    if row["change_id"] is not None:
-        change = conn.execute("SELECT * FROM preference_changes WHERE id = ?", (row["change_id"],)).fetchone()
-        old, new = (
-            None if change[key] is None else json.loads(change[key]) for key in ("old_value", "new_value")
-        )
-        report["diff"] = {"field": change["field"], "before": old, "after": new}
-    if row["status"] == "active":
+    if row["kind"] == "setting":
+        report["diff"] = {"field": payload["setting"], "before": payload["was"], "after": payload["value"]}
+    if status == "active":
         report["undo"] = t("learned.undo", "revert_learning {id}", id=row["id"])
     return report
 
 
-def _entries(row: sqlite3.Row) -> list[lists.ListChange]:
-    """The list entries a list_entry or migration item adds."""
+def _apply(store: Store, row: sqlite3.Row) -> None:
+    """The change a proposal makes, in the caller's transaction."""
     payload = json.loads(row["payload"])
-    return [lists.ListChange.model_validate(entry) for entry in payload.get("entries", [payload])]
-
-
-def _apply(store: Store, row: sqlite3.Row) -> int | None:
-    """The change a proposal makes, in the caller's transaction: the settings change id, if it made one."""
     if row["kind"] == "list_entry":
-        for entry in _entries(row):
-            lists.apply_list_change(store.conn, entry, "learned")
-        return None
-    payload = json.loads(row["payload"])
+        lists.apply_list_change(store.conn, lists.ListChange.model_validate(payload), "learned", row["id"])
+        return
     if current(store.conn, split_key(payload["setting"])[1]) != payload["was"]:
         message = "{setting} has changed since this was proposed: give the feedback again for a new proposal"
         raise SettingError(t("learned.stale", message, setting=payload["setting"]))
     evidence = [f"job {job_id}" for job_id in json.loads(row["evidence"])["job_ids"]]
-    return apply_setting(store, payload["setting"], payload["value"], "learned", evidence).change_id
+    apply_setting(store, payload["setting"], payload["value"], "learned", evidence)
 
 
 def confirm_learning(store: Store, rule_id: int) -> dict[str, Any]:
     """Apply one proposal as a learned change; the report carries its one-step undo. The change and the
     rule's new status commit together."""
     row = _rule(store.conn, rule_id)
-    _expect(row, "proposed")
+    _expect(store.conn, row, "proposed")
     with store.conn, using(layers_for(store.conn, None)):
-        change_id = _apply(store, row)
-        store.conn.execute(
-            "UPDATE learned_rules SET status = 'active', change_id = ? WHERE id = ?", (change_id, rule_id)
-        )
+        _apply(store, row)
+        store.conn.execute("UPDATE learned_rules SET status = 'applied' WHERE id = ?", (rule_id,))
     return _report(store.conn, _rule(store.conn, rule_id))
 
 
@@ -223,33 +230,32 @@ def list_learned(conn: sqlite3.Connection, since: str | None, kind: str | None) 
 
 
 def _revert(store: Store, row: sqlite3.Row) -> None:
-    """Undo one applied item in the caller's transaction: a setting as the logged change it made, list
-    entries each by itself through the list write, unless you have since replaced it with your own."""
-    _expect(row, "active")
+    """Undo one active item in the caller's transaction: a setting gets its previous value back through the
+    logged write; a list item's own entries are deleted, whatever else the list holds."""
+    _expect(store.conn, row, "active")
+    payload = json.loads(row["payload"])
     if row["kind"] == "setting":
-        apply_undo(store, row["change_id"])
+        apply_setting(store, payload["setting"], payload["was"], "undo")
     else:
-        for entry in _entries(row):
-            found = lists.find_entry(store.conn, entry)
-            if found and found["source"] != "user":
-                lists.apply_list_change(store.conn, entry.model_copy(update={"action": "remove"}), "learned")
-    store.conn.execute("UPDATE learned_rules SET status = 'reverted' WHERE id = ?", (row["id"],))
+        store.conn.execute("DELETE FROM list_entries WHERE learned_id = ?", (row["id"],))
+
+
+def _active_ids(conn: sqlite3.Connection) -> list[int]:
+    rows = conn.execute("SELECT * FROM learned_rules ORDER BY id DESC").fetchall()
+    return [row["id"] for row in rows if _status(conn, row) == "active"]
 
 
 def revert_learning(store: Store, target: int | Literal["all"]) -> list[dict[str, Any]]:
-    """Undo one applied item, or every applied item, latest change first. All or nothing."""
-    ids = (
-        [
-            row["id"]
-            for row in store.conn.execute(
-                "SELECT r.id FROM learned_rules r LEFT JOIN preference_changes c ON c.id = r.change_id "
-                "WHERE r.status = 'active' AND coalesce(c.undone, 0) = 0 ORDER BY r.change_id DESC, r.id DESC"
-            )
-        ]
-        if target == "all"
-        else [target]
-    )
-    with store.conn:
-        for rule_id in ids:
-            _revert(store, _rule(store.conn, rule_id))
-    return [_report(store.conn, _rule(store.conn, rule_id)) for rule_id in ids]
+    """Undo one active item, or every active one, newest first (an older item a newer one replaced comes
+    back into force and is undone in turn). All or nothing."""
+    conn = store.conn
+    with conn:
+        if target != "all":
+            _revert(store, _rule(conn, target))
+            ids = [target]
+        else:
+            ids = []
+            while todo := [rule_id for rule_id in _active_ids(conn) if rule_id not in ids]:
+                _revert(store, _rule(conn, todo[0]))
+                ids.append(todo[0])
+    return [_report(conn, _rule(conn, rule_id)) for rule_id in ids]

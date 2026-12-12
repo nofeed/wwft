@@ -178,27 +178,40 @@ def application_key(company: str | None, title: str, forms: frozenset[str]) -> t
     return normalize(title), normalize_company(company or "", forms)
 
 
+def _same_key(
+    conn: sqlite3.Connection, company: str | None, title: str, forms: frozenset[str]
+) -> list[dict[str, Any]]:
+    key = application_key(company, title, forms)
+    return [
+        app for app in load_applications(conn) if application_key(app["company"], app["title"], forms) == key
+    ]
+
+
 def find_application(
     conn: sqlite3.Connection, job_id: int | None, company: str | None, title: str, forms: frozenset[str]
 ) -> int | None:
-    """The application for this job, or else one with no job and the same employer and title; named
-    without a job, also the one job-linked application with that employer and title."""
+    """The application for this job, or else one with no job and the same employer and title."""
     if job_id is not None:
         row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
         if row:
             return int(row["id"])
-    key = application_key(company, title, forms)
-    same = [
-        app for app in load_applications(conn) if application_key(app["company"], app["title"], forms) == key
-    ]
-    if unlinked := [app for app in same if app["job_id"] is None]:
-        return int(unlinked[0]["id"])
-    if job_id is not None or not same:
-        return None
-    if len(same) > 1:
+    return next(
+        (int(app["id"]) for app in _same_key(conn, company, title, forms) if app["job_id"] is None), None
+    )
+
+
+def linked_application(
+    conn: sqlite3.Connection, company: str | None, title: str, forms: frozenset[str]
+) -> int | None:
+    """The one job-linked application with this employer and title, for a status given by name."""
+    linked = [app for app in _same_key(conn, company, title, forms) if app["job_id"] is not None]
+    if len(linked) > 1 and company:
         message = "you applied to {count} jobs titled {title} at {company}: name the one with its job_id"
-        raise SettingError(t("track.ambiguous", message, count=len(same), title=title, company=company))
-    return int(same[0]["id"])
+        raise SettingError(t("track.ambiguous", message, count=len(linked), title=title, company=company))
+    if len(linked) > 1:
+        message = "you applied to {count} jobs titled {title} with no company: name the one with its job_id"
+        raise SettingError(t("track.ambiguous_no_company", message, count=len(linked), title=title))
+    return int(linked[0]["id"]) if linked else None
 
 
 def get_application(conn: sqlite3.Connection, application_id: int) -> dict[str, Any]:
@@ -248,7 +261,10 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
         if (value := getattr(update, name)) is not None
     }
     with conn:
-        found = find_application(conn, update.job_id, company, title, employer_forms(conn))
+        forms = employer_forms(conn)
+        found = find_application(conn, update.job_id, company, title, forms)
+        if found is None and update.job_id is None and update.status:  # without a status, a new application
+            found = linked_application(conn, company, title, forms)
         if found is None:
             row = {"applied_at": date.today().isoformat(), **given}
             row |= {"job_id": update.job_id, "company": company, "title": title, "via": via}

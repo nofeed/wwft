@@ -10,15 +10,15 @@ import sqlite3
 
 from pydantic import ValidationError
 
-from wwft.db import now, set_notice
+from wwft.db import inserted_id, now, set_notice
 from wwft.layers import split_key
-from wwft.lists import ListChange, add_entry, find_entry
+from wwft.lists import ListChange, add_entry, entry_label, find_entry
 
 OLD_KEYS = {"deal_breakers": "keyword", "platform_denylist": "platform"}
 
 
 def _move(
-    conn: sqlite3.Connection, layer: str, field: str, values: list[str]
+    conn: sqlite3.Connection, layer: str, field: str, values: list[str], learned_id: int
 ) -> tuple[list[ListChange], list[str]]:
     key = split_key(field)[1]
     moved, skipped = [], []
@@ -30,7 +30,7 @@ def _move(
             skipped.append(value)
             continue
         if not find_entry(conn, change):
-            add_entry(conn, change, "migration")
+            add_entry(conn, change, "migration", learned_id)
             moved.append(change)
     return moved, skipped
 
@@ -45,24 +45,28 @@ def migrate(conn: sqlite3.Connection) -> None:
         )
     announced: list[str] = []
     for layer, fields in by_layer.items():
+        cursor = conn.execute(
+            "INSERT INTO learned_rules (kind, payload, evidence, status, created_at) "
+            "VALUES ('migration', '{}', '{}', 'applied', ?)",
+            (now(),),
+        )
+        learned_id = inserted_id(cursor)
         moved, skipped = [], []
         for field, values in fields:
-            done, bad = _move(conn, layer, field, values)
+            done, bad = _move(conn, layer, field, values, learned_id)
             moved += done
             skipped += bad
-        if moved:
-            announced += [change.value for change in moved]
-            keys = [key for key, kind in OLD_KEYS.items() if any(change.kind == kind for change in moved)]
-            evidence = {"job_ids": [], "layer": layer, "old": dict(fields), "skipped": skipped}
-            conn.execute(
-                "INSERT INTO learned_rules (kind, payload, evidence, status, created_at) "
-                "VALUES ('migration', ?, ?, 'active', ?)",
-                (
-                    json.dumps({"entries": [change.model_dump() for change in moved], "from": keys}),
-                    json.dumps(evidence),
-                    now(),
-                ),
-            )
+        if not moved:
+            conn.execute("DELETE FROM learned_rules WHERE id = ?", (learned_id,))
+            continue
+        announced += [entry_label(change) for change in moved]
+        keys = [key for key, kind in OLD_KEYS.items() if any(change.kind == kind for change in moved)]
+        payload = {"entries": [change.model_dump() for change in moved], "from": keys}
+        evidence = {"job_ids": [], "layer": layer, "old": dict(fields), "skipped": skipped}
+        conn.execute(
+            "UPDATE learned_rules SET payload = ?, evidence = ? WHERE id = ?",
+            (json.dumps(payload), json.dumps(evidence), learned_id),
+        )
     if announced:
-        set_notice(conn, "lists.migrated", announced)
+        set_notice(conn, "lists.migrated", list(dict.fromkeys(announced)))
     conn.executemany("DELETE FROM preferences WHERE field = ?", [(row["field"],) for row in old])

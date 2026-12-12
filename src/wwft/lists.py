@@ -64,21 +64,30 @@ def find_entry(conn: sqlite3.Connection, change: ListChange) -> dict[str, Any] |
     )
 
 
-def add_entry(conn: sqlite3.Connection, change: ListChange, source: EntrySource) -> None:
+def add_entry(
+    conn: sqlite3.Connection, change: ListChange, source: EntrySource, learned_id: int | None = None
+) -> None:
     conn.execute(
-        "INSERT INTO list_entries (layer, list, kind, value, reason, added_at, source) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (change.layer, change.which, change.kind, change.value, change.reason, now(), source),
+        "INSERT INTO list_entries (layer, list, kind, value, reason, added_at, source, learned_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (change.layer, change.which, change.kind, change.value, change.reason, now(), source, learned_id),
     )
 
 
-def apply_list_change(conn: sqlite3.Connection, change: ListChange, source: EntrySource) -> None:
+def entry_label(change: ListChange) -> str:
+    """The value, naming its layer when it isn't global: "casino (profile it)"."""
+    return change.value if change.layer == GLOBAL else f"{change.value} ({change.layer.replace(':', ' ')})"
+
+
+def apply_list_change(
+    conn: sqlite3.Connection, change: ListChange, source: EntrySource, learned_id: int | None = None
+) -> None:
     """update_list inside the caller's transaction; an error when there is nothing to add or remove."""
     check_layer(conn, change.layer)
     forms = applications.employer_forms(conn)
     if (
         change.action == "add"
-        and change.kind == "company"
+        and change.kind in ("company", "agency")
         and normalize_company(change.value, forms) in forms
     ):
         message = "{value} is only a legal form, not a company name"
@@ -87,7 +96,7 @@ def apply_list_change(conn: sqlite3.Connection, change: ListChange, source: Entr
     if change.action == "add":
         if found:
             raise SettingError(t("list.exists", "{value} is already on your {which}", **change.model_dump()))
-        add_entry(conn, change, source)
+        add_entry(conn, change, source, learned_id)
     elif found:
         conn.execute("DELETE FROM list_entries WHERE id = ?", (found["id"],))
     else:
