@@ -96,6 +96,7 @@ class WorkModePhrases(BaseModel):
 
 
 SalaryPeriod = Literal["year", "month", "day", "hour"]
+Seniority = Literal["intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive"]
 
 
 class PayWords(BaseModel):
@@ -168,7 +169,10 @@ class ProfileWords(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    intern: list[NonEmpty] = Field(default_factory=list)
+    # Title words that state a level; title role words and ad wording that only suggest one.
+    levels: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    roles: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    evidence: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     level_labels: list[NonEmpty] = Field(default_factory=list)
     years: list[NonEmpty] = Field(default_factory=list)
     experience: list[NonEmpty] = Field(default_factory=list)

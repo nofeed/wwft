@@ -76,11 +76,49 @@ def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
     ("title", "level"),
     [("Senior Java Developer", "senior"), ("Junior Claims Handler", "junior"), ("Frontend Intern", "intern"),
      ("Lead Data Engineer", "lead"), ("Senior Accountant Lead", "senior"), ("Lead Generation Manager", None),
-     ("Junior / Senior Developer", None), ("Director of Sales", None)],
+     ("Junior / Senior Developer", None), ("Director of Sales", "director"),
+     ("Entry-Level Analyst", "entry"), ("Software Engineer, New Grad", "entry"),
+     ("Head of Corporate Legal", "director"), ("Senior Director, Global HR Operations", "director"),
+     ("VP, Global Head of Trust & Safety", "executive"), ("Chief Technology Officer", "executive"),
+     ("Senior Sales Executive", "senior"), ("Account Executive", None), ("Operations Team Lead", None),
+     ("Sales Development Representative - Stage", "intern"), ("Neolaureato in Ingegneria", "entry"),
+     ("Prima Esperienza | Sala", "entry"), ("Quadro amministrativo", "manager"),
+     ("Direttore Punto Vendita", "director"), ("Dirigente medico", "director"),
+     ("CEO - Direttore Generale", "executive"), ("Vicedirettore ristorante", None),
+     ("Junior Sales Neolaureato/a", None)],
 )  # fmt: skip
 def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     found = run("", title).seniority_stated
     assert (found.value if found else None) == level
+
+
+def test_c_level_is_no_level_label():
+    assert run("You will report at C-level: senior executives are your audience.").seniority_stated is None
+    assert run("Level: Senior").seniority_stated
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "level"),
+    [("Capo Turno Pressofusione", "", "lead"), ("Coordinatrice di sala", "", "lead"),
+     ("Responsabile di Filiale", "", "manager"), ("Responsabile / Coordinatore", "", "manager"),
+     ("Operations Team Lead", "", "lead"),
+     ("Electrical Supervisor", "5+ years of experience in the field", "lead"),
+     ("Addetto vendite", "Sarai responsabile di gestire il punto vendita.", None),
+     ("Engineer", "You will mentor more junior engineers.", "senior"),
+     ("Engineer", "Access to learning resources and mentorship.", None),
+     ("Commerciale", "Valutiamo anche candidati alla prima esperienza.", "entry"),
+     ("Trade Marketing Manager", "Una prima esperienza di gestione di un team.", None)],
+)  # fmt: skip
+def test_role_words_and_duties_only_suggest_a_level(title, description, level):
+    found = run(description, title)
+    assert found.seniority_stated is None
+    assert (found.seniority_inferred.value if found.seniority_inferred else None) == level
+
+
+def test_inferred_seniority_quotes_every_evidence_that_agrees():
+    found = run("5+ years of experience in backend work. Mentor others in code review.").seniority_inferred
+    assert found and found.value == "senior"
+    assert found.quotes == ["Mentor others", "5+ years of experience in backend work"]
 
 
 @pytest.mark.parametrize(

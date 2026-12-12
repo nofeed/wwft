@@ -244,17 +244,68 @@
     ]
   },
   "profile_words": {
-    "intern": [
-      "stage curriculare",
-      "stage extracurriculare",
-      "stage in",
-      "stage di",
-      "contratto di stage",
-      "in stage",
-      "stagista",
-      "tirocinio",
-      "tirocinante"
-    ],
+    "levels": {
+      "intern": [
+        "stage curriculare",
+        "stage extracurriculare",
+        "stage in",
+        "stage di",
+        "contratto di stage",
+        "in stage",
+        "stagista",
+        "tirocinio",
+        "tirocinante"
+      ],
+      "entry": [
+        "neolaureato",
+        "neolaureata",
+        "neolaureati",
+        "neolaureate",
+        "prima esperienza"
+      ],
+      "manager": [
+        "quadro"
+      ],
+      "director": [
+        "direttore",
+        "direttrice",
+        "dirigente"
+      ],
+      "executive": [
+        "direttore generale",
+        "direttrice generale",
+        "amministratore delegato",
+        "amministratrice delegata"
+      ]
+    },
+    "roles": {
+      "lead": [
+        "coordinatore",
+        "coordinatrice",
+        "capo reparto",
+        "capi reparto",
+        "caporeparto",
+        "capo cantiere",
+        "capi cantiere",
+        "capocantiere",
+        "capo turno",
+        "capi turno",
+        "capoturno"
+      ],
+      "manager": [
+        "responsabile"
+      ]
+    },
+    "evidence": {
+      "entry": [
+        "alla prima esperienza",
+        "anche prima esperienza",
+        "neolaureato",
+        "neolaureata",
+        "neolaureati",
+        "neolaureate"
+      ]
+    },
     "level_labels": [
       "livello"
     ],
