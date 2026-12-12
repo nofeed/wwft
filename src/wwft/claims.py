@@ -27,3 +27,8 @@ def normalize(text: str) -> str:
 def quotes_found(claim: Claim, resume_text: str) -> bool:
     haystack = normalize(resume_text)
     return all(normalize(quote) and normalize(quote) in haystack for quote in claim.quotes)
+
+
+def phrase_pattern(phrase: str) -> re.Pattern[str]:
+    """Whole-word match for a phrase, to search in text already passed through `normalize`."""
+    return re.compile(rf"(?<!\w){re.escape(normalize(phrase))}(?!\w)")

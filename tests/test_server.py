@@ -36,6 +36,7 @@ async def test_setup_in_two_calls_checks_every_quote(resume_file, caplog):
         assert not error
         assert "Sede: Milano" in first["resume_text"]
         assert "claims" in first["instructions"]
+        assert first["settings"]["protected_category"].endswith("`wwft set protected_category`")
         families = {family["id"]: family["name"] for family in first["role_families"]}
         assert (families["fullstack"], families["sales"]) == ("Full-stack", "Sales")
         claims = [
@@ -50,7 +51,10 @@ async def test_setup_in_two_calls_checks_every_quote(resume_file, caplog):
             # A resume can't switch sources on, whatever its quotes.
             {"field": "sources.enabled", "value": ["lever"], "quotes": ["Milano"]},
         ]
-        answers = {"remote": "hybrid", "sources.adzuna.app_id": "test-id", "salary_floor": "lots"}
+        answers = {
+            "remote": "hybrid", "sources.adzuna.app_id": "test-id", "salary_floor": "lots",
+            "protected_category": "no",
+        }  # fmt: skip
         error, done = await call(client, "setup", {"resume": path, "claims": claims, "answers": answers})
     assert not error
     assert done["setup_complete"] is True
@@ -60,7 +64,9 @@ async def test_setup_in_two_calls_checks_every_quote(resume_file, caplog):
         "sources.enabled",
         "role_families",
     ]
-    assert list(done["rejected_answers"]) == ["salary_floor"]
+    assert list(done["rejected_answers"]) == ["salary_floor", "protected_category"]
+    assert "wwft set protected_category" in done["rejected_answers"]["protected_category"]
+    assert done["preferences"]["protected_category"] == {"value": "not set", "source": "default"}
     assert done["preferences"]["locations"] == {"value": ["Milano"], "source": "resume"}
     assert done["preferences"]["markets"] == {"value": ["it"], "source": "resume"}
     assert done["confirm_markets"].startswith("Set from your locations: it.")
@@ -88,6 +94,8 @@ async def test_update_preferences_validates_and_logs():
         )
         error, body = await call(client, "update_preferences", {"field": "remote", "value": "maybe"})
         assert error and "invalid value for remote" in body
+        error, body = await call(client, "update_preferences", {"field": "protected_category", "value": "no"})
+        assert error and "in a terminal with `wwft set protected_category`" in body
         error, body = await call(client, "update_preferences", {"field": "locations", "value": None})
         assert body == {"field": "locations", "value": None, "change_id": 2, "effect": {}}
     with open_store() as store:
@@ -102,6 +110,8 @@ async def test_stdio_server_end_to_end(resume_file):
         tools = {tool.name for tool in (await client.list_tools()).tools}
         assert tools == {
             "setup", "update_preferences", "undo_change", "status", "search_jobs", "get_job", "list_sources",
+            "update_list", "get_list", "track_application", "list_applications", "import_history",
+            "give_feedback", "confirm_learning", "list_learned", "revert_learning",
             "save_search", "list_saved_searches", "delete_saved_search", "run_saved_search",
             "create_profile", "list_profiles", "set_active_profile", "get_config",
         }  # fmt: skip

@@ -12,7 +12,7 @@ from typing import Any, get_args
 
 import httpx
 
-from wwft import __version__, config, embeddings, jobs, pipeline, rank
+from wwft import __version__, config, embeddings, jobs, lists, pipeline, rank
 from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
@@ -652,6 +652,9 @@ def _notices(store: Store) -> list[str]:
         else:
             message = unset + "Set it, for example: wwft set work_rights {rights}"
         notices.append(t("notice.work_rights_unset", message, rights=suggested or "EU"))
+    if "lists.migrated" in found:
+        message = "Moved from your old settings into your blacklist: {values}. list_learned has the undo"
+        notices.append(t("notice.lists_migrated", message, values=", ".join(found["lists.migrated"])))
     return notices
 
 
@@ -686,6 +689,7 @@ async def _normalise(_: list[Candidate], ctx: PipelineContext) -> list[Candidate
 
 
 stage("extract")(extract_stage)
+stage("lists")(lists.apply_lists)
 
 
 @stage("filters")

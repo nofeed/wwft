@@ -66,6 +66,10 @@ def test_a_job_in_sesto_san_giovanni_is_in_the_milan_area(italy_places, location
         ("castro (le)", ("Castro", "municipality", ["LE"])),
         ("Castro, Lecce", ("Castro", "municipality", ["LE"])),  # the other part tells homonyms apart
         ("Livo, Trento, Italia", ("Livo", "municipality", ["TN"])),
+        ("Hybrid - Milano", ("Milano", "municipality", ["MI"])),  # the pack's work-mode words name no place
+        ("Remote, Milano", ("Milano", "municipality", ["MI"])),
+        ("Milano (Ibrido)", ("Milano", "municipality", ["MI"])),
+        ("Da remoto / Sesto San Giovanni", ("Sesto San Giovanni", "municipality", ["MI"])),
     ],
 )
 def test_names_areas_and_provinces(italy_places, location, expected):
@@ -83,7 +87,7 @@ def test_an_area_stands_at_its_first_provinces_capital(italy_places):
     [
         "Castro", "Castro e provincia", "Castro (MI)", "Bergamo (MI)", "Brianza (BG)", "Lombardia", "Remote",
         "zona Navigli", "Atlantide e provincia", "", "Venice, CA", "Naples, FL", "Florence, Alabama, USA",
-        "Hybrid - Milano",
+        "Hybrid - Remote",
     ],
 )  # fmt: skip
 def test_no_guess(italy_places, location):

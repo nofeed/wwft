@@ -47,12 +47,17 @@ class _PackPlaces:
         self.spelling = {
             normalize(name): normalize(place.name) for place in pack.places for name in place.names()
         }
+        phrases = pack.work_mode_phrases
+        # Work-mode words a location carries ("Hybrid - Milano") name no place.
+        self.work_modes = {
+            normalize(w) for w in [*phrases.remote, *phrases.hybrid, *pack.remote_search_words]
+        }
         self.around = _templates(pack.area_phrases.around)
         self.widened = _templates(pack.area_phrases.province)
 
     def locate(self, location: str, code: str | None) -> Locality | None:
         """The first part naming a place; the others must be places too, and may only tell homonyms apart."""
-        parts = place_parts(location, [self.pack]) or []
+        parts = [part for part in place_parts(location, [self.pack]) or [] if part not in self.work_modes]
         named = [self._candidates(part) for part in parts]
         if not all(found or part in self.spelling for part, found in zip(parts, named, strict=True)):
             return None  # "Venice, CA" is not Venezia

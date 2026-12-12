@@ -7,7 +7,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from wwft.claims import normalize
+from wwft.claims import normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
@@ -36,7 +36,7 @@ def phrase_work_mode(text: str, phrases: WorkModePhrases) -> tuple[WorkMode, lis
         mode: [
             (match.start(), match.end(), phrase)
             for phrase in getattr(phrases, mode)
-            for match in re.finditer(rf"(?<!\w){re.escape(normalize(phrase))}(?!\w)", haystack)
+            for match in phrase_pattern(phrase).finditer(haystack)
         ]
         for mode in ("remote", "hybrid")
     }
@@ -104,7 +104,7 @@ def listing_key(
 ) -> str:
     """Company (legal form ignored), title (gender forms ignored) and city."""
     return "|".join(
-        (normalize_company(company, legal_forms), normalize_title(title, title_forms), _city(location))
+        (normalize_company(company, legal_forms), normalize_title(title, title_forms), city(location))
     )
 
 
@@ -155,7 +155,7 @@ def rekey(conn: sqlite3.Connection, key_of: Callable[[sqlite3.Row], str]) -> int
     return merged
 
 
-def _city(location: str | None) -> str:
+def city(location: str | None) -> str:
     return normalize(_SPLIT.split(location or "", maxsplit=1)[0])
 
 
@@ -182,7 +182,7 @@ def merged_fields(listings: list[dict[str, Any]]) -> dict[str, Any]:
     places: dict[str, str] = {}
     for f in listings:
         if f.get("location"):
-            places.setdefault(_city(f["location"]), f["location"])
+            places.setdefault(city(f["location"]), f["location"])
     merged["location"] = " · ".join(places.values()) or None
     disagree = [name for name in CONFLICTS if len({f[name] for f in listings if _stated(f, name)}) > 1]
     merged["disagree"] = json.dumps(disagree) if disagree else None

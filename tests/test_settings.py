@@ -5,7 +5,9 @@ import pytest
 from wwft import config
 from wwft.jobs import save_listings
 from wwft.settings import (
+    NOT_SET,
     REDACTED,
+    SET,
     SettingError,
     current,
     keys_configured,
@@ -35,7 +37,6 @@ from wwft.sources.adzuna import Adzuna
             "it native, EN:C1",
             [{"language": "it", "level": "native"}, {"language": "en", "level": "C1"}],
         ),
-        ("deal_breakers", "gambling, defence", ["gambling", "defence"]),
         ("markets", "it", ["it"]),
         ("sources.disabled", "remotive", ["remotive"]),
         ("sources.disabled", "adzuna:it, remotive:remote", ["adzuna:it", "remotive:remote"]),
@@ -47,6 +48,15 @@ from wwft.sources.adzuna import Adzuna
             {"remote": ["full remote", "da remoto"], "hybrid": ["ibrido"]},
         ),
         ("sources.companies", "lever:acme", ["lever:acme"]),
+        ("driving_licence", "yes", True),
+        ("part_time_floor", "24000 eur", {"amount": 24000, "currency": "EUR"}),
+        ("salary.floor_tolerance_pct", "5", 5.0),
+        ("applications.reapply_after_days", "90", 90),
+        (
+            "ranking.weights.onsite",
+            "skill=40, seniority=15, location=25, language=10, salary=10",
+            {"skill": 40, "seniority": 15, "location": 25, "language": 10, "salary": 10},
+        ),
     ],
 )
 def test_parse_and_store_each_preference(store, name, text, value):
@@ -72,6 +82,18 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("sources.rate_limits", "nope=3", "unknown sources.rate_limits"),
         ("sources.rate_limits", "adzuna=0", "invalid value for sources.rate_limits"),
         ("work_mode.phrases", "full remote", "phrases per work mode"),
+        ("ranking.weights.remote", "skill=most", "weights in percent"),
+        (
+            "ranking.weights.remote",
+            "skill=101, seniority=20, location=15, language=10, salary=5",
+            "invalid value for ranking.weights.remote",
+        ),
+        (
+            "ranking.weights.remote",
+            "skill=50, seniority=20, location=15, language=10, salary=5, bogus=9",
+            "invalid value for ranking.weights.remote",
+        ),
+        ("protected_category", "maybe", "invalid value for protected_category"),
         ("sources.companies", "ashby:acme", "unknown sources.companies"),
         ("sources.companies", "acme", "invalid value for sources.companies"),
         ("nope", "x", "unknown setting"),
@@ -222,3 +244,22 @@ def test_changing_work_mode_phrases_retags_stored_jobs(in_italy):
     assert undo_change(store, second.change_id).effect == {"retagged": {"hybrid": 1}}
     stated = store.conn.execute("SELECT remote, remote_evidence FROM jobs WHERE dedupe_key = '3'").fetchone()
     assert tuple(stated) == ("onsite", None)
+
+
+def test_protected_category_is_kept_for_undo_but_shown_only_as_set_or_not(store):
+    assert preference_rows(store.conn)["protected_category"] == {"value": NOT_SET, "source": "default"}
+    assert "protected_category" not in unknown_fields(store.conn)  # optional: setup never asks for it
+    change = set_setting(store, "protected_category", "yes", "user")
+    assert change.value == SET
+    assert current(store.conn, "protected_category") == "yes"
+    assert preference_rows(store.conn)["protected_category"] == {"value": SET, "source": "user"}
+    assert undo_change(store, change.change_id).value == NOT_SET
+    log = store.conn.execute("SELECT old_value, new_value FROM preference_changes ORDER BY id").fetchall()
+    assert [tuple(row) for row in log] == [(None, '"yes"'), ('"yes"', None)]
+
+
+def test_a_sensitive_change_nobody_saw_is_reported_only_as_set(store):
+    with store.conn:
+        write_preference(store.conn, "protected_category", "no", "migration", None)
+    (reported,) = unreported_changes(store.conn)
+    assert (reported["before"], reported["after"]) == (NOT_SET, SET)
