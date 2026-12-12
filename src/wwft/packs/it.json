@@ -185,6 +185,12 @@
       "sviluppatori",
       "sviluppatrice",
       "sviluppatrici"
+    ],
+    "negations": [
+      "escluso",
+      "esclusa",
+      "esclusi",
+      "escluse"
     ]
   },
   "language_words": {
@@ -290,22 +296,47 @@
         "capocantiere",
         "capo turno",
         "capi turno",
-        "capoturno"
+        "capoturno",
+        "capo-reparto",
+        "capo-cantiere",
+        "capo-turno",
+        "supervisore",
+        "supervisora"
       ],
       "manager": [
-        "responsabile"
+        "responsabile",
+        "direttore lavori",
+        "direttrice lavori",
+        "direttore dei lavori",
+        "direttore di cantiere",
+        "direttrice di cantiere",
+        "direttore punto vendita",
+        "direttrice punto vendita",
+        "direttore di sala",
+        "direttrice di sala",
+        "direttore d'orchestra",
+        "direttrice d'orchestra",
+        "vicedirettore",
+        "vicedirettrice",
+        "vice direttore",
+        "vice direttrice"
       ]
     },
     "evidence": {
       "entry": [
         "alla prima esperienza",
-        "anche prima esperienza",
-        "neolaureato",
-        "neolaureata",
-        "neolaureati",
-        "neolaureate"
+        "anche prima esperienza"
       ]
     },
+    "not_levels": [
+      "quadro elettrico"
+    ],
+    "level_owners": [
+      "del",
+      "della",
+      "dello",
+      "di"
+    ],
     "level_labels": [
       "livello"
     ],

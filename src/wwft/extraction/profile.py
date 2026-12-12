@@ -1,37 +1,42 @@
 """What a listing says about the person: stated level, years asked for, inferred level, contract."""
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from functools import cache
 from itertools import islice
 from typing import NamedTuple, cast, get_args
 
 from wwft.extraction.models import Contract, ContractType, Inferred, Stated
-from wwft.extraction.requirements import clause_bounds, headings, section_at
-from wwft.extraction.vocabulary import any_of, vocabulary
+from wwft.extraction.requirements import BULLETS, clause_bounds, headings, section_at
+from wwft.extraction.vocabulary import any_of, named_groups, negated, vocabulary
 from wwft.packs import Seniority, installed_packs
 from wwft.rank import without_company
 
 _WORD = r"(?<![\w-]){}(?![\w-])"
 _LEVEL_WORDS: dict[Seniority, str] = {
+    # "Stage" is intern closing the title, before ":" or ")", or opening it before a separator.
     "intern": r"intern|internship|werkstudent(?:in)?|working student|praktikant(?:in)?|praktikum|"
-    r"stage(?=\s*(?:[):]|$))",
+    r"stage(?=\s*(?:[):]|$))|^stage(?=\s*(?:[-–|(]))",
     "entry": r"entry[- ]level|new grad(?:uate)?",
     "junior": r"junior|jr\.?",
     "mid": r"mid[- ]level|midlevel",
     "senior": r"senior|sr\.?|sénior",
-    "lead": r"(?<!team )lead(?! generation)|tech lead",
+    "lead": r"lead(?! generation)",
     "director": r"director|head of",
-    "executive": r"chief|vp|vice[- ]president",
+    "executive": r"chief(?=(?:\s+[\w&-]+){0,3}?\s+officer\b|\s+executive\b)|vp|vice[- ]president",
 }
 # Role words name a function, not a level: they only suggest one (ruling b, 11 Dec).
-_ROLE_WORDS: dict[Seniority, str] = {"lead": r"supervisor|team lead(?:er)?"}
-_EVIDENCE_WORDS: dict[Seniority, str] = {
+_ROLE_WORDS: dict[Seniority, str] = {"lead": r"supervisor|(?:team|shift)[- ]lead(?:er)?"}
+# Duty wording, read only in the duties and requirements parts.
+_DUTY_WORDS: dict[Seniority, str] = {
     "senior": r"mentor(?:ing)?(?:\s+(?:and|or)\s+\w+)?\s+"
     r"(?:others|(?:more\s+)?junior|colleagues|team members|\w+\s+engineers)",
 }
+_DUTY_PARTS = ("required", "duties")
+_LEVEL_OWNERS = r"to(?: the)?"
+_EARLY: tuple[Seniority, ...] = ("intern", "entry", "junior")
 _MANAGEMENT: tuple[Seniority, ...] = ("manager", "director", "executive")
-_LEVEL_LABEL = r"(?<![\w-])(?:seniority|level)"
+_LEVEL_LABEL = r"seniority|level"
 _YEARS = r"years?|yrs?|jahre?n?|ans?"
 _EXPERIENCE_WORDS = r"experien|erfahrung|expérience|praxis|track record"
 _AGE = r"under|aged?|years? old"
@@ -82,6 +87,9 @@ class _Patterns(NamedTuple):
     levels: re.Pattern[str]
     roles: re.Pattern[str]
     evidence: re.Pattern[str]
+    duties: re.Pattern[str]
+    # Title words that hold a level word yet state no level of their own.
+    not_levels: re.Pattern[str]
     level_label: re.Pattern[str]
     period_experience: re.Pattern[str]
     experience_words: re.Pattern[str]
@@ -90,14 +98,17 @@ class _Patterns(NamedTuple):
     company_history: re.Pattern[str]
 
 
-def _by_level(core: Mapping[Seniority, str], pack: Mapping[Seniority, list[str]]) -> re.Pattern[str]:
-    """A named group per level, highest first, so "direttore generale" is read before "direttore"."""
-    groups = [
-        f"(?P<{level}>{core.get(level, '(?!)')}|{any_of(pack.get(level, []))})"
+def _by_level(core: Mapping[Seniority, str], pack: Mapping[Seniority, list[str]]) -> dict[Seniority, str]:
+    """Each level's words, highest level first, so "direttore generale" is read before "direttore"."""
+    return {
+        level: f"{core.get(level, '(?!)')}|{any_of(pack.get(level, []))}"
         for level in reversed(get_args(Seniority))
         if level in core or level in pack
-    ]
-    return re.compile(_WORD.format(f"(?:{'|'.join(groups)})"), re.IGNORECASE)
+    }
+
+
+def _word(spelled: str) -> re.Pattern[str]:
+    return re.compile(_WORD.format(f"(?:{spelled})"), re.IGNORECASE)
 
 
 @cache
@@ -106,12 +117,22 @@ def _patterns() -> _Patterns:
     found = vocabulary()
     words = found.profile
     ages = any_of(word for pack in installed_packs() for word in pack.age_words)
+    levels = _by_level(_LEVEL_WORDS, words.levels)
+    roles = _by_level(_ROLE_WORDS, words.roles)
+    level_words = "|".join(levels.values())
+    owners = (
+        rf"(?:{_LEVEL_OWNERS}|{any_of(words.level_owners)})\s+(?:{level_words})|"
+        rf"(?:{level_words})['’]s\s+assistant"
+    )
     return _Patterns(
-        levels=_by_level(_LEVEL_WORDS, words.levels),
-        roles=_by_level(_ROLE_WORDS, words.roles),
-        evidence=_by_level(_EVIDENCE_WORDS, words.evidence),
+        levels=_word(named_groups(levels)),
+        roles=_word(named_groups(roles)),
+        evidence=_word(named_groups(_by_level({}, words.evidence))),
+        duties=_word(named_groups(_by_level(_DUTY_WORDS, {}))),
+        not_levels=_word(f"{'|'.join(roles.values())}|{any_of(words.not_levels)}|{owners}"),
         level_label=re.compile(
-            rf"(?:{_LEVEL_LABEL}|{any_of(words.level_labels)})\s*[:\-]\s*([A-Za-z-]+)", re.IGNORECASE
+            rf"^[{re.escape(BULLETS)}]*(?:{_LEVEL_LABEL}|{any_of(words.level_labels)})\s*[:\-]\s*([A-Za-z-]+)",
+            re.IGNORECASE | re.MULTILINE,
         ),
         period_experience=re.compile(
             r"(?:(?P<n>\d{1,2})(?:(?:\s?[-–/]\s?|\s+(?:to|bis|a)\s+)(?P<m>\d{1,2}))?\s?\+?|(?P<word>un|one|"
@@ -127,18 +148,19 @@ def _patterns() -> _Patterns:
     )
 
 
-def _named(pattern: re.Pattern[str], text: str) -> dict[Seniority, str]:
-    """Each level the text names, with the first words naming it."""
+def _named(matches: Iterable[re.Match[str]]) -> dict[Seniority, str]:
+    """Each level the matches name, with the first words naming it."""
     found: dict[Seniority, str] = {}
-    for match in pattern.finditer(text):
+    for match in matches:
         found.setdefault(cast(Seniority, match.lastgroup), match[0])
     return found
 
 
 def _one_level(found: dict[Seniority, str]) -> tuple[Seniority, str] | None:
-    """The highest management level named, else the one level (senior beats lead); two others give none."""
+    """The highest management level named (none beside an early-career level), else the one level
+    (senior beats lead); two others give none."""
     if top := [level for level in _MANAGEMENT if level in found]:
-        return top[-1], found[top[-1]]
+        return None if found.keys() & set(_EARLY) else (top[-1], found[top[-1]])
     if set(found) == {"senior", "lead"}:
         return "senior", found["senior"]
     return next(iter(found.items())) if len(found) == 1 else None
@@ -147,9 +169,10 @@ def _one_level(found: dict[Seniority, str]) -> tuple[Seniority, str] | None:
 def seniority_stated(title: str, text: str, company: str | None) -> Stated[Seniority] | None:
     """A level word in the title, or else a "Level:" label in the text."""
     patterns = _patterns()
-    found = _named(patterns.levels, without_company(title, company))
-    if not found and (label := patterns.level_label.search(text)) and patterns.levels.fullmatch(label[1]):
-        found = _named(patterns.levels, label[1])
+    bare = patterns.not_levels.sub(lambda m: " " * len(m[0]), without_company(title, company))
+    found = _named(patterns.levels.finditer(bare))
+    if not found and (label := patterns.level_label.search(text)):
+        found = _named(patterns.levels.finditer(label[1]))
     level = _one_level(found)
     return Stated(value=level[0], quote=level[1], confidence=CONFIDENCE) if level else None
 
@@ -167,7 +190,7 @@ def experience(text: str) -> Experience | None:
         if (
             patterns.company_age.search(text[max(0, match.start() - 12) : match.start()])
             or not asked_for
-            or part == "other"
+            or part in ("duties", "other")
             or patterns.company_history.search(clause)
             or patterns.age.search(text[max(left, match.start() - AGE_REACH) : match.end() + AGE_REACH])
             or optional.search(text[left : min(right, match.end() + OPTIONAL_REACH)])
@@ -199,17 +222,24 @@ def _by_years(found: Experience | None) -> dict[Seniority, str]:
 def seniority_inferred(
     title: str, text: str, company: str | None, years: Experience | None
 ) -> Inferred | None:
-    """A role word in the title, else duty wording, else the years asked; quoting all evidence that agrees."""
-    patterns = _patterns()
+    """A role word in the title, else wording in the ad, else the years asked; quoting what agrees.
+
+    Wording counts unless a negator precedes it; duty wording only in the duties and requirements parts.
+    """
+    patterns, marks = _patterns(), headings(text)
+    wording = [
+        *patterns.evidence.finditer(text),
+        *(m for m in patterns.duties.finditer(text) if section_at(marks, m.start()) in _DUTY_PARTS),
+    ]
     evidence = [
-        _named(patterns.roles, without_company(title, company)),
-        _named(patterns.evidence, text),
+        _named(patterns.roles.finditer(without_company(title, company))),
+        _named(m for m in sorted(wording, key=lambda m: m.start()) if not negated(text, m.start())),
         _by_years(years),
     ]
     level = _one_level(next((found for found in evidence if found), {}))
     if not level:
         return None
-    quotes = list(dict.fromkeys(found[level[0]] for found in evidence if level[0] in found))
+    quotes = [found[level[0]] for found in evidence if level[0] in found]
     return Inferred(value=level[0], quotes=quotes, confidence=INFERRED_CONFIDENCE)
 
 

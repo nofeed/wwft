@@ -137,6 +137,8 @@ class RequirementWords(BaseModel):
     # What opens a list of examples ("ad esempio"), and words that address the candidate ("hai").
     examples: list[NonEmpty] = Field(default_factory=list)
     candidate_cues: list[NonEmpty] = Field(default_factory=list)
+    # Negators that cancel what follows them ("escluso").
+    negations: list[NonEmpty] = Field(default_factory=list)
     # A title word that names a developer role.
     title_roles: list[NonEmpty] = Field(default_factory=list)
 
@@ -173,6 +175,10 @@ class ProfileWords(BaseModel):
     levels: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     roles: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     evidence: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    # Title phrases holding a level word that names no level ("quadro elettrico"), and words before a
+    # level word that make it someone else's ("Segretaria del Direttore").
+    not_levels: list[NonEmpty] = Field(default_factory=list)
+    level_owners: list[NonEmpty] = Field(default_factory=list)
     level_labels: list[NonEmpty] = Field(default_factory=list)
     years: list[NonEmpty] = Field(default_factory=list)
     experience: list[NonEmpty] = Field(default_factory=list)
