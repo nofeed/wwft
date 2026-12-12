@@ -12,13 +12,14 @@ from typing import Any, get_args
 
 import httpx
 
-from wwft import __version__, config, embeddings, jobs, pipeline, rank
-from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, record_fetch
+from wwft import config, embeddings, jobs, pipeline, rank, verify
+from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, open_http, record_fetch
 from wwft.claims import normalize
 from wwft.companies import legal_forms
 from wwft.contracts import ResultRow, SearchFilters
 from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
+from wwft.employers import employer_stage
 from wwft.extraction.stage import extract_stage
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
@@ -47,6 +48,7 @@ from wwft.settings import (
     active_packs,
     current,
     unreported_changes,
+    watched_boards,
     work_mode_phrases,
 )
 from wwft.skills import display
@@ -93,20 +95,13 @@ class Switches:
     companies: list[Company]
 
 
-def _companies(store: Store, packs: list[MarketPack]) -> list[Company]:
-    seeded = [company for pack in packs for company in pack.companies]
-    known = {(company.ats, company.slug) for company in seeded}
-    own = [ref.split(":", 1) for ref in current(store.conn, "sources.companies")]
-    return seeded + [Company(name=slug, ats=ats, slug=slug) for ats, slug in own if (ats, slug) not in known]
-
-
 def _switches(store: Store, packs: list[MarketPack]) -> Switches:
     return Switches(
         markets={pack.country.lower() for pack in packs},
         remote_market=current(store.conn, "remote") != "onsite",
         enabled=set(current(store.conn, "sources.enabled")),
         disabled=set(current(store.conn, "sources.disabled")),
-        companies=_companies(store, packs),
+        companies=watched_boards(store.conn, packs),
     )
 
 
@@ -259,7 +254,7 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
         return {"status": served or "rate_limited", "until": until, "note": message} | approximate
     await asyncio.sleep(max(wait, 0))
     client = RecordingClient(ctx.http, budget, task.scope, SOURCE_TIMEOUT_SECONDS, SOURCE_TOTAL_SECONDS)
-    keys = {field: config.get_key(ctx.store.paths, info.id, field) or "" for field in info.key_fields}
+    keys = config.source_keys(ctx.store.paths, info.id, info.key_fields)
     try:
         listings, skipped = await _listings(task.adapter(keys, client), query, normalise, ctx.phrases)
     except RateLimited as exc:
@@ -451,6 +446,38 @@ class Judge:
         return Message.of("job.too_old", "more than {days} days old", days=days) if old else None
 
 
+def _links(
+    job: dict[str, Any], sources: dict[str, SourceInfo], names: dict[str, str]
+) -> list[dict[str, str]]:
+    """The employer's ATS posting first, as the link to apply; an aggregator is then where it was found."""
+    ats = [item for item in job["listings"] if (info := sources.get(item["source"])) and info.ats]
+    others = [item for item in job["listings"] if item not in ats]
+
+    def name(item: dict[str, Any]) -> str:
+        found = names.get(item["source"], item["source"])
+        return t("search.found_via", "found via {source}", source=found) if ats and item in others else found
+
+    return [{"name": name(item), "url": item["url"]} for item in ats + others]
+
+
+def _checked(job: dict[str, Any]) -> dict[str, Any]:
+    """The employer and verification fields; a stage still a pass-through leaves its part out."""
+    employer = job.get("employer")
+    found = job.get("verification")
+    if found:
+        checked = {
+            "verification_category": found.label(),
+            "verification_method": found.method_text(),
+            "verification_explanation": found.explanation(),
+        }
+    else:
+        label, why = verify.not_checked()
+        checked = {"verification_category": label, "verification_explanation": why}
+    if employer is None:
+        return checked | {"company": job["company"]}
+    return checked | {"company": employer.company(), "employer_confidence": employer.label().render()}
+
+
 def _row(
     job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInfo], names: dict[str, str]
 ) -> dict[str, Any]:
@@ -472,18 +499,14 @@ def _row(
     return {
         "id": job["id"],
         "title": job["title"],
-        "company": job["company"],
         "location": job["location"],
         "remote": job["remote"],
         "work_mode_evidence": job["remote_evidence"],
         "salary": salary,
         "date": jobs.dates(job, sources)[0].render(),
-        "sources": [
-            {"name": names.get(item["source"], item["source"]), "url": item["url"]}
-            for item in job["listings"]
-        ],
+        "sources": _links(job, sources, names),
         "flags": [flag.render() for flag in flags],
-    }
+    } | _checked(job)
 
 
 def _keywords(families: list[RoleFamily], filters: SearchFilters) -> list[str]:
@@ -575,10 +598,7 @@ async def _fetch(
         posted_within_days=filters.posted_within_days,
         locations=where,
     )
-    headers = {"User-Agent": f"wwft/{__version__}"}
-    async with httpx.AsyncClient(
-        timeout=SOURCE_TIMEOUT_SECONDS, headers=headers, follow_redirects=True
-    ) as http:
+    async with open_http(SOURCE_TIMEOUT_SECONDS) as http:
         ctx = Context(
             store,
             http,
@@ -680,7 +700,9 @@ async def _normalise(_: list[Candidate], ctx: PipelineContext) -> list[Candidate
     return [Candidate(job) for job in loaded]
 
 
+stage("employer")(employer_stage)
 stage("extract")(extract_stage)
+stage("verify")(verify.verify_stage)
 
 
 @stage("filters")

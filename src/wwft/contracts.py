@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from wwft.settings import Remote
+from wwft.settings import Remote, ShownVerification
 
 
 class ReasonCode(StrEnum):
@@ -77,6 +77,7 @@ class SearchFilters(BaseModel):
     currency: str = "EUR"
     posted_within_days: int | None = Field(default=None, ge=1)
     sources: list[str] | None = None
+    min_verification: ShownVerification | None = None  # default: the min_verification setting
     profile: str | None = None  # the profile layer to search under; default: the active one
     limit: int = Field(default=20, ge=1, le=100)
     cursor: str | None = None

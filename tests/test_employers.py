@@ -1,0 +1,180 @@
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+from support.stored_jobs import candidates, context, store_job
+
+from wwft import server
+from wwft.employers import Resolver, ats_of, employer_stage, set_company, site_name
+from wwft.extraction.agency import agency_signals
+from wwft.jobs import load_jobs
+from wwft.messages import Message
+from wwft.settings import SettingError, active_packs
+from wwft.sources import installed_infos
+from wwft.verify import Verification, save
+
+AUT_MIN = "Adecco Italia S.p.A. - Aut. Min. Prot. N. 1100-SG del 26/11/2004."
+
+
+def _resolve(store, job_id):
+    (job,) = load_jobs(store.conn, {job_id})
+    return Resolver.load(store.conn, active_packs(store.conn), installed_infos()).resolve(job)
+
+
+def _adzuna(store, source_id, title="Sviluppatore Backend", company="Bottega Rossi", **fields):
+    url = f"https://www.adzuna.it/details/{source_id}"
+    return store_job(store, "adzuna", source_id=source_id, url=url, title=title, company=company, **fields)
+
+
+def test_the_authorisation_line_and_direct_hire_are_agency_signals():
+    text = f"Per azienda cliente, inserimento diretto in azienda. {AUT_MIN} Iscrizione all’Albo."
+    found = {signal.value: signal.quote for signal in agency_signals(text)}
+    assert found == {"authorisation_line": "Aut. Min.", "direct_hire": "inserimento diretto in azienda"}
+    assert agency_signals("Contratto a tempo indeterminato, RAL 35.000.") == []
+
+
+def test_an_agency_post_never_gets_an_invented_employer(in_italy):
+    job_id = _adzuna(
+        in_italy, "1", company="Adecco", description="Per conto di azienda cliente, cerchiamo..."
+    )
+    employer = _resolve(in_italy, job_id)
+    assert (employer.name, employer.confidence, employer.agency) == (None, "unknown", "Adecco")
+    assert employer.company() == "client not named"
+    assert employer.label().render() == "agency post, employer unknown, via Adecco"
+
+
+def test_the_authorisation_line_marks_an_unlisted_poster_as_an_agency(in_italy):
+    job_id = _adzuna(in_italy, "1", company="Lavoro Facile Srl", description=f"Operaio. {AUT_MIN}")
+    employer = _resolve(in_italy, job_id)
+    assert (employer.name, employer.agency) == (None, "Lavoro Facile Srl")
+    assert employer.how.render().endswith(': "Aut. Min."')
+
+
+def test_a_client_the_agency_names_is_only_likely(in_italy):
+    job_id = _adzuna(in_italy, "1", company="Hays", description="Selezioniamo per conto di Acme un analista.")
+    employer = _resolve(in_italy, job_id)
+    assert (employer.name, employer.confidence) == ("Acme", "likely")
+    assert employer.label().render() == "likely: Acme, via Hays"
+
+
+def test_the_employers_own_ats_board_confirms_it(in_italy):
+    job_id = store_job(
+        in_italy,
+        "lever",
+        scope="prima",
+        url="https://jobs.eu.lever.co/prima/1",
+        title="Backend",
+        company="Prima Assicurazioni",
+    )
+    employer = _resolve(in_italy, job_id)
+    assert (employer.name, employer.confidence, employer.label().render()) == (
+        "Prima Assicurazioni",
+        "confirmed",
+        "confirmed",
+    )
+
+
+@pytest.mark.parametrize(
+    ("description", "evidence"),
+    [
+        ("Candidati su https://jobs.lever.co/bottega-rossi/abc.", "its Lever board bottega-rossi"),
+        ("Invia il CV a lavoro@bottegarossi.it.", "its domain bottegarossi.it"),
+        ("Scopri di più su https://careers.bottega-rossi.it/jobs/1", "its domain careers.bottega-rossi.it"),
+    ],
+)
+def test_an_ats_link_or_the_employers_domain_confirms_it(in_italy, description, evidence):
+    employer = _resolve(
+        in_italy, _adzuna(in_italy, "1", company="Bottega Rossi S.r.l.", description=description)
+    )
+    assert employer.confidence == "confirmed" and evidence in employer.how.render()
+
+
+def test_a_posted_name_nothing_confirms_is_likely(in_italy):
+    employer = _resolve(in_italy, _adzuna(in_italy, "1", description="Vedi https://www.adzuna.it/x"))
+    assert (employer.name, employer.confidence, employer.label().render()) == (
+        "Bottega Rossi",
+        "likely",
+        "likely: Bottega Rossi",
+    )
+    assert "as posted on Adzuna" in employer.how.render()
+
+
+def test_no_company_is_unknown(in_italy):
+    employer = _resolve(in_italy, _adzuna(in_italy, "1", company=None))
+    assert (employer.name, employer.company(), employer.label().render()) == (None, None, "employer unknown")
+
+
+def test_set_company_corrects_the_job_and_every_job_posted_under_that_name(in_italy):
+    first = _adzuna(in_italy, "1", company="BR Holding Srl")
+    other = _adzuna(in_italy, "2", title="Data Analyst", company="BR Holding")
+    result = set_company(in_italy, first, "Bottega Rossi", "confirmed", "the user knows")
+    assert result["applies_to"] == "this job and every job posted as BR Holding Srl"
+    assert (_resolve(in_italy, first).name, _resolve(in_italy, first).confidence) == (
+        "Bottega Rossi",
+        "confirmed",
+    )
+    alias = _resolve(in_italy, other)
+    assert (alias.name, alias.confidence) == ("Bottega Rossi", "confirmed")
+    assert "your correction for jobs posted as BR Holding" in alias.how.render()
+
+
+def test_set_company_on_an_agency_post_corrects_only_that_job(in_italy):
+    post = _adzuna(in_italy, "1", company="Adecco", description="Per azienda cliente.")
+    another = _adzuna(
+        in_italy, "2", title="Magazziniere", company="Adecco", description="Per azienda cliente."
+    )
+    assert (
+        set_company(in_italy, post, "Acme", "likely", "named on the phone")["applies_to"] == "this job only"
+    )
+    assert _resolve(in_italy, post).label().render() == "likely: Acme"
+    assert _resolve(in_italy, another).name is None
+    with pytest.raises(SettingError, match="no job with id 999"):
+        set_company(in_italy, 999, "Acme", "likely", "x")
+
+
+async def test_an_aggregator_job_found_on_the_employers_ats_board_joins_it(in_italy):
+    ats = store_job(
+        in_italy,
+        "greenhouse",
+        scope="bottegarossi",
+        title="Sviluppatore Backend",
+        company="Bottega Rossi",
+        location="Milan",
+        description="Il ruolo...",
+        url="https://job-boards.greenhouse.io/bottegarossi/jobs/1",
+    )
+    pointer = _adzuna(in_italy, "1", company="Bottega Rossi S.r.l.", location="Milano, Lombardia")
+    elsewhere = _adzuna(in_italy, "2", company="Bottega Rossi", location="Roma")
+    out = await employer_stage(
+        candidates(in_italy, ats, pointer, elsewhere), context(in_italy, [ats, pointer])
+    )
+    assert [c.job["id"] for c in out] == [ats, elsewhere]
+    assert [item["source"] for item in out[0].job["listings"]] == ["greenhouse", "adzuna"]
+    assert out[0].job["description"] == "Il ruolo..."
+
+
+def test_urls_name_their_ats_and_site():
+    assert ats_of("https://inrecruiting.intervieweb.it/acme/jobs/1")[0].name == "inRecruiting"
+    assert ats_of("https://jobs.lever.co/acme/1")[1] == "acme"
+    assert ats_of("https://acme.it/lavora-con-noi") is None
+    assert [site_name(u) for u in ("https://careers.acme.co.uk/x", "acme.it", "localhost")] == [
+        "acme",
+        "acme",
+        "localhost",
+    ]
+
+
+async def test_set_company_and_get_job_over_the_tools(in_italy):
+    job_id = _adzuna(in_italy, "1", company="Adecco", description="Per azienda cliente.")
+    assert server.get_job(job_id)["employer_confidence"] == "agency post, employer unknown, via Adecco"
+    assert "verification_category" not in server.get_job(job_id)
+    save(
+        in_italy.conn, job_id, Verification("unverifiable", Message.of("x.y", "none"), [], "2026-12-12T10:00")
+    )
+    server.set_company(job_id, "Acme", "likely", "the recruiter said so")
+    detail = server.get_job(job_id)
+    assert (detail["employer"], detail["employer_confidence"]) == ("Acme", "likely: Acme")
+    assert (detail["verification_category"], detail["verification_method"]) == (
+        "Unverifiable",
+        "none, 2026-12-12T10:00",
+    )
+    with pytest.raises(ToolError, match="no job with id 999"):
+        server.set_company(999, "Acme")

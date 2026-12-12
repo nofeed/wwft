@@ -120,6 +120,26 @@ class PayWords(BaseModel):
     not_pay_before: list[NonEmpty] = Field(default_factory=list)
 
 
+class AgencyWords(BaseModel):
+    """The words employer resolution reads an agency's post by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The line an authorised staffing agency prints ("Aut. Min."): the poster is an agency.
+    authorisation: list[NonEmpty] = Field(default_factory=list)
+    # The client hires the candidate itself; the agency only recruits.
+    direct_hire: list[NonEmpty] = Field(default_factory=list)
+
+
+class PageWords(BaseModel):
+    """The words the page check reads a job page by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    apply: list[NonEmpty] = Field(default_factory=list)
+    closed: list[NonEmpty] = Field(default_factory=list)
+
+
 class SalaryConvention(BaseModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     period: SalaryPeriod
@@ -140,6 +160,8 @@ class MarketPack(BaseModel):
     legal_suffixes: list[str] = Field(default_factory=list)
     agency_phrases: list[str] = Field(default_factory=list)
     agency_names: list[str] = Field(default_factory=list)
+    agency_words: AgencyWords = Field(default_factory=AgencyWords)
+    page_words: PageWords = Field(default_factory=PageWords)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
     # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
     remote_search_words: list[NonEmpty] = Field(default_factory=list)
@@ -211,6 +233,8 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
         "role_families": list(families.values()),
         "work_mode_phrases": union_words(base.work_mode_phrases, extra.work_mode_phrases),
         "pay_words": union_words(base.pay_words, extra.pay_words),
+        "agency_words": union_words(base.agency_words, extra.agency_words),
+        "page_words": union_words(base.page_words, extra.page_words),
         "companies": _boards(base.companies, extra.companies),
         "region_names": _union_map(base.region_names, extra.region_names),
     }

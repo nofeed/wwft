@@ -159,7 +159,11 @@ def test_declared_defaults_are_the_ones_from_before_c0():
             "skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10,
         },
     }  # fmt: skip
-    assert {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT} == before | c0b
+    lane_e = {"verify.top_n": 20, "min_verification": "unverifiable", "verify.unseen_days": 14,
+              "verify.max_age_days": 60}  # fmt: skip
+    assert {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT} == (
+        before | c0b | lane_e
+    )
     assert "freelance_floor" not in SETTINGS  # R4
     assert SETTINGS["sources.max_wait_seconds"].default == 2.0
     assert SETTINGS["search.page_cache_minutes"].default == 30

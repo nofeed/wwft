@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 
+from wwft import __version__
 from wwft.db import inserted_id, now
 from wwft.sources import MAX_BACKOFF_SECONDS, RateLimited, retry_until
 
@@ -110,6 +111,12 @@ def latest_fetch(conn: sqlite3.Connection, source: str, scope: str) -> dict[str,
         (source, scope),
     ).fetchone()
     return {"at": row["at"], "status": row["status"]} if row else None
+
+
+def open_http(timeout: float) -> httpx.AsyncClient:
+    """The HTTP client every request of a search goes through, wrapped per source by RecordingClient."""
+    headers = {"User-Agent": f"wwft/{__version__}"}
+    return httpx.AsyncClient(timeout=timeout, headers=headers, follow_redirects=True)
 
 
 class RecordingClient:
