@@ -4,7 +4,7 @@ import re
 from functools import cache
 from itertools import islice
 
-from wwft.extraction.models import ContractType, Inferred, Seniority, Stated
+from wwft.extraction.models import Contract, ContractType, Inferred, Seniority, Stated
 from wwft.extraction.requirements import clause_bounds, headings, section_at
 from wwft.extraction.vocabulary import OPTIONAL, REQUIRED_WORDS, any_of
 from wwft.packs import installed_packs
@@ -40,25 +40,33 @@ _COMPANY_HISTORY = re.compile(
     r"in the (?:market|industry|business)|sul mercato|am markt|\bha \d+ anni",
     re.IGNORECASE,
 )
-_CONTRACT_WORD_LISTS: dict[ContractType, str] = {
-    "permanent": (
+# Freelance and B2B wording stay two patterns, so an ad naming both still states none (T3 decides).
+_CONTRACT_WORD_LISTS: tuple[tuple[ContractType, str], ...] = (
+    (
+        "permanent",
         r"unbefristet\w*|tempo indeterminato|\bpermanent(?:,)? (?:contract|position|role|employment|"
         r"basis|employee)\b|"
-        r"full[ -]time,? permanent|\bCDI\b|durée indéterminée|(?<=Contract: )permanent"
+        r"full[ -]time,? permanent|\bCDI\b|durée indéterminée|(?<=Contract: )permanent",
     ),
-    "fixed-term": (
+    (
+        "fixed_term",
         r"fixed[- ]term|tempo determinato|(?<![a-z])befristet\w*|\bCDD\b|"
         r"(?<!\d)\d+[- ]months? contract(?! offer)|"
-        r"duration: \d+(?: to \d+)? months?|durée déterminée"
+        r"duration: \d+(?: to \d+)? months?|durée déterminée",
     ),
-    "freelance": r"freelanc\w*|independent contractor|libero professionista|"
-    r"(?<![\w-])contractor(?![\w-])|"
-    r"self-employed",
-    "b2b": r"\bb2b (?:contract|contractor|basis|engagement|collaboration|invoice)|partita iva|"
-    r"\bp\.? ?iva\b",
-    "internship": r"internship|tirocinio|stage extracurriculare|stagista|praktikum",
-}
-_CONTRACT_WORDS = {kind: re.compile(words, re.IGNORECASE) for kind, words in _CONTRACT_WORD_LISTS.items()}
+    (
+        "freelance_vat",
+        r"freelanc\w*|independent contractor|libero professionista|"
+        r"(?<![\w-])contractor(?![\w-])|"
+        r"self-employed",
+    ),
+    (
+        "freelance_vat",
+        r"\bb2b (?:contract|contractor|basis|engagement|collaboration|invoice)|partita iva|\bp\.? ?iva\b",
+    ),
+    ("internship", r"internship|tirocinio|stage extracurriculare|stagista|praktikum"),
+)
+_CONTRACT_WORDS = [(kind, re.compile(words, re.IGNORECASE)) for kind, words in _CONTRACT_WORD_LISTS]
 _OR_BEFORE = re.compile(r"(?:oder|or)\s+$", re.IGNORECASE)
 _OR_AFTER = re.compile(r"^\s+(?:oder|or)\b|^\s+disclosure", re.IGNORECASE)
 type Experience = tuple[int, int | None, str]
@@ -143,10 +151,10 @@ def _stated_match(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
     return None if not found or any(_alternative(text, m) for m in found) else found[0]
 
 
-def contract_type(text: str) -> Stated[ContractType] | None:
+def contract_type(text: str) -> list[Contract]:
     """The one contract type the ad names; an ad naming two, or offering it as an alternative, states none."""
-    found = {kind: m[0] for kind, p in _CONTRACT_WORDS.items() if (m := _stated_match(p, text))}
+    found = [(kind, m[0]) for kind, p in _CONTRACT_WORDS if (m := _stated_match(p, text))]
     if len(found) != 1:
-        return None
-    ((kind, quote),) = found.items()
-    return Stated(value=kind, quote=quote, confidence=CONFIDENCE)
+        return []
+    ((kind, quote),) = found
+    return [Contract(value=kind, quote=quote, confidence=CONFIDENCE)]

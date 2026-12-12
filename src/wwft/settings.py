@@ -6,9 +6,18 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+    with_config,
+)
 
 from wwft import config, embeddings, jobs, skills
 from wwft.db import get_meta, inserted_id, now, open_db, set_meta
@@ -32,12 +41,15 @@ from wwft.sources import discover_sources
 Source = Literal["resume", "user", "migration", "prefill", "undo", "learned"]
 UNKNOWN = "unknown"
 REDACTED = "<redacted>"
+SET, NOT_SET = "set", "not set"
 NO_DEFAULT: Any = object()
 SETUP_DONE_KEY = "setup_completed_at"
 UNSEEN_SOURCES = ("migration", "prefill")
 
 Remote = Literal["onsite", "hybrid", "remote", "any"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
+ProtectedCategory = Literal["yes", "no", "prefer_not_to_say"]
+Percent = Annotated[int, Field(ge=0, le=100)]
 CompanyRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z]+:[A-Za-z0-9._-]+$")]
 # A source, one country of it (adzuna:it), or that country's remote call (adzuna:it:remote).
 SourceRef = Annotated[
@@ -78,6 +90,18 @@ class SalaryFloor(BaseModel):
     currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
 
 
+@with_config(ConfigDict(extra="forbid"))
+class ScoreWeights(TypedDict):
+    skill: Percent
+    seniority: Percent
+    location: Percent
+    language: Percent
+    salary: Percent
+
+
+WEIGHTS_HOW = "write weights in percent, e.g. skill=50, seniority=20, location=15, language=10, salary=5"
+
+
 def _items(text: str) -> list[str]:
     return [item.strip() for item in text.split(",") if item.strip()]
 
@@ -104,12 +128,17 @@ def _salary(text: str) -> dict[str, Any]:
     return {"amount": int(parts[0]), "currency": parts[1].upper()}
 
 
-def _rates(text: str) -> dict[str, float]:
-    pairs = [item.split("=", 1) for item in _items(text)]
-    try:
-        return {name.strip(): float(rate) for name, rate in pairs}
-    except ValueError as exc:
-        raise SettingError("write rate limits as source=calls per minute, e.g. adzuna=30, lever=10") from exc
+def _pairs(how: str) -> Callable[[str], dict[str, float]]:
+    """Parses "name=number, other=number"; `how` says how to write it."""
+
+    def parse(text: str) -> dict[str, float]:
+        pairs = [item.split("=", 1) for item in _items(text)]
+        try:
+            return {name.strip(): float(value) for name, value in pairs}
+        except ValueError as exc:
+            raise SettingError(how) from exc
+
+    return parse
 
 
 def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:
@@ -145,9 +174,18 @@ class Setting:
     type: TypeAdapter[Any]
     parse_text: Callable[[str], Any]
     secret: bool = False
+    sensitive: bool = False  # stored and logged locally, but every output shows only set or not set
     # Runs in the same transaction after the value is stored; returns the effect to report.
     after: Callable[[sqlite3.Connection], dict[str, Any]] | None = None
     default: Any = NO_DEFAULT  # a setting with none is unknown until set: it comes from you, never assumed
+
+    def shown(self, value: Any) -> Any:
+        """The value as outputs show it: a secret redacted, a sensitive one only as set or not set."""
+        if self.secret:
+            return REDACTED if value else None
+        if self.sensitive:
+            return NOT_SET if value is None else SET
+        return value
 
     @property
     def source_and_field(self) -> tuple[str, str]:
@@ -236,7 +274,7 @@ DECLARED: tuple[Setting, ...] = (
         "sources.rate_limits",
         "HTTP requests per minute per source, e.g. adzuna=30",
         TypeAdapter(dict[NonEmpty, Annotated[float, Field(gt=0)]]),
-        _rates,
+        _pairs("write rate limits as source=calls per minute, e.g. adzuna=30, lever=10"),
         default={},
     ),
     Setting(
@@ -275,6 +313,91 @@ DECLARED: tuple[Setting, ...] = (
         _items,
         default=[],
     ),
+    Setting(
+        "part_time_floor",
+        "yearly gross for part-time jobs, e.g. 30000 EUR",
+        TypeAdapter(SalaryFloor),
+        _salary,
+        default=None,
+    ),
+    Setting(
+        "driving_licence", "you hold a driving licence: yes or no", TypeAdapter(bool), str.strip, default=None
+    ),
+    Setting(
+        "own_car", "you have a car to get to work: yes or no", TypeAdapter(bool), str.strip, default=None
+    ),
+    Setting(
+        "shifts_ok",
+        "shifts, nights or weekends are fine: yes or no",
+        TypeAdapter(bool),
+        str.strip,
+        default=None,
+    ),
+    Setting("travel_ok", "work travel is fine: yes or no", TypeAdapter(bool), str.strip, default=None),
+    Setting(
+        "protected_category",
+        "registered under L. 68/99 (optional, kept on this computer): yes, no or prefer_not_to_say",
+        TypeAdapter(ProtectedCategory),
+        str.strip,
+        default=None,
+        sensitive=True,
+    ),
+    Setting(
+        "salary.floor_tolerance_pct",
+        "how far below your floor, in percent, pay may be and still pass",
+        TypeAdapter(Annotated[float, Field(ge=0, le=100)]),
+        _number("salary.floor_tolerance_pct", float),
+        default=0.0,
+    ),
+    Setting(
+        "salary.assume_gross_annual",
+        "take annual pay with no gross or net word as gross, the Italian custom: on or off",
+        TypeAdapter(bool),
+        str.strip,
+        default=True,
+    ),
+    Setting(
+        "filters.hide_evergreen",
+        "set aside open applications that are not a specific vacancy: on or off",
+        TypeAdapter(bool),
+        str.strip,
+        default=False,
+    ),
+    Setting(
+        "location.max_commute_km",
+        "the longest commute you would take, in km",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        _number("location.max_commute_km", int),
+        default=None,
+    ),
+    Setting(
+        "applications.reapply_after_days",
+        "days after a rejection before the same role is shown again",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        _number("applications.reapply_after_days", int),
+        default=180,
+    ),
+    Setting(
+        "applications.no_response_days",
+        "days with no update before wwft proposes no response",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        _number("applications.no_response_days", int),
+        default=30,
+    ),
+    Setting(
+        "ranking.weights.remote",
+        "score weights in percent when you want remote work",
+        TypeAdapter(ScoreWeights),
+        _pairs(WEIGHTS_HOW),
+        default={"skill": 50, "seniority": 20, "location": 15, "language": 10, "salary": 5},
+    ),
+    Setting(
+        "ranking.weights.onsite",
+        "score weights in percent when you want onsite or hybrid work",
+        TypeAdapter(ScoreWeights),
+        _pairs(WEIGHTS_HOW),
+        default={"skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10},
+    ),
     Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
     Setting("sources.adzuna.app_key", "Adzuna app key", TypeAdapter(NonEmpty), str.strip, secret=True),
 )
@@ -289,6 +412,19 @@ ALIASES = {
     "companies": "sources.companies",
 }
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
+
+
+def terminal_only(name: str) -> str:
+    return t(
+        "setting.terminal_only", "{name} is private: set it in a terminal with `wwft set {name}`", name=name
+    )
+
+
+def refuse_sensitive(name: str) -> None:
+    """The AI never carries a sensitive value; `name` may carry a layer."""
+    spec = setting(split_key(name)[1])
+    if spec.sensitive:
+        raise SettingError(terminal_only(spec.name))
 
 
 def setting(name: str) -> Setting:
@@ -405,11 +541,12 @@ def preference_rows(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     for spec in PREFERENCES:
         row = rows.get(spec.name)
         if row is not None and row["value"] is not None:
-            view[spec.name] = {"value": json.loads(row["value"]), "source": row["source"]}
+            value, source = json.loads(row["value"]), row["source"]
         elif spec.default is not NO_DEFAULT:
-            view[spec.name] = {"value": spec.default, "source": "default"}
+            value, source = spec.default, "default"
         else:
-            view[spec.name] = {"value": None, "source": UNKNOWN}
+            value, source = None, UNKNOWN
+        view[spec.name] = {"value": spec.shown(value), "source": source}
     return view
 
 
@@ -431,7 +568,7 @@ def _set_secret(store: Store, spec: Setting, value: str | None, source: str) -> 
     source_name, field = spec.source_and_field
     old = config.get_key(store.paths, source_name, field)
     config.set_key(store.paths, source_name, field, value)
-    return _log(store.conn, spec.name, REDACTED if old else None, REDACTED if value else None, source)
+    return _log(store.conn, spec.name, spec.shown(old), spec.shown(value), source)
 
 
 def write_preference(
@@ -483,7 +620,7 @@ def apply_setting(
     else:
         change_id = write_preference(store.conn, field, clean, source, evidence)
     effect = spec.after(store.conn) if spec.after else {}
-    return Change(field, REDACTED if spec.secret and clean else clean, change_id, effect)
+    return Change(field, spec.shown(clean), change_id, effect)
 
 
 def undo_change(store: Store, change_id: int) -> Change:
@@ -514,7 +651,7 @@ def undo_change(store: Store, change_id: int) -> Change:
         new_id = write_preference(store.conn, field, old, "undo", None)
         store.conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (change_id,))
         effect = spec.after(store.conn) if spec.after else {}
-    return Change(field, old, new_id, effect)
+    return Change(field, spec.shown(old), new_id, effect)
 
 
 def unreported_changes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -529,12 +666,13 @@ def unreported_changes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         {
             "change_id": row["id"],
             "field": row["field"],
-            "before": None if row["old_value"] is None else json.loads(row["old_value"]),
-            "after": None if row["new_value"] is None else json.loads(row["new_value"]),
+            "before": spec.shown(None if row["old_value"] is None else json.loads(row["old_value"])),
+            "after": spec.shown(None if row["new_value"] is None else json.loads(row["new_value"])),
             "source": row["source"],
             "undo": t("change.undo", "undo_change {change_id}", change_id=row["id"]),
         }
         for row in rows
+        for spec in [setting(split_key(row["field"])[1])]
     ]
 
 

@@ -5,6 +5,7 @@ import pytest
 
 from wwft.extraction import employer, extract, listing_text
 from wwft.extraction.language import ad_language
+from wwft.extraction.models import Contract, Extraction, Salary, Stated
 from wwft.extraction.salary import parse_number
 from wwft.skills import find_skills
 
@@ -101,19 +102,18 @@ def test_experience_years_and_the_level_they_imply(text, years, level):
 @pytest.mark.parametrize(
     ("text", "kind"),
     [
-        ("Permanent contract (full-time)", "permanent"),
-        ("Tipo di contratto: Tempo determinato", "fixed-term"),
-        ("This is a freelance, project-based role", "freelance"),
-        ("Contratto in partita IVA", "b2b"),
-        ("Stage extracurriculare di 6 mesi", "internship"),
-        ("Permanent or fixed-term contract", None),
-        ("Teilzeit oder Freelance", None),
-        ("Our B2B customers love us", None),
+        ("Permanent contract (full-time)", ["permanent"]),
+        ("Tipo di contratto: Tempo determinato", ["fixed_term"]),
+        ("This is a freelance, project-based role", ["freelance_vat"]),
+        ("Contratto in partita IVA", ["freelance_vat"]),
+        ("Stage extracurriculare di 6 mesi", ["internship"]),
+        ("Permanent or fixed-term contract", []),
+        ("Teilzeit oder Freelance", []),
+        ("Our B2B customers love us", []),
     ],
 )
 def test_contract_type_needs_one_unambiguous_wording(text, kind):
-    found = run(text).contract_type
-    assert (found.value if found else None) == kind
+    assert [found.value for found in run(text).contract_type] == kind
 
 
 def test_ad_language():
@@ -596,7 +596,7 @@ def test_middle_is_no_level_and_stage_is_intern_only_as_a_contract(title, level)
 
 def test_the_company_line_is_only_for_the_employer():
     found = run("We build things.", company="Freelance.com")
-    assert found.contract_type is None
+    assert found.contract_type == []
     assert found.employer and found.employer.value == "Freelance.com"
 
 
@@ -653,10 +653,43 @@ def test_a_title_in_an_it_family_without_a_role_word_is_a_tech_role():
 
 
 def test_two_contract_types_without_an_or_state_none():
-    assert run("Contratto a tempo indeterminato. Collaborazione freelance.").contract_type is None
+    assert run("Contratto a tempo indeterminato. Collaborazione freelance.").contract_type == []
 
 
 def test_blanking_the_company_keeps_the_offsets_of_the_title():
     found = run("Python is nice to have", title="Data Engineer at Acmeworks", company="Acmeworks")
     assert [(s.id, s.requirement) for s in found.skills] == [("python", "desirable")]
     assert found.primary_stack == []
+
+
+def test_the_c0b_fields_round_trip_and_give_their_quotes():
+    def said(value, quote):
+        return Stated(value=value, quote=quote, confidence=1)
+
+    found = Extraction(
+        salary=Salary(quote="RAL", confidence=1, pay_basis="employee_gross", pay_basis_assumed=True,
+                      payments_per_year=14),
+        contract_type=[
+            Contract(value="agency_temp", agency_term="fixed", quote="a termine", confidence=1),
+            Contract(value="employee", quote="assunzione", confidence=1),
+        ],
+        seniority_stated=said("executive", "Chief"),
+        working_time=said("part_time", "part time"),
+        hours_per_week=said(20.0, "20 ore settimanali"),
+        conversion_prospect=said(True, "finalità assuntiva"),
+        reserved_category=said("l68_art1", "art. 1"),
+        evergreen=said(True, "candidatura spontanea"),
+        ccnl=said("Commercio", "CCNL Commercio"),
+        ccnl_level=said("4°", "4° livello"),
+        ccnl_category=said("impiegato", "impiegato"),
+        practical=[said("driving_licence", "patente B")],
+        certificates=[said("HACCP", "HACCP")],
+        agency_signals=[said("authorisation_line", "Aut. Min.")],
+    )  # fmt: skip
+    assert Extraction.model_validate_json(found.model_dump_json()) == found
+    assert found.contract_type[0].agency_term == "fixed"
+    assert sorted(found.quotes()) == sorted([
+        "RAL", "a termine", "assunzione", "Chief", "part time", "20 ore settimanali",
+        "finalità assuntiva", "art. 1", "candidatura spontanea", "CCNL Commercio", "4° livello", "impiegato",
+        "patente B", "HACCP", "Aut. Min.",
+    ])  # fmt: skip

@@ -21,6 +21,7 @@ from wwft.settings import (
     set_setting,
     setup_complete,
     taxonomy_packs,
+    terminal_only,
     unknown_fields,
 )
 
@@ -50,7 +51,9 @@ def check_claims(claims: list[Claim], resume_text: str) -> tuple[list[Claim], li
 def setup_guide(store: Store) -> dict[str, Any]:
     families = all_families(taxonomy_packs(store.conn))
     return {
-        "settings": {name: spec.help for name, spec in SETTINGS.items()},
+        "settings": {
+            name: terminal_only(name) if spec.sensitive else spec.help for name, spec in SETTINGS.items()
+        },
         "role_families": [f.model_dump(include={"id", "name", "description"}) for f in families],
         "blacklist": "ask for companies, platforms and keywords to set aside; add each with update_list",
     }
