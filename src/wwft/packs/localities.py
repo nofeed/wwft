@@ -52,14 +52,25 @@ class _PackPlaces:
         self.work_modes = {
             normalize(w) for w in [*phrases.remote, *phrases.hybrid, *pack.remote_search_words]
         }
+        # Parts that are the pack's own words but no municipality: its places, province codes, region words.
+        self.known = self.spelling.keys() | {
+            normalize(name) for names in pack.region_names.values() for name in names
+        }
+        self.codes = {code.lower(): code for code in pack.provinces}
         self.around = _templates(pack.area_phrases.around)
         self.widened = _templates(pack.area_phrases.province)
 
     def locate(self, location: str, code: str | None) -> Locality | None:
         """The first part naming a place; the others must be places too, and may only tell homonyms apart."""
         parts = [part for part in place_parts(location, [self.pack]) or [] if part not in self.work_modes]
+        # A province code after the first part ("Milano, MI") reads as "(MI)": it must match.
+        stated = {self.codes[part] for part in parts[1:] if part in self.codes}
+        if len(stated | ({code} if code else set())) > 1:
+            return None
+        code = code or next(iter(stated), None)
+        parts = parts[:1] + [part for part in parts[1:] if part not in self.codes]
         named = [self._candidates(part) for part in parts]
-        if not all(found or part in self.spelling for part, found in zip(parts, named, strict=True)):
+        if not all(found or part in self.known for part, found in zip(parts, named, strict=True)):
             return None  # "Venice, CA" is not Venezia
         at = next((i for i, found in enumerate(named) if found), None)
         if at is None:

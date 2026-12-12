@@ -67,6 +67,9 @@ def test_a_job_in_sesto_san_giovanni_is_in_the_milan_area(italy_places, location
         ("Castro, Lecce", ("Castro", "municipality", ["LE"])),  # the other part tells homonyms apart
         ("Livo, Trento, Italia", ("Livo", "municipality", ["TN"])),
         ("Hybrid - Milano", ("Milano", "municipality", ["MI"])),  # the pack's work-mode words name no place
+        ("Milano, MI", ("Milano", "municipality", ["MI"])),  # a later province code reads as "(MI)"
+        ("Castro, LE", ("Castro", "municipality", ["LE"])),
+        ("Milano, Lazio", ("Milano", "municipality", ["MI"])),  # a region is not checked against the city
         ("Remote, Milano", ("Milano", "municipality", ["MI"])),
         ("Milano (Ibrido)", ("Milano", "municipality", ["MI"])),
         ("Da remoto / Sesto San Giovanni", ("Sesto San Giovanni", "municipality", ["MI"])),
@@ -87,7 +90,7 @@ def test_an_area_stands_at_its_first_provinces_capital(italy_places):
     [
         "Castro", "Castro e provincia", "Castro (MI)", "Bergamo (MI)", "Brianza (BG)", "Lombardia", "Remote",
         "zona Navigli", "Atlantide e provincia", "", "Venice, CA", "Naples, FL", "Florence, Alabama, USA",
-        "Hybrid - Remote",
+        "Hybrid - Remote", "Milano, RM", "Milano (MI), RM",
     ],
 )  # fmt: skip
 def test_no_guess(italy_places, location):
@@ -100,3 +103,10 @@ def test_a_homonym_never_falls_back_to_an_area_of_the_same_name():
     castro = Area(name="Castro", provinces=["MI"])
     places = Gazetteer([pack.model_copy(update={"areas": [*pack.areas, castro]})])
     assert places.locate("Castro") is None
+
+
+def test_the_packs_region_words_are_known_parts():
+    (pack,) = load_packs(["it"])
+    places = Gazetteer([pack.model_copy(update={"region_names": {"europe": ["Europa"]}})])
+    found = places.locate("Milano, Europa")
+    assert found and found.name == "Milano"

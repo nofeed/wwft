@@ -327,12 +327,13 @@ def test_stored_greenhouse_and_workable_jobs_keep_only_a_stated_posting_date(mon
 
 
 SALES = "acme|sales manager | milano|milano"  # what a fetch keys "Sales Manager | Milano" at Acme, Milano
+OLD = "acme|sviluppatore/a frontend|milano"  # its listing records no location: the key can't be recomputed
 
 
 @pytest.mark.parametrize(
     ("markets", "keys", "notices"),
     [
-        (["it"], ["acme|sviluppatore backend|milano", SALES, "x:1"], {"jobs.merged_titles": 1}),
+        (["it"], ["acme|sviluppatore backend|milano", SALES, "x:1", OLD], {"jobs.merged_titles": 1}),
         (["zz"], None, {}),
     ],
 )
@@ -346,6 +347,7 @@ def test_dedupe_keys_drop_title_gender_forms(monkeypatch, markets, keys, notices
         ("acme|sviluppatore backend (m/f)|milano", "Sviluppatore backend (m/f)", "Acme"),
         (SALES, "Sales Manager | Milano", "Acme S.p.A."),
         ("x:1", "Sviluppatore/a", None),
+        (OLD, "Sviluppatore/a frontend", "Acme"),
     ]
     with conn:
         write_preference(conn, "markets", markets, "user", None)
@@ -358,8 +360,15 @@ def test_dedupe_keys_drop_title_gender_forms(monkeypatch, markets, keys, notices
             conn.execute(
                 "INSERT INTO job_sources (job_id, source, source_id, scope, url, raw, fields, first_seen_at, "
                 "last_seen_at) VALUES (?, 'x', ?, 'it', 'https://x/1', '{}', ?, 't', 't')",
-                (job_id, str(at), json.dumps({"location": "Milano, Lombardia"})),
+                (job_id, str(at), "{}" if key == OLD else json.dumps({"location": "Milano, Lombardia"})),
             )
+        # The job merged away was applied to and rated: both follow it to the job kept.
+        conn.execute(
+            "INSERT INTO applications (job_id, title, current_status) VALUES (2, 'Sviluppatore', 'applied')"
+        )
+        conn.execute(
+            "INSERT INTO feedback (job_id, signal, reasons, created_at) VALUES (2, 'down', '[]', 't')"
+        )
     conn.close()
     monkeypatch.setattr(db, "migrations", lambda: every)
     conn = db.open_db(paths)
@@ -370,6 +379,9 @@ def test_dedupe_keys_drop_title_gender_forms(monkeypatch, markets, keys, notices
                   company="Acme S.p.A.", location="Milano, Lombardia")  # fmt: skip
     assert dedupe_key(fetched, legal_forms(load_packs(["it"])), gender_forms(installed_packs())) == SALES
     assert db.pop_notices(conn) == notices
+    kept = 1 if keys else 2
+    for table in ("applications", "feedback"):
+        assert [r[0] for r in conn.execute(f"SELECT job_id FROM {table}")] == [kept]
     with conn:
         import_module("wwft.migrations.0450_gender_free_titles").migrate(conn)
     assert [r[0] for r in conn.execute("SELECT dedupe_key FROM jobs ORDER BY id")] == stored

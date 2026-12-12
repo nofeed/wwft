@@ -92,7 +92,7 @@ def gender_forms(packs: list[MarketPack]) -> re.Pattern[str]:
         ("(?<=[^\\W\\d_])" if form.startswith("/") else "") + re.escape(form).replace("/", r"\s*/\s*")
         for form in forms
     )
-    return re.compile(rf"\s*(?:{alternatives})(?![\w.])" if forms else "(?!)")
+    return re.compile(rf"\s*(?:{alternatives})(?!\w|\.\w)" if forms else "(?!)")
 
 
 def normalize_title(title: str, forms: re.Pattern[str]) -> str:
@@ -115,7 +115,7 @@ def dedupe_key(job: Job, legal_forms: frozenset[str], title_forms: re.Pattern[st
     return listing_key(job.company, job.title, job.location, legal_forms, title_forms)
 
 
-def _absorb(conn: sqlite3.Connection, kept: int, other: int) -> None:
+def absorb(conn: sqlite3.Connection, kept: int, other: int) -> None:
     """Move a duplicate's listings to the job kept, and drop the duplicate."""
     conn.execute("UPDATE job_sources SET job_id = ? WHERE job_id = ?", (kept, other))
     conn.execute(
@@ -136,8 +136,12 @@ def _absorb(conn: sqlite3.Connection, kept: int, other: int) -> None:
     conn.execute("DELETE FROM jobs WHERE id = ?", (other,))
 
 
-def rekey(conn: sqlite3.Connection, key_of: Callable[[sqlite3.Row], str]) -> int:
-    """Give every job the key key_of computes; jobs that now share one merge into the oldest.
+def rekey(
+    conn: sqlite3.Connection,
+    key_of: Callable[[sqlite3.Row], str],
+    merge: Callable[[sqlite3.Connection, int, int], None],
+) -> int:
+    """Give every job the key key_of computes; jobs that now share one merge into the oldest (by merge).
 
     How many merged. Runs inside the caller's transaction.
     """
@@ -147,7 +151,7 @@ def rekey(conn: sqlite3.Connection, key_of: Callable[[sqlite3.Row], str]) -> int
     merged = 0
     for key, (kept, *others) in groups.items():
         for other in others:
-            _absorb(conn, kept, other)
+            merge(conn, kept, other)
         conn.execute("UPDATE jobs SET dedupe_key = ? WHERE id = ?", (key, kept))
         if others:
             refresh_job(conn, kept)

@@ -10,9 +10,16 @@ import sqlite3
 
 from wwft.companies import legal_forms
 from wwft.db import set_notice
-from wwft.jobs import gender_forms, listing_key, rekey
+from wwft.jobs import absorb, gender_forms, listing_key, rekey
 from wwft.packs import PackError, installed_packs, load_packs
 from wwft.settings import current
+
+
+def _merge(conn: sqlite3.Connection, kept: int, other: int) -> None:
+    """Applications and feedback (lane C, after 0008) follow the merged job to the one kept."""
+    for table in ("applications", "feedback"):
+        conn.execute(f"UPDATE {table} SET job_id = ? WHERE job_id = ?", (kept, other))
+    absorb(conn, kept, other)
 
 
 def migrate(conn: sqlite3.Connection) -> None:
@@ -36,5 +43,5 @@ def migrate(conn: sqlite3.Connection) -> None:
             return str(row["dedupe_key"])  # not the inputs its key was made from: keep it
         return listing_key(row["company"], row["title"], location, legal, forms)
 
-    if merged := rekey(conn, key_of):
+    if merged := rekey(conn, key_of, _merge):
         set_notice(conn, "jobs.merged_titles", merged)
