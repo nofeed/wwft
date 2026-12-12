@@ -3,6 +3,7 @@ import sys
 from dataclasses import replace
 from datetime import date
 
+import numpy as np
 import pytest
 import respx
 from conftest import RESUMES
@@ -145,6 +146,12 @@ def test_onsite_and_hybrid_jobs_fit_by_distance_within_the_commute():
     assert rank.location_fit(_at(None), commuter) is None
     assert rank.location_fit(_at("Milano"), replace(commuter, commute=None)) is None
     assert commuter.commute.reaches("Sesto San Giovanni") and not commuter.commute.reaches("Bergamo")
+
+
+def test_a_place_exactly_at_the_longest_commute_is_reached_with_no_fit():
+    edge = rank.Commute(ITALY, [MILANO], rank.distance_km(MILANO, BERGAMO))
+    assert edge.reaches("Bergamo")
+    assert rank.location_fit(_at("Bergamo"), _profile(remote="onsite", commute=edge)) == 0.0
 
 
 def test_the_nearest_of_several_places_counts():
@@ -296,7 +303,7 @@ def test_the_gazetteer_is_built_only_for_a_commute_with_places(in_italy, monkeyp
 
 @pytest.mark.parametrize("entry", ["git", "Hotwire"])
 def test_preferred_stack_refuses_what_can_never_raise_a_score(store, entry):
-    with pytest.raises(SettingError, match=rf"preferred_stack \['{entry.lower()}'\] never raise a score"):
+    with pytest.raises(SettingError, match=rf"preferred_stack: {entry.lower()} can never raise a score"):
         set_setting(store, "preferred_stack", ["Rails", entry], "user")
 
 
@@ -336,6 +343,18 @@ async def test_match_job_scores_as_a_search_does_with_embeddings_on(rails):
     off = await match_job(store, rails_id)
     set_setting(store, "ranking.embedding_model", "off", "user")
     assert (await match_job(store, rails_id))["score"] != off["score"]  # the semantic part acted
+
+
+async def test_a_negative_cosine_counts_as_no_closeness(rails, monkeypatch):
+    store, rails_id, _ = rails
+    set_setting(store, "ranking.embedding_model", embeddings.DEFAULT_MODEL, "user")
+
+    def opposite(name, cache_dir, texts):  # job texts hold a newline; resume chunks do not
+        return np.array([[-1.0, 0.0] if "\n" in text else [1.0, 0.0] for text in texts], dtype=np.float32)
+
+    monkeypatch.setattr(embeddings, "encode", opposite)
+    semantic, _ = await scoring._semantic(store, load_jobs(store.conn, {rails_id}), [])
+    assert semantic == {rails_id: 0.0}
 
 
 async def test_a_job_within_the_commute_is_not_outside_your_locations(rails):

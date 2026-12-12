@@ -460,15 +460,21 @@ def _check_model(name: str) -> None:
         )
 
 
-def _skill_ids(name: str, values: list[str]) -> list[str]:
-    """Canonical skill ids; for preferred_stack, only ones that can raise a score."""
-    ids = list(dict.fromkeys(skills.canonical(value) for value in values))
-    known = skills.taxonomy()
+def _skill_ids(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(skills.canonical(value) for value in values))
+
+
+def _preferred_stack(values: list[str]) -> list[str]:
+    """Skill ids that can raise a score: known to the taxonomy and scored."""
+    ids, known = _skill_ids(values), skills.taxonomy()
     unscored = [v for v in ids if v not in known or not known[v].scored]
-    if name == "preferred_stack" and unscored:
-        message = "preferred_stack {unscored} never raise a score: use languages or frameworks wwft knows"
-        raise SettingError(t("setting.preferred_unscored", message, unscored=unscored))
+    if unscored:
+        message = "preferred_stack: {unscored} can never raise a score; use languages or frameworks"
+        raise SettingError(t("setting.preferred_unscored", message, unscored=", ".join(unscored)))
     return ids
+
+
+SKILL_LISTS = {"skills": _skill_ids, "preferred_stack": _preferred_stack}
 
 
 def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
@@ -478,8 +484,8 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
         clean = spec.type.dump_python(spec.type.validate_python(value), mode="json")
     except ValidationError as exc:
         raise SettingError(f"invalid value for {name}: {exc.errors()[0]['msg']}") from exc
-    if name in ("skills", "preferred_stack"):
-        clean = _skill_ids(name, clean)
+    if name in SKILL_LISTS:
+        clean = SKILL_LISTS[name](clean)
     if name == "ranking.embedding_model" and clean != embeddings.OFF:
         _check_model(clean)
     if name == "markets":
