@@ -1,5 +1,5 @@
 import pytest
-from support.labelled import PUBLIC, evaluate, job_of, load, report
+from support.labelled import PUBLIC, SCALARS, evaluate, job_of, load, report
 
 from wwft.extraction import extract, listing_text
 
@@ -68,3 +68,10 @@ def test_the_title_only_records_come_from_at_least_ten_listings_not_in_the_set_i
     in_full = {r["url"] for r in records if "-title-only" not in r["id"]}
     assert len({r["url"] for r in cuts}) >= 10
     assert not {r["url"] for r in cuts} & in_full
+
+
+def test_an_empty_contract_list_scores_as_unknown():
+    labels = {name: {"value": "unknown", "quote": None} for name in SCALARS}
+    record = {"id": "x", "text": "Engineer\nWe build things.", "company": None}
+    counts, _ = evaluate([record | {"labels": labels | {"skills": [], "spoken_languages": []}}])
+    assert (counts["contract_type"].both_unknown, counts["contract_type"].said) == (1, 0)
