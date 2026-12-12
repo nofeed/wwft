@@ -8,9 +8,10 @@ from wwft import embeddings, rank
 from wwft.contracts import ReasonCode, SearchFilters
 from wwft.messages import Message
 from wwft.packs import RoleFamily, with_subfamilies
+from wwft.packs.localities import Gazetteer
 from wwft.pipeline import Candidate, PipelineContext
 from wwft.resume import latest_resume_text
-from wwft.settings import Store, current
+from wwft.settings import Store, active_packs, current
 
 ITALIAN_IMPLIED = f"job.{ReasonCode.ITALIAN_LIKELY_REQUIRED}"
 
@@ -22,6 +23,8 @@ def weights_name(remote: str | None) -> str:
 
 def profile(conn: sqlite3.Connection, filters: SearchFilters, mine: set[str]) -> rank.Profile:
     spoken = current(conn, "spoken_languages")
+    gazetteer = Gazetteer(active_packs(conn))
+    places = [found for where in filters.locations or [] if (found := gazetteer.locate(where))]
     return rank.Profile(
         weights=current(conn, weights_name(filters.remote)),
         skills=frozenset(mine),
@@ -30,6 +33,9 @@ def profile(conn: sqlite3.Connection, filters: SearchFilters, mine: set[str]) ->
         spoken=None if spoken is None else {item["language"]: item["level"] for item in spoken},
         salary_floor=current(conn, "salary_floor"),
         protected=current(conn, "protected_category") == "yes",
+        places=places,
+        max_commute_km=current(conn, "location.max_commute_km"),
+        gazetteer=gazetteer,
     )
 
 

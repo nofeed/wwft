@@ -11,9 +11,11 @@ from support.source_mocks import mock_sources
 from wwft import rank, scoring
 from wwft.contracts import SearchFilters
 from wwft.extraction.models import Extraction, Salary, SpokenLanguage, Stated
-from wwft.jobs import age_day, dedupe_key, load_jobs, save_listings
+from wwft.jobs import age_day, dedupe_key, gender_forms, load_jobs, save_listings
 from wwft.messages import Message
 from wwft.onboarding import import_resume
+from wwft.packs import load_packs
+from wwft.packs.localities import Gazetteer
 from wwft.pipeline import Candidate, PipelineContext
 from wwft.saved import create_profile, get_profile, save_profile
 from wwft.search import _judge, match_job, search_jobs
@@ -25,6 +27,8 @@ from wwft.sources.lever import Lever
 REMOTE_WEIGHTS = SETTINGS["ranking.weights.remote"].default
 FLOOR = {"amount": 45000, "currency": "EUR"}
 SEEN = "2026-12-10T08:00:00+00:00"
+ITALY = Gazetteer(load_packs(["it"]))
+MILANO = ITALY.locate("Milano")
 
 
 def _job(description="", extraction=None, remote="onsite", title="Backend Engineer", job_id=1):
@@ -43,6 +47,9 @@ def _profile(**changes):
         spoken=None,
         salary_floor=None,
         protected=False,
+        places=[],
+        max_commute_km=None,
+        gazetteer=ITALY,
     )
     return replace(profile, **changes)
 
@@ -109,6 +116,35 @@ def test_the_preferred_stack_raises_the_score_in_its_order():
 )
 def test_location_fit_by_work_mode(wanted, mode, fit):
     assert rank.location_fit(_job(remote=mode), _profile(remote=wanted)) == fit
+
+
+def _at(location, mode="onsite"):
+    return _job(remote=mode) | {"location": location}
+
+
+def test_onsite_and_hybrid_jobs_fit_by_distance_within_the_commute():
+    commuter = _profile(remote="onsite", places=[MILANO], max_commute_km=30)
+    assert rank.location_fit(_at("Milano"), commuter) == 1.0
+    sesto = rank.location_fit(_at("Sesto San Giovanni (MI)", "hybrid"), commuter)
+    assert sesto == pytest.approx(1 - rank.distance_km(MILANO, ITALY.locate("Sesto San Giovanni")) / 30)
+    assert 0.6 < sesto < 0.8  # about 9 km
+    assert rank.location_fit(_at("Bergamo"), commuter) == 0.0  # about 46 km
+    assert rank.distance_km(MILANO, ITALY.locate("Bergamo")) == pytest.approx(46, abs=2)
+    assert rank.location_fit(_at("Atlantis"), commuter) is None
+    assert rank.location_fit(_at(None), commuter) is None
+    assert rank.location_fit(_at("Milano"), replace(commuter, max_commute_km=None)) is None
+    assert rank.location_fit(_at("Milano"), replace(commuter, places=[])) is None
+
+
+def test_nearer_jobs_rank_higher_with_onsite_weights():
+    commuter = _profile(
+        remote="onsite",
+        places=[MILANO],
+        max_commute_km=50,
+        weights=SETTINGS["ranking.weights.onsite"].default,
+    )
+    near, far = _score(_at("Sesto San Giovanni"), commuter), _score(_at("Bergamo"), commuter)
+    assert near > far
 
 
 @pytest.mark.parametrize(
@@ -208,7 +244,10 @@ def test_the_profile_reads_the_settings(store):
         "salary_floor": FLOOR,
     }.items():
         set_setting(store, name, value, "user")
-    profile = scoring.profile(store.conn, SearchFilters(remote="onsite"), {"ruby"})
+    set_setting(store, "markets", ["it"], "user")
+    set_setting(store, "location.max_commute_km", 25, "user")
+    filters = SearchFilters(remote="onsite", locations=["Milan", "Nowhere"])
+    profile = scoring.profile(store.conn, filters, {"ruby"})
     assert profile == rank.Profile(
         weights={"skill": 1, "seniority": 0, "location": 0, "language": 0, "salary": 0},
         skills=frozenset({"ruby"}),
@@ -217,6 +256,9 @@ def test_the_profile_reads_the_settings(store):
         spoken={"it": "native"},
         salary_floor=FLOOR,
         protected=True,
+        places=[MILANO],
+        max_commute_km=25,
+        gazetteer=ITALY,
     )
 
 
@@ -225,12 +267,10 @@ def _save(store, title, description, source_id):
         source="lever", source_id=source_id, url=f"https://jobs.lever.co/x/{source_id}", title=title,
         company=f"Company {source_id}", location="Milano", remote="onsite", description=description,
     )  # fmt: skip
-    save_listings(
-        store.conn, Lever.info, [(dedupe_key(job, frozenset()), job)], "x", "2026-12-10T08:00:00+00:00"
-    )
-    return store.conn.execute("SELECT job_id FROM job_sources WHERE source_id = ?", (source_id,)).fetchone()[
-        0
-    ]
+    keyed = [(dedupe_key(job, frozenset(), gender_forms([])), job)]
+    save_listings(store.conn, Lever.info, keyed, "x", SEEN)
+    row = store.conn.execute("SELECT job_id FROM job_sources WHERE source_id = ?", (source_id,)).fetchone()
+    return row[0]
 
 
 @pytest.fixture

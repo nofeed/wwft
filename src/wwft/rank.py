@@ -1,11 +1,13 @@
 """The match score (05): weighted parts, each unknown one left out, then the stack and listing effects."""
 
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from wwft import skills
+from wwft.packs.localities import Gazetteer, Locality
 
 if TYPE_CHECKING:
     from wwft.extraction.models import Extraction, Salary
@@ -16,6 +18,7 @@ EVERGREEN_POINTS = 10
 RESERVED_POINTS = 10
 RESERVED = frozenset({"l68_art1", "l68_art18"})
 IMPLIED_LANGUAGE_FIT = 0.25  # likely required, not stated: below neutral, above a stated miss
+EARTH_KM = 6371.0
 ACCEPTED_WORK_MODES = {"onsite": {"onsite", "hybrid"}, "remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
 
 
@@ -30,6 +33,9 @@ class Profile:
     spoken: dict[str, str] | None  # language -> CEFR level or native
     salary_floor: dict[str, Any] | None
     protected: bool = field(repr=False)  # sensitive: never in a log or a traceback
+    places: Sequence[Locality]  # your locations, found in the gazetteer
+    max_commute_km: int | None
+    gazetteer: Gazetteer = field(compare=False, repr=False)
 
 
 def without_company(text: str, company: str | None) -> str:
@@ -67,9 +73,27 @@ def location_fit(job: dict[str, Any], profile: Profile) -> float | None:
     mode, wanted = job["remote"], profile.remote
     if wanted in ACCEPTED_WORK_MODES and mode != "unknown" and mode not in ACCEPTED_WORK_MODES[wanted]:
         return 0.0
-    if mode == "remote" and wanted is not None:
-        return 1.0
-    return None
+    if mode == "remote":
+        return None if wanted is None else 1.0
+    return commute_fit(job, profile)
+
+
+def distance_km(a: Locality, b: Locality) -> float:
+    """Great-circle distance (haversine)."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (a.lat, a.lon, b.lat, b.lon))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * EARTH_KM * math.asin(math.sqrt(h))
+
+
+def commute_fit(job: dict[str, Any], profile: Profile) -> float | None:
+    """1 at one of your places, falling linearly to 0 at location.max_commute_km (14)."""
+    if profile.max_commute_km is None or not profile.places or not job["location"]:
+        return None
+    where = profile.gazetteer.locate(job["location"])
+    if where is None:
+        return None
+    km = min(distance_km(where, place) for place in profile.places)
+    return max(0.0, 1 - km / profile.max_commute_km)
 
 
 def _speaks(spoken: dict[str, str], language: str, level: str | None) -> bool:
