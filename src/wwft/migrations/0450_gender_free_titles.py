@@ -1,26 +1,40 @@
 """Dedupe keys with title gender forms dropped ("Sviluppatore/a", "(m/f)"); jobs that now share a key merge.
 
-Idempotent: a key without gender forms keeps its key. Only the title part of a key can hold one: company
-names lose their punctuation and cities end at the first "(" or "/".
+Each key is computed afresh from the job's company and title and its first listing's location, as a fetch
+would, when those inputs give the stored key without dropping forms; any other job keeps its key (no
+company, or a listing stored before it recorded a location). Running it again changes nothing.
 """
 
+import json
 import sqlite3
 
-from wwft.jobs import gender_forms, normalize_title, rekey
-from wwft.packs import PackError, load_packs
+from wwft.companies import legal_forms
+from wwft.db import set_notice
+from wwft.jobs import gender_forms, listing_key, rekey
+from wwft.packs import PackError, installed_packs, load_packs
 from wwft.settings import current
 
 
 def migrate(conn: sqlite3.Connection) -> None:
     try:
-        forms = gender_forms(load_packs(current(conn, "markets") or []))
+        forms = gender_forms(installed_packs())
+        legal = legal_forms(load_packs(current(conn, "markets") or []))
     except PackError:  # a broken plugin pack: keys stay as they are
         return
-    rekey(
-        conn,
-        lambda row: (
-            "|".join(normalize_title(part, forms) for part in row["dedupe_key"].split("|"))
-            if row["company"]
-            else row["dedupe_key"]
-        ),
-    )
+
+    plain = gender_forms([])
+
+    def key_of(row: sqlite3.Row) -> str:
+        listing = conn.execute(
+            "SELECT fields FROM job_sources WHERE job_id = ? ORDER BY id LIMIT 1", (row["id"],)
+        ).fetchone()
+        location = json.loads(listing["fields"] or "{}").get("location") if listing else None
+        if (
+            not row["company"]
+            or listing_key(row["company"], row["title"], location, legal, plain) != row["dedupe_key"]
+        ):
+            return str(row["dedupe_key"])  # not the inputs its key was made from: keep it
+        return listing_key(row["company"], row["title"], location, legal, forms)
+
+    if merged := rekey(conn, key_of):
+        set_notice(conn, "jobs.merged_titles", merged)

@@ -586,7 +586,7 @@ async def _fetch(
             query,
             work_mode_phrases(store.conn, packs),
             legal_forms(packs),
-            jobs.gender_forms(packs),
+            jobs.gender_forms(installed_packs()),
             current(store.conn, "sources.rate_limits"),
             current(store.conn, "sources.max_wait_seconds"),
             _active_filters(filters.model_copy(update={"locations": where})),
@@ -641,6 +641,9 @@ def _notices(store: Store) -> list[str]:
     if merged := found.get("jobs.merged"):
         message = "{count} duplicate jobs merged: names now match without accents"
         notices.append(t("notice.jobs_merged", message, count=merged))
+    if merged := found.get("jobs.merged_titles"):
+        message = "{count} duplicate jobs merged: job titles now match without gender forms (/a, (m/f))"
+        notices.append(t("notice.jobs_merged_titles", message, count=merged))
     if "work_rights.unset" in found and current(store.conn, "work_rights") is None:
         suggested = ",".join(found["work_rights.unset"]).upper()
         unset = "work_rights isn't set, so no remote job is set aside for region. "

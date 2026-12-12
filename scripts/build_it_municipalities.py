@@ -45,6 +45,12 @@ COLUMNS = {
 # Comuni created after the boundaries' date, and the comuni they merged (ISTAT, variazioni amministrative).
 MERGED = {"024129": ("024027", "024071")}  # Castegnero Nanto: Castegnero, Nanto (VI)
 
+# Provinces ISTAT flags several capitals for: the one wwft places the province at (its seat).
+SEATS = {
+    "FC": "Forlì", "PU": "Pesaro", "MS": "Massa", "BT": "Andria", "OT": "Olbia", "OG": "Tortolì",
+    "VS": "Sanluri", "CI": "Carbonia",
+}  # fmt: skip
+
 # ISTAT projects the whole country in UTM zone 32N on WGS84.
 A, F, K0, LON0 = 6378137.0, 1 / 298.257223563, 0.9996, math.radians(9.0)
 
@@ -160,8 +166,10 @@ def build(elenco: zipfile.ZipFile, limiti: zipfile.ZipFile) -> dict[str, object]
             entry["aliases"] = other.split("/")
         municipalities.append(entry)
         known = provinces.setdefault(sigla, {"name": province})
-        if capital == "1":
-            known.setdefault("capital", name)
+        if capital == "1" and SEATS.get(sigla, name) == name:
+            if "capital" in known:
+                raise ValueError(f"{sigla} has several capitals; name its seat in SEATS")
+            known["capital"] = name
     if shapes:
         print(f"absorbed into other comuni since the boundaries' date: {', '.join(sorted(shapes))}")
     source = (

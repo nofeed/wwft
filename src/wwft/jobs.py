@@ -85,27 +85,34 @@ def retag(conn: sqlite3.Connection, phrases: WorkModePhrases) -> dict[str, int]:
 
 
 def gender_forms(packs: list[MarketPack]) -> re.Pattern[str]:
-    """Every pack's title gender forms; spaces may sit around their slashes ("Sviluppatore / a")."""
-    forms = sorted(
-        {normalize(form) for pack in packs for form in pack.title_gender_forms}, key=len, reverse=True
+    """Every pack's title gender forms, whole: "Sviluppatore / a" but not "3/A" or "Data/A.I."."""
+    forms = {normalize(form) for pack in packs for form in pack.title_gender_forms}
+    # A form starting with "/" ends a word, so a letter comes before it.
+    alternatives = "|".join(
+        ("(?<=[^\\W\\d_])" if form.startswith("/") else "") + re.escape(form).replace("/", r"\s*/\s*")
+        for form in forms
     )
-    alternatives = "|".join(re.escape(form).replace("/", r"\s*/\s*") for form in forms)
-    return re.compile(rf"\s*(?:{alternatives})(?!\w)" if forms else "(?!)")
+    return re.compile(rf"\s*(?:{alternatives})(?![\w.])" if forms else "(?!)")
 
 
 def normalize_title(title: str, forms: re.Pattern[str]) -> str:
-    return normalize(forms.sub(" ", normalize(title)))
+    return normalize(forms.sub("", normalize(title)))
+
+
+def listing_key(
+    company: str, title: str, location: str | None, legal_forms: frozenset[str], title_forms: re.Pattern[str]
+) -> str:
+    """Company (legal form ignored), title (gender forms ignored) and city."""
+    return "|".join(
+        (normalize_company(company, legal_forms), normalize_title(title, title_forms), _city(location))
+    )
 
 
 def dedupe_key(job: Job, legal_forms: frozenset[str], title_forms: re.Pattern[str]) -> str:
-    """Exact match on company (legal form ignored), title (gender forms ignored) and city.
-
-    No company only matches itself.
-    """
+    """Exact match on listing_key; no company only matches itself."""
     if not job.company:
         return f"{job.source}:{job.source_id}"
-    company = normalize_company(job.company, legal_forms)
-    return "|".join((company, normalize_title(job.title, title_forms), _city(job.location)))
+    return listing_key(job.company, job.title, job.location, legal_forms, title_forms)
 
 
 def _absorb(conn: sqlite3.Connection, kept: int, other: int) -> None:
@@ -135,7 +142,7 @@ def rekey(conn: sqlite3.Connection, key_of: Callable[[sqlite3.Row], str]) -> int
     How many merged. Runs inside the caller's transaction.
     """
     groups: dict[str, list[int]] = {}
-    for row in conn.execute("SELECT id, dedupe_key, company FROM jobs ORDER BY first_seen_at, id"):
+    for row in conn.execute("SELECT * FROM jobs ORDER BY first_seen_at, id").fetchall():
         groups.setdefault(key_of(row), []).append(row["id"])
     merged = 0
     for key, (kept, *others) in groups.items():

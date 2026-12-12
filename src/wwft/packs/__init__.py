@@ -99,7 +99,7 @@ class Municipality(Named):
 
 class Province(BaseModel):
     name: str
-    capital: str  # the municipality standing for the province's coordinates
+    capital: str  # the seat: the municipality standing for the province's coordinates
 
 
 class Area(Named):
@@ -194,6 +194,16 @@ class MarketPack(BaseModel):
         unknown = sorted(set(self.region_names) - place_keys())
         if unknown:
             raise ValueError(f"region_names names no country or region wwft knows: {', '.join(unknown)}")
+        return self
+
+    @model_validator(mode="after")
+    def _seats_are_municipalities(self) -> "MarketPack":
+        municipalities = {(m.name, m.province) for m in self.municipalities}
+        missing = sorted(
+            code for code, p in self.provinces.items() if (p.capital, code) not in municipalities
+        )
+        if missing:
+            raise ValueError(f"provinces whose capital is not among the municipalities: {', '.join(missing)}")
         return self
 
     def family_ids(self) -> list[str]:
@@ -332,7 +342,7 @@ def _place(name: str, pack: MarketPack) -> Place | None:
     return next((p for p in pack.places if wanted in {normalize(n) for n in p.names()}), None)
 
 
-def _foreign_parts(location: str, packs: list[MarketPack]) -> list[str] | None:
+def place_parts(location: str, packs: list[MarketPack]) -> list[str] | None:
     """The parts of a location that are not country names; None for a blank one."""
     country = {normalize(name) for pack in packs for name in pack.country_names}
     parts = location_parts(location)
@@ -341,7 +351,7 @@ def _foreign_parts(location: str, packs: list[MarketPack]) -> list[str] | None:
 
 def _places(location: str, pack: MarketPack) -> list[Place] | None:
     """The places a location names once country names are dropped; None unless every part resolves."""
-    parts = _foreign_parts(location, [pack])
+    parts = place_parts(location, [pack])
     places = [_place(part, pack) for part in parts or []]
     return None if parts is None or None in places else [place for place in places if place]
 
@@ -359,7 +369,7 @@ def markets_for(locations: list[str], packs: list[MarketPack]) -> dict[str, list
 
 def wanted_locations(locations: list[str], packs: list[MarketPack]) -> list[str]:
     """The non-blank locations; none at all when one of them is just a country (the whole market)."""
-    parts = {where: rest for where in locations if (rest := _foreign_parts(where, packs)) is not None}
+    parts = {where: rest for where in locations if (rest := place_parts(where, packs)) is not None}
     return list(parts) if all(parts.values()) else []
 
 

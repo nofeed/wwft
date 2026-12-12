@@ -1,6 +1,6 @@
 import pytest
 
-from wwft.packs import load_packs
+from wwft.packs import Area, load_packs
 from wwft.packs.localities import Gazetteer
 
 
@@ -21,8 +21,17 @@ def test_the_pack_ships_every_comune_with_province_and_coordinates():
 def test_every_province_stands_at_its_capital(italy_places):
     (pack,) = load_packs(["it"])
     for code, province in pack.provinces.items():
-        found = italy_places.locate(f"{province.capital} ({code})")
-        assert found and found.kind == "municipality" and found.provinces == [code]
+        capital = italy_places.locate(f"{province.capital} ({code})")
+        found = italy_places.locate(f"provincia di {province.capital} ({code})")
+        assert capital and capital.kind == "municipality" and capital.provinces == [code]
+        assert found and (found.kind, found.provinces) == ("province", [code])
+        assert (found.lat, found.lon) == (capital.lat, capital.lon)
+
+
+@pytest.mark.parametrize(("province", "seat"), [("Forlì-Cesena", "Forlì"), ("Massa-Carrara", "Massa")])
+def test_a_province_with_two_capitals_stands_at_its_seat(italy_places, province, seat):
+    found, capital = italy_places.locate(province), italy_places.locate(seat)
+    assert found and capital and (found.lat, found.lon) == (capital.lat, capital.lon)
 
 
 @pytest.mark.parametrize(
@@ -46,11 +55,17 @@ def test_a_job_in_sesto_san_giovanni_is_in_the_milan_area(italy_places, location
     [
         ("Milan, Italy", ("Milano", "municipality", ["MI"])),  # the pack's English names
         ("Bozen", ("Bolzano", "municipality", ["BZ"])),  # the other official language
-        ("Brianza", ("Brianza", "area", ["MB"])),
+        ("Brianza", ("Brianza", "area", ["MB", "LC", "CO"])),
+        ("Brianza (LC)", ("Brianza", "area", ["MB", "LC", "CO"])),
+        ("Monza Brianza", ("Monza e Brianza", "area", ["MB"])),
         ("Hinterland milanese", ("hinterland milanese", "area", ["MI"])),
         ("Bergamo e provincia", ("Bergamo", "province", ["BG"])),
+        ("provincia di Bergamo", ("Bergamo", "province", ["BG"])),
         ("Monza e della Brianza", ("Monza e della Brianza", "province", ["MB"])),
         ("Castro (LE)", ("Castro", "municipality", ["LE"])),
+        ("castro (le)", ("Castro", "municipality", ["LE"])),
+        ("Castro, Lecce", ("Castro", "municipality", ["LE"])),  # the other part tells homonyms apart
+        ("Livo, Trento, Italia", ("Livo", "municipality", ["TN"])),
     ],
 )
 def test_names_areas_and_provinces(italy_places, location, expected):
@@ -64,8 +79,20 @@ def test_an_area_stands_at_its_first_provinces_capital(italy_places):
 
 
 @pytest.mark.parametrize(
-    "location", ["Castro", "Castro (MI)", "Lombardia", "Remote", "zona Navigli", "Atlantide e provincia", ""]
-)
+    "location",
+    [
+        "Castro", "Castro e provincia", "Castro (MI)", "Bergamo (MI)", "Brianza (BG)", "Lombardia", "Remote",
+        "zona Navigli", "Atlantide e provincia", "", "Venice, CA", "Naples, FL", "Florence, Alabama, USA",
+        "Hybrid - Milano",
+    ],
+)  # fmt: skip
 def test_no_guess(italy_places, location):
-    """A name two provinces share, a region, or no place at all resolves to nothing."""
+    """A homonym, a code that doesn't match, a region, a foreign place or an unknown part: nothing."""
     assert italy_places.locate(location) is None
+
+
+def test_a_homonym_never_falls_back_to_an_area_of_the_same_name():
+    (pack,) = load_packs(["it"])
+    castro = Area(name="Castro", provinces=["MI"])
+    places = Gazetteer([pack.model_copy(update={"areas": [*pack.areas, castro]})])
+    assert places.locate("Castro") is None

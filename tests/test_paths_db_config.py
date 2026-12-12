@@ -3,13 +3,18 @@ import os
 import sqlite3
 import stat
 from contextlib import closing
+from importlib import import_module
 
 import pytest
 
 from wwft import config, db
 from wwft.budget import last_fetch
+from wwft.companies import legal_forms
+from wwft.jobs import dedupe_key, gender_forms
+from wwft.packs import installed_packs, load_packs
 from wwft.paths import resolve_paths
 from wwft.settings import current, mark_setup_complete, unreported_changes, write_preference
+from wwft.sources import Job
 
 
 def test_wwft_home_overrides_all_three_folders(wwft_home):
@@ -321,26 +326,51 @@ def test_stored_greenhouse_and_workable_jobs_keep_only_a_stated_posting_date(mon
     conn.close()
 
 
+SALES = "acme|sales manager | milano|milano"  # what a fetch keys "Sales Manager | Milano" at Acme, Milano
+
+
 @pytest.mark.parametrize(
-    ("markets", "keys"), [(["it"], ["acme|sviluppatore backend|milano", "x:1"]), (["zz"], None)]
+    ("markets", "keys", "notices"),
+    [
+        (["it"], ["acme|sviluppatore backend|milano", SALES, "x:1"], {"jobs.merged_titles": 1}),
+        (["zz"], None, {}),
+    ],
 )
-def test_dedupe_keys_drop_title_gender_forms(monkeypatch, markets, keys):
+def test_dedupe_keys_drop_title_gender_forms(monkeypatch, markets, keys, notices):
     paths = resolve_paths()
     every = db.migrations()
     monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] < 450])
     conn = db.open_db(paths)
-    old = ["acme|sviluppatore/a backend|milano", "acme|sviluppatore backend (m/f)|milano", "x:1"]
+    jobs = [
+        ("acme|sviluppatore/a backend|milano", "Sviluppatore/a backend", "Acme"),
+        ("acme|sviluppatore backend (m/f)|milano", "Sviluppatore backend (m/f)", "Acme"),
+        (SALES, "Sales Manager | Milano", "Acme S.p.A."),
+        ("x:1", "Sviluppatore/a", None),
+    ]
     with conn:
         write_preference(conn, "markets", markets, "user", None)
-        for at, (key, company) in enumerate(zip(old, ["Acme", "Acme", None], strict=True)):
-            conn.execute(
+        for at, (key, title, company) in enumerate(jobs):
+            job_id = conn.execute(
                 "INSERT INTO jobs (dedupe_key, title, company, remote, description, first_seen_at, "
-                "last_seen_at) VALUES (?, 'Sviluppatore/a backend', ?, 'unknown', '', ?, ?)",
-                (key, company, str(at), str(at)),
+                "last_seen_at) VALUES (?, ?, ?, 'unknown', '', ?, ?)",
+                (key, title, company, str(at), str(at)),
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO job_sources (job_id, source, source_id, scope, url, raw, fields, first_seen_at, "
+                "last_seen_at) VALUES (?, 'x', ?, 'it', 'https://x/1', '{}', ?, 't', 't')",
+                (job_id, str(at), json.dumps({"location": "Milano, Lombardia"})),
             )
     conn.close()
     monkeypatch.setattr(db, "migrations", lambda: every)
     conn = db.open_db(paths)
+    stored = [r[0] for r in conn.execute("SELECT dedupe_key FROM jobs ORDER BY id")]
     # An unknown market is a pack error: the keys stay as they were.
-    assert [r[0] for r in conn.execute("SELECT dedupe_key FROM jobs ORDER BY id")] == (keys or old)
+    assert stored == (keys or [key for key, _, _ in jobs])
+    fetched = Job(source="x", source_id="2", url="https://x/2", title="Sales Manager | Milano",
+                  company="Acme S.p.A.", location="Milano, Lombardia")  # fmt: skip
+    assert dedupe_key(fetched, legal_forms(load_packs(["it"])), gender_forms(installed_packs())) == SALES
+    assert db.pop_notices(conn) == notices
+    with conn:
+        import_module("wwft.migrations.0450_gender_free_titles").migrate(conn)
+    assert [r[0] for r in conn.execute("SELECT dedupe_key FROM jobs ORDER BY id")] == stored
     conn.close()

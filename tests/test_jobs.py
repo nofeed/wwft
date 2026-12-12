@@ -276,8 +276,11 @@ def test_title_gender_forms_do_not_tell_jobs_apart(title):
     ("title", "expected"),
     [
         ("Dottore/essa commercialista", "dottore commercialista"),
+        ("Commesso/a, part time", "commesso, part time"),
         ("Sales/Account Manager", "sales/account manager"),
         ("Frontend/Angular developer", "frontend/angular developer"),
+        ("Operaio 3/A", "operaio 3/a"),
+        ("Data/A.I. Engineer", "data/a.i. engineer"),
     ],
 )
 def test_only_whole_gender_forms_are_dropped(title, expected):

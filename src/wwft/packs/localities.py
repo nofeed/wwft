@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from wwft.claims import normalize
-from wwft.packs import Area, MarketPack, Municipality, location_parts, pack_place_name
+from wwft.packs import Area, MarketPack, Municipality, place_parts
 
 _PROVINCE_CODE = re.compile(r"\(\s*([A-Za-z]{2})\s*\)")  # "Castro (BG)"
 
@@ -24,6 +24,16 @@ def _templates(phrases: list[str]) -> list[re.Pattern[str]]:
     return [re.compile(re.escape(normalize(phrase)).replace(r"\{place\}", "(.+)")) for phrase in phrases]
 
 
+def _municipality(municipality: Municipality) -> Locality:
+    return Locality(
+        name=municipality.name,
+        kind="municipality",
+        provinces=[municipality.province],
+        lat=municipality.lat,
+        lon=municipality.lon,
+    )
+
+
 class _PackPlaces:
     def __init__(self, pack: MarketPack) -> None:
         self.pack = pack
@@ -33,37 +43,49 @@ class _PackPlaces:
                 self.municipalities.setdefault(normalize(name), []).append(municipality)
         self.areas = {normalize(name): area for area in pack.areas for name in area.names()}
         self.provinces = {normalize(province.name): code for code, province in pack.provinces.items()}
+        # The pack's own spelling of its places (Milan -> Milano); its regions are places too.
+        self.spelling = {
+            normalize(name): normalize(place.name) for place in pack.places for name in place.names()
+        }
         self.around = _templates(pack.area_phrases.around)
         self.widened = _templates(pack.area_phrases.province)
 
-    def find(self, part: str, code: str | None) -> Locality | None:
-        """A part of a location, with any area phrase ("zona X", "X e provincia") it is worded in."""
+    def locate(self, location: str, code: str | None) -> Locality | None:
+        """The first part naming a place; the others must be places too, and may only tell homonyms apart."""
+        parts = place_parts(location, [self.pack]) or []
+        named = [self._candidates(part) for part in parts]
+        if not all(found or part in self.spelling for part, found in zip(parts, named, strict=True)):
+            return None  # "Venice, CA" is not Venezia
+        at = next((i for i, found in enumerate(named) if found), None)
+        if at is None:
+            return None
+        found = [place for place in named[at] if code in (None, *place.provinces)]
+        if len(found) > 1:
+            around = {
+                c for i, other in enumerate(named) if i != at for place in other for c in place.provinces
+            }
+            found = [place for place in found if around & set(place.provinces)]
+        return found[0] if len(found) == 1 else None
+
+    def _candidates(self, part: str) -> list[Locality]:
+        """Every place a part may name, in any area wording ("zona X", "X e provincia")."""
         for pattern in self.around:
             if matched := pattern.fullmatch(part):
-                return self._named(matched[1], code)
+                return self._named(matched[1])
         for pattern in self.widened:
-            if (matched := pattern.fullmatch(part)) and (found := self._named(matched[1], code)):
-                return self._province(found.provinces[0])
-        return self._named(part, code)
+            if matched := pattern.fullmatch(part):
+                codes = dict.fromkeys(place.provinces[0] for place in self._named(matched[1]))
+                return [self._province(code) for code in codes]
+        return self._named(part)
 
-    def _named(self, name: str, code: str | None) -> Locality | None:
-        """A municipality first, then an area, then a province; a name several provinces share is none."""
-        wanted = normalize(pack_place_name(name, [self.pack])[0])  # the pack's own spelling: Milan -> Milano
-        found = [m for m in self.municipalities.get(wanted, []) if code in (None, m.province)]
-        if len(found) == 1:
-            (municipality,) = found
-            return Locality(
-                name=municipality.name,
-                kind="municipality",
-                provinces=[municipality.province],
-                lat=municipality.lat,
-                lon=municipality.lon,
-            )
-        if found:
-            return None
+    def _named(self, name: str) -> list[Locality]:
+        """Municipalities first, then an area, then a province."""
+        wanted = self.spelling.get(name, name)
+        if wanted in self.municipalities:
+            return [_municipality(m) for m in self.municipalities[wanted]]
         if wanted in self.areas:
-            return self._area(self.areas[wanted])
-        return self._province(self.provinces[wanted]) if wanted in self.provinces else None
+            return [self._area(self.areas[wanted])]
+        return [self._province(self.provinces[wanted])] if wanted in self.provinces else []
 
     def _capital(self, code: str) -> Municipality:
         name = normalize(self.pack.provinces[code].capital)
@@ -88,11 +110,10 @@ class Gazetteer:
         self._packs = [_PackPlaces(pack) for pack in packs]
 
     def locate(self, location: str) -> Locality | None:
-        """The first part of a location that names one place ("Sesto San Giovanni (MI), Italia")."""
+        """The place a location names ("Sesto San Giovanni (MI), Italia"); None unless exactly one.
+
+        A "(XX)" province code must match; a homonym needs a code or another part naming its province.
+        """
         hint = _PROVINCE_CODE.search(location)
         code = hint[1].upper() if hint else None
-        for part in location_parts(location):
-            for places in self._packs:
-                if found := places.find(part, code):
-                    return found
-        return None
+        return next((found for places in self._packs if (found := places.locate(location, code))), None)
