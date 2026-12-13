@@ -126,6 +126,7 @@ class WorkModePhrases(BaseModel):
 
 
 SalaryPeriod = Literal["year", "month", "day", "hour"]
+Seniority = Literal["intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive"]
 
 
 class PayWords(BaseModel):
@@ -166,6 +167,8 @@ class RequirementWords(BaseModel):
     # What opens a list of examples ("ad esempio"), and words that address the candidate ("hai").
     examples: list[NonEmpty] = Field(default_factory=list)
     candidate_cues: list[NonEmpty] = Field(default_factory=list)
+    # Negators that cancel what follows them ("escluso").
+    negations: list[NonEmpty] = Field(default_factory=list)
     # A title word that names a developer role.
     title_roles: list[NonEmpty] = Field(default_factory=list)
 
@@ -198,7 +201,18 @@ class ProfileWords(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    intern: list[NonEmpty] = Field(default_factory=list)
+    # Title words that state a level; title role words and ad wording that only suggest one.
+    levels: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    roles: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    evidence: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    # Duty wording, read only in the duties and requirements parts ("coordinando una squadra di").
+    duties: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    # What comes before the level of whom the job reports to ("a riporto di").
+    reporting: list[NonEmpty] = Field(default_factory=list)
+    # Title phrases holding a level word that names no level ("quadro elettrico"), and assistant nouns: an
+    # assistant's title states no level.
+    not_levels: list[NonEmpty] = Field(default_factory=list)
+    assistants: list[NonEmpty] = Field(default_factory=list)
     level_labels: list[NonEmpty] = Field(default_factory=list)
     years: list[NonEmpty] = Field(default_factory=list)
     experience: list[NonEmpty] = Field(default_factory=list)

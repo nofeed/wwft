@@ -4,10 +4,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from wwft.packs import SalaryPeriod
+from wwft.packs import SalaryPeriod, Seniority
 
 Requirement = Literal["required", "desirable", "example", "unknown"]
-Seniority = Literal["intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive"]
 ContractType = Literal[
     "permanent", "fixed_term", "apprenticeship", "agency_temp", "internship", "freelance_vat",
     "collaboration", "on_call", "seasonal", "employee",
