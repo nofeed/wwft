@@ -13,6 +13,7 @@ import wwft
 from wwft import db, embeddings, messages, pipeline, scoring, search
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.eligibility import hiring_places
+from wwft.extraction import Extraction
 from wwft.extraction.models import ContractType
 from wwft.messages import Message, t
 from wwft.packs import Seniority
@@ -219,7 +220,7 @@ def _row_job(number):
         "id": number, "title": f"Job {number}", "company": None, "location": None, "remote": "remote",
         "remote_evidence": None, "salary_min": None, "salary_max": None, "currency": None,
         "posted_at": None, "updated_at": None, "first_seen_at": "2026-12-04T00:00:00+00:00", "listings": [],
-        "description": "x",
+        "description": "x", "extraction": Extraction(),
     }  # fmt: skip
 
 
@@ -310,7 +311,7 @@ def test_a_stage_registers_once_and_only_by_a_known_name(monkeypatch):
 
 def test_the_salary_floor_reason_keeps_its_text_and_gets_its_enum_code():
     judge = Judge(
-        SearchFilters(salary_min=50000), [], [], hiring_places([], {}), None, set(), date.today(), None
+        SearchFilters(salary_min=50000), [], [], hiring_places([], {}), None, set(), date.today(), None, None
     )
     job = _row_job(1) | {
         "remote": "onsite", "salary_max": 40000, "currency": "EUR", "disagree": [], "posted_at": None,

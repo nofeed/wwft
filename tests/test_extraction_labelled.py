@@ -1,7 +1,8 @@
+from collections import Counter
 from typing import get_args
 
 import pytest
-from support.labelled import PUBLIC, SCALARS, evaluate, job_of, load, report
+from support.labelled import PUBLIC, SCALARS, UNSTATED, evaluate, job_of, load, report
 
 from wwft.extraction import extract, listing_text
 from wwft.extraction.models import ContractType
@@ -19,6 +20,10 @@ CONTRACT_VALUE_MINIMUM = 5
 MEAN_MILLISECONDS = 250
 REQUIRED_LANGUAGE_PRECISION = 0.9  # the pass bar; measured 92%
 REQUIRED_LANGUAGE_MINIMUM = 30
+RESERVED_PRECISION = 0.95
+# Pass bar 11: 5 reserved and 5 open-also ads. Open-also is below it, so reserved_category is not measured
+# and the reserved set-aside ships as a flag (R2).
+RESERVED_MINIMUM = 5
 # Reported only: skills.requirement has no pass bar; payments a year and target pay have too few examples to
 # measure.
 REPORTED_ONLY = (
@@ -54,6 +59,14 @@ def test_a_required_language_is_right_nine_times_in_ten(scored):
     c = scored[2]["spoken_languages.required"]
     assert c.said >= REQUIRED_LANGUAGE_MINIMUM and c.labelled >= REQUIRED_LANGUAGE_MINIMUM
     assert c.precision >= REQUIRED_LANGUAGE_PRECISION, f"precision {c.precision:.0%}"
+
+
+def test_reserved_category_is_right_when_said(scored):
+    _, records, counts, _ = scored
+    kinds = Counter(r["labels"].get("reserved_category", UNSTATED)["value"] for r in records)
+    assert kinds["l68_art1"] + kinds["l68_art18"] >= RESERVED_MINIMUM
+    assert kinds["open_also"] < RESERVED_MINIMUM, "open-also is measured now: the set-aside can act (R2)"
+    assert counts["reserved_category"].precision >= RESERVED_PRECISION
 
 
 def test_no_value_without_its_quote_in_the_listing(scored):

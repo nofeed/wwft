@@ -1497,3 +1497,54 @@ def test_a_basis_word_counts_in_the_figures_clause_and_a_bare_label_only_before_
 @pytest.mark.parametrize("text", ["Orario fisso 9-18", "Peso netto 25 kg", "Telefono fisso 02 1234567"])
 def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
     assert run(text).salary is None
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "value", "quote"),
+    [
+        ("Claims Handler - Riservato iscritti ART.1 L. 68/99", "Ruolo.", "l68_art1", "Claims Handler"),
+        ("Front office - Categorie Protette ART 18", "Ruolo.", "l68_art18", "ART 18"),
+        ("Magazziniere", "Requisiti:\n- Appartenenza alle categorie protette L.68/99", "l68_art1", "L.68/99"),
+        (
+            "Tecnico IT",
+            "La ricerca è rivolta esclusivamente a candidati appartenenti alle Categorie Protette ai sensi "
+            "dell'art. 18 della Legge 68/99.",
+            "l68_art18",
+            "art. 18",
+        ),
+        (
+            "Impiegato",
+            "La ricerca è rivolta anche a candidati appartenenti alle categorie protette (L. 68/99).",
+            "open_also",
+            "rivolta anche a candidati appartenenti alle categorie protette",
+        ),
+        (
+            "Sustainability Manager (incl. prot. categories 68/99)",
+            "Role.",
+            "open_also",
+            "incl. prot. categories",
+        ),
+    ],
+)
+def test_a_post_reserved_for_the_protected_categories(title, description, value, quote):
+    found = run(description, title).reserved_category
+    assert found and found.value == value and quote in found.quote
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Le selezioni sono aperte a candidati di ogni età, genere, origine, disabilità.",
+        "La ricerca è rivolta anche a profili Junior.",
+        "Palestra riservata ai dipendenti. Ai sensi dell'art. 13 del Regolamento UE 2016/679.",
+    ],
+)
+def test_equal_opportunity_and_other_reserved_wording_state_no_reserved_category(description):
+    assert run(description, "Impiegato").reserved_category is None
+
+
+def test_one_reserved_mention_beats_an_open_also_one():
+    description = (
+        "Posizione aperta anche alle categorie protette.\nRequisiti: iscrizione alle categorie protette."
+    )
+    assert run(description).reserved_category.value == "l68_art1"

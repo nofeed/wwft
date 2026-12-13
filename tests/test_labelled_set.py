@@ -5,7 +5,7 @@ from typing import get_args
 
 import pytest
 
-from wwft.extraction.models import ContractType
+from wwft.extraction.models import ContractType, ReservedCategory
 
 DIR = Path(__file__).parent / "fixtures" / "labelled"
 PUBLIC = DIR / "listings.jsonl"
@@ -20,6 +20,10 @@ SCALAR = {
 }
 FIELDS = SCALAR | {"seniority_inferred", "contract_type", "skills", "spoken_languages", "sources_disagree"}
 CONTRACT_TYPES = set(get_args(ContractType))
+# One-value fields only some records label: working_time in the public set only, reserved_category where the
+# ad states it.
+OPTIONAL = {"working_time", "reserved_category"}
+RESERVED = set(get_args(ReservedCategory))
 CEFR = {"A1", "A2", "B1", "B2", "C1", "C2"}
 SALARY = {
     "min", "max", "currency", "period", "ral", "includes_variable", "pay_basis", "pay_basis_assumed",
@@ -50,8 +54,8 @@ def any_records(request: pytest.FixtureRequest) -> list[dict]:
 
 
 def scalars(labels: dict) -> set[str]:
-    """The one-value fields a record labels; working_time is in the public set only."""
-    return SCALAR | ({"working_time"} & set(labels))
+    """The one-value fields a record labels."""
+    return SCALAR | (OPTIONAL & set(labels))
 
 
 def quotes(record: dict) -> list[tuple[str, str | None]]:
@@ -107,8 +111,9 @@ def test_no_personal_name_in_public_urls(records: list[dict]) -> None:
 def test_schema(any_records: list[dict]) -> None:
     for record in any_records:
         labels = record["labels"]
-        # working_time is labelled in the public set only: the private files were renamed, not relabelled.
-        assert FIELDS <= set(labels) <= FIELDS | {"working_time"}, record["id"]
+        assert FIELDS <= set(labels) <= FIELDS | OPTIONAL, record["id"]
+        if "reserved_category" in labels:
+            assert labels["reserved_category"]["value"] in RESERVED, record["id"]
         for contract in labels["contract_type"]:
             assert set(contract) - {"agency_term"} == {"value", "quote"}, record["id"]
             assert contract["value"] in CONTRACT_TYPES, record["id"]

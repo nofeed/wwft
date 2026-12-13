@@ -1,6 +1,7 @@
 """search_jobs: plan which sources run, fetch them in parallel, filter locally, and say what was set aside."""
 
 import asyncio
+import dataclasses
 import json
 import logging
 import re
@@ -44,6 +45,7 @@ from wwft.rank import ACCEPTED_WORK_MODES, Commute
 from wwft.scoring import commute, score_stage
 from wwft.settings import (
     SETTINGS,
+    ProtectedCategory,
     SettingError,
     Store,
     active_packs,
@@ -304,6 +306,7 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
     return filters.model_copy(update=update), applied
 
 
+_RESERVED = frozenset({"l68_art1", "l68_art18"})  # "open_also" never restricts
 AD_TEXT_UNAVAILABLE = (
     "Not checked: {source} shares only a summary of this ad, so spoken languages, experience, stack and "
     "seniority were not checked. Open the ad to check."
@@ -320,6 +323,7 @@ class Judge:
     skills: set[str]
     today: date
     commute: Commute | None  # with it, a job within your commute is not outside your locations
+    protected_category: ProtectedCategory | None = dataclasses.field(repr=False)  # sensitive: never in a log
     respect_regions: bool = True  # off: a restricted region is shown, still flagged when unrecognised
 
     def verdict(self, job: dict[str, Any]) -> tuple[Message | None, list[Message]]:
@@ -338,6 +342,7 @@ class Judge:
             self._location,
             self._salary,
             self._age,
+            self._reserved,
         )
         for check in checks:
             reason = check(job, flags)
@@ -448,6 +453,26 @@ class Judge:
             return None
         old = date.fromisoformat(jobs.age_day(job)) < self.today - timedelta(days=days)
         return Message.of("job.too_old", "more than {days} days old", days=days) if old else None
+
+    def _reserved(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """Flag only (R2): the labelled set has too few open-also ads to measure the field, so a post
+        reserved for the protected categories is never set aside yet, even when your profile says no."""
+        found = job["extraction"].reserved_category
+        if not found or found.value not in _RESERVED or self.protected_category == "yes":
+            return None
+        if self.protected_category == "no":
+            flags.append(
+                Message.of("job.reserved_category", "reserved for the protected categories", found.quote)
+            )
+        else:
+            flags.append(
+                Message.of(
+                    "job.reserved_category_unknown",
+                    "reserved for the protected categories; your profile does not say",
+                    found.quote,
+                )
+            )
+        return None
 
 
 def _links(
@@ -651,6 +676,7 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
         set(current(store.conn, "skills") or []),
         date.today(),
         commute(store.conn, filters.locations, packs),
+        current(store.conn, "protected_category"),
         current(store.conn, "remote.respect_region_restrictions"),
     )
 

@@ -692,6 +692,38 @@
     ],
     "direct_hire": ["inserimento diretto in azienda", "assunzione diretta da parte dell'azienda cliente"]
   },
+  "reserved_words": {
+    "subject": [
+      "L. 68/99",
+      "L 68/99",
+      "L. 68/1999",
+      "Legge 68/99",
+      "Legge 68/1999",
+      "Legge n. 68/99",
+      "Legge n. 68/1999",
+      "Legge 68 del 1999",
+      "categorie protette",
+      "categoria protetta",
+      "protected categories",
+      "prot. categories"
+    ],
+    "open_also": [
+      "rivolta anche",
+      "rivolto anche",
+      "aperta anche",
+      "aperto anche",
+      "estesa anche",
+      "esteso anche",
+      "anche a candidati",
+      "anche ai candidati",
+      "anche a candidate",
+      "anche a persone",
+      "anche alle categorie",
+      "incl.",
+      "including"
+    ],
+    "article": ["art.", "art", "articolo"]
+  },
   "page_words": {
     "apply": ["candidati", "candidatura", "invia il cv", "invia il tuo cv", "candidati ora"],
     "closed": [
