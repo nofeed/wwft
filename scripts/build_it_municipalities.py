@@ -24,6 +24,7 @@ import urllib.request
 import zipfile
 from datetime import date
 from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree
 
 ELENCO_URL = "https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx"
@@ -44,12 +45,6 @@ COLUMNS = {
 }
 # Comuni created after the boundaries' date, and the comuni they merged (ISTAT, variazioni amministrative).
 MERGED = {"024129": ("024027", "024071")}  # Castegnero Nanto: Castegnero, Nanto (VI)
-
-# Provinces ISTAT flags several capitals for: the one wwft places the province at (its seat).
-SEATS = {
-    "FC": "Forlì", "PU": "Pesaro", "MS": "Massa", "BT": "Andria", "OT": "Olbia", "OG": "Tortolì",
-    "VS": "Sanluri", "CI": "Carbonia",
-}  # fmt: skip
 
 # ISTAT projects the whole country in UTM zone 32N on WGS84.
 A, F, K0, LON0 = 6378137.0, 1 / 298.257223563, 0.9996, math.radians(9.0)
@@ -155,7 +150,7 @@ def sheet_rows(xlsx: zipfile.ZipFile) -> list[dict[str, str]]:
 
 def build(elenco: zipfile.ZipFile, limiti: zipfile.ZipFile) -> dict[str, object]:
     shapes = boundaries(limiti)
-    provinces: dict[str, dict[str, str]] = {}
+    provinces: dict[str, dict[str, Any]] = {}
     municipalities = []
     for row in sheet_rows(elenco):
         code, name, other, province, capital, sigla = (row[COLUMNS[key]] for key in COLUMNS)
@@ -165,11 +160,9 @@ def build(elenco: zipfile.ZipFile, limiti: zipfile.ZipFile) -> dict[str, object]
         if other:
             entry["aliases"] = other.split("/")
         municipalities.append(entry)
-        known = provinces.setdefault(sigla, {"name": province})
-        if capital == "1" and SEATS.get(sigla, name) == name:
-            if "capital" in known:
-                raise ValueError(f"{sigla} has several capitals; name its seat in SEATS")
-            known["capital"] = name
+        known = provinces.setdefault(sigla, {"name": province, "capitals": []})
+        if capital == "1":
+            known["capitals"].append(name)
     if shapes:
         print(f"absorbed into other comuni since the boundaries' date: {', '.join(sorted(shapes))}")
     source = (
