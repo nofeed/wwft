@@ -1260,3 +1260,58 @@ def test_a_newer_no_response_item_for_the_same_application_retires_the_older_one
     learning.confirm_learning(ready, second["id"])
     assert [r["status"] for r in learning.list_learned(ready.conn, None, None)] == ["reverted", "active"]
     assert [r["id"] for r in learning.revert_learning(ready, "all")] == [second["id"]]
+
+
+def _age(store, application_id, days):
+    from datetime import date, timedelta
+
+    day = (date.today() - timedelta(days=days)).isoformat()
+    store.conn.execute(
+        "UPDATE application_events SET date = ? WHERE application_id = ?", (day, application_id)
+    )
+    store.conn.commit()
+
+
+async def test_a_status_other_than_applied_given_at_create_is_dated_today(ready):
+    from datetime import date
+
+    _job_with_listing(ready, 1, "Milano")
+    applications.track(ready, TrackApplication(job_id=1, applied_at=date(2026, 1, 5), status="rejected"))
+    (job,) = await _stage(ready, [_job(1, title="Dev")])
+    assert job.set_aside.code == f"job.{ReasonCode.ALREADY_REJECTED}"
+    _quiet(ready, 90, company="Beta", title="Ops", status="interviewing")
+    assert learning.list_learned(ready.conn, None, None) == []
+    table = "| Company | Role | Date | Status |\n|---|---|---|---|\n| Gamma | Dev | 2026-01-05 | rejected |\n"
+    history.import_history(ready, table)
+    (imported,) = [a for a in applications.load_applications(ready.conn) if a["company"] == "Gamma"]
+    assert imported["applied_at"] == "2026-01-05" and imported["status_since"] == date.today().isoformat()
+
+
+@pytest.mark.parametrize("status", ["screening", "interviewing"])
+def test_a_quiet_application_in_screening_or_interviewing_gets_a_proposal_and_undo_restores_it(ready, status):
+    app_id = _quiet(ready, 0, company="Acme", title="Dev", status=status)
+    _age(ready, app_id, 30)
+    (item,) = learning.list_learned(ready.conn, None, None)
+    assert item["what"] == f'set application {app_id} ("Dev") from {status} to no_response'
+    learning.confirm_learning(ready, item["id"])
+    learning.revert_learning(ready, item["id"])
+    assert applications.get_application(ready.conn, app_id)["current_status"] == status
+
+
+def test_a_recent_note_on_an_old_application_blocks_the_proposal(ready):
+    app_id = _quiet(ready, 60, company="Acme", title="Dev")
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", note="sent a follow-up"))
+    assert applications.get_application(ready.conn, app_id)["history"][-1]["note"] == "sent a follow-up"
+    assert learning.list_learned(ready.conn, None, None) == []
+
+
+def test_a_note_after_the_proposal_makes_it_stale_and_the_next_proposal_replaces_it(ready):
+    app_id = _quiet(ready, 30, company="Acme", title="Dev")
+    (old,) = learning.list_learned(ready.conn, None, None)
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", note="still waiting"))
+    with pytest.raises(SettingError, match=f"application {app_id} has changed since"):
+        learning.confirm_learning(ready, old["id"])
+    _age(ready, app_id, 31)  # the note's day, now a month old
+    (new,) = learning.list_learned(ready.conn, None, None)
+    assert new["evidence"]["last_update"] != old["evidence"]["last_update"] and new["status"] == "proposed"
+    assert learning.confirm_learning(ready, new["id"])["status"] == "active"

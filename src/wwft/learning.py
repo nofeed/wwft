@@ -169,6 +169,12 @@ def _propose_no_response(conn: sqlite3.Connection) -> None:
         if app["current_status"] in WAITING and app["updated_at"] <= quiet:
             payload = {"application_id": app["id"], "title": app["title"], "was": app["current_status"]}
             evidence = {"last_update": app["updated_at"], "no_response_days": days}
+            conn.execute(  # a pending proposal from before the application's last update is stale
+                "DELETE FROM learned_rules WHERE kind = 'application_status' AND status = 'proposed' "
+                "AND json_extract(payload, '$.application_id') = ? "
+                "AND json_extract(evidence, '$.last_update') != ?",
+                (app["id"], app["updated_at"]),
+            )
             _propose(conn, "application_status", payload | {"status": "no_response"}, evidence)
 
 
@@ -191,9 +197,8 @@ def _replaced(conn: sqlite3.Connection, row: sqlite3.Row, *paths: str) -> bool:
     )
 
 
-def _application_status(conn: sqlite3.Connection, payload: dict[str, Any]) -> str:
-    row = conn.execute("SELECT current_status FROM applications WHERE id = ?", (payload["application_id"],))
-    return str(row.fetchone()["current_status"])
+def _application(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
+    return next(app for app in load_applications(conn) if app["id"] == payload["application_id"])
 
 
 def _status(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
@@ -213,7 +218,7 @@ def _status(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
             and not _replaced(conn, row, "$.setting", "$.value")
         )
     elif row["kind"] == "application_status":
-        live = _application_status(conn, payload) == payload["status"] and not _replaced(
+        live = _application(conn, payload)["current_status"] == payload["status"] and not _replaced(
             conn, row, "$.application_id"
         )
     else:
@@ -259,7 +264,8 @@ def _apply(store: Store, row: sqlite3.Row) -> None:
         lists.apply_list_change(store.conn, lists.ListChange.model_validate(payload), "learned", row["id"])
         return
     if row["kind"] == "application_status":
-        if _application_status(store.conn, payload) != payload["was"]:
+        app, evidence = _application(store.conn, payload), json.loads(row["evidence"])
+        if (app["current_status"], app["updated_at"]) != (payload["was"], evidence["last_update"]):
             message = "application {id} has changed since this was proposed"
             raise SettingError(t("learned.stale_application", message, id=payload["application_id"]))
         set_status(store.conn, payload["application_id"], status=payload["status"], source="learned")

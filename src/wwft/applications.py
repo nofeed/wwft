@@ -325,7 +325,9 @@ def create_application(conn: sqlite3.Connection, row: dict[str, Any], note: str 
     marks = ", ".join("?" * len(row))
     cursor = conn.execute(f"INSERT INTO applications ({', '.join(row)}) VALUES ({marks})", list(row.values()))
     application_id = inserted_id(cursor)
-    set_status(conn, application_id, status=row["current_status"], note=note, date=row.get("applied_at"))
+    status = row["current_status"]  # any status but applied is news of today, not of the applied date
+    day = row.get("applied_at") if status == "applied" else None
+    set_status(conn, application_id, status=status, note=note, date=day)
     return application_id
 
 
