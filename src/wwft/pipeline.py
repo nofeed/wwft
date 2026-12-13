@@ -64,9 +64,9 @@ def stage(name: str) -> Callable[[Stage], Stage]:
     return register
 
 
-async def run(ctx: PipelineContext) -> list[Candidate]:
+async def run(ctx: PipelineContext, names: tuple[str, ...] = STAGE_ORDER) -> list[Candidate]:
     candidates: list[Candidate] = []
-    for name in STAGE_ORDER:
+    for name in names:
         candidates = await STAGES[name](candidates, ctx)
     return candidates
 

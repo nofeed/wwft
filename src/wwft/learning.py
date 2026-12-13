@@ -39,7 +39,7 @@ def _floor_above(conn: sqlite3.Connection) -> tuple[dict[str, Any], list[int]] |
     """A higher floor, for the layer the floor in effect comes from, and the jobs behind it: once three jobs
     refused as too low within 90 days paid at or above the floor (same currency), just above the lowest upper
     figure, up to the next thousand."""
-    layer, floor = resolve(conn, "salary_floor")
+    layer, floor, _ = resolve(conn, "salary_floor")
     if not floor:
         return None
     since = (datetime.now(UTC) - FLOOR_WINDOW).isoformat()
