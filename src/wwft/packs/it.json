@@ -1,6 +1,6 @@
 {
   "id": "it",
-  "version": 5,
+  "version": 6,
   "name": "Italy",
   "country": "IT",
   "country_names": [
@@ -27,7 +27,9 @@
       "compenso",
       "tariffa",
       "retributivo",
-      "retributiva"
+      "retributiva",
+      "lordo annuo",
+      "netto mensile"
     ],
     "lead": [
       "tra",
@@ -39,11 +41,29 @@
       "intorno ai",
       "intorno a",
       "commisurato all'esperienza",
-      "commisurata all'esperienza"
+      "commisurata all'esperienza",
+      "circa",
+      "indicativa",
+      "indicativo",
+      "indicativamente",
+      "a partire",
+      "oraria",
+      "pari a",
+      "ca.",
+      "d'ingresso",
+      "d’ingresso",
+      "lordo",
+      "lorda",
+      "netto",
+      "netta",
+      "annuo",
+      "annua",
+      "mensile"
     ],
     "joins": [
       "a",
-      "e"
+      "e",
+      "e i"
     ],
     "open_min": [
       "da"
@@ -69,16 +89,24 @@
       "year": [
         "all'anno",
         "annui",
-        "annuo"
+        "annuo",
+        "/anno"
       ],
       "hour": [
         "all'ora",
-        "/ora"
+        "all’ora",
+        "/ora",
+        "/ ora",
+        "l'ora",
+        "l’ora",
+        "orari",
+        "orarie"
       ],
       "month": [
         "al mese",
         "mensile",
-        "mensili"
+        "mensili",
+        "/mese"
       ],
       "day": [
         "al giorno",
@@ -91,19 +119,116 @@
         "annua",
         "annuale"
       ],
+      "month": [
+        "mensile"
+      ],
       "day": [
-        "tariffa giornaliera"
+        "tariffa giornaliera",
+        "giornaliero",
+        "giornaliera"
       ],
       "hour": [
-        "tariffa oraria"
+        "tariffa oraria",
+        "paga oraria"
       ]
     },
+    "period_attached": {
+      "hour": [
+        "ora"
+      ]
+    },
+    "thousands": [
+      "mila"
+    ],
     "not_pay_after": [
-      "dipendenti"
+      "dipendenti",
+      "milioni",
+      "mensilità",
+      "mensilita",
+      "esima",
+      "di welfare",
+      "in welfare",
+      "di premio",
+      "in buoni"
     ],
     "not_pay_before": [
-      "fatturato"
-    ]
+      "fatturato",
+      "utile",
+      "margine",
+      "buoni pasto",
+      "buono pasto",
+      "ticket restaurant",
+      "welfare",
+      "premio di produzione",
+      "premio",
+      "L.",
+      "Legge",
+      "D.Lgs.",
+      "D.Lgs",
+      "D. Lgs.",
+      "DPR",
+      "art.",
+      "n."
+    ],
+    "target": [
+      "RAL + variabile",
+      "RAL più variabile",
+      "fisso + variabile",
+      "fisso più variabile",
+      "fisso + provvigioni",
+      "fisso più provvigioni",
+      "fisso e provvigioni"
+    ],
+    "stipend": [
+      "rimborso spese",
+      "indennità di tirocinio",
+      "indennità di stage",
+      "indennità di partecipazione",
+      "indennità mensile",
+      "borsa di studio"
+    ],
+    "internship": [
+      "tirocinio",
+      "tirocini",
+      "tirocinante",
+      "stagista",
+      "stage"
+    ],
+    "labels": [
+      "fisso",
+      "netto",
+      "netta",
+      "lordo",
+      "lorda"
+    ],
+    "freelance": [
+      "P.IVA",
+      "P. IVA",
+      "partita IVA"
+    ],
+    "payments": {
+      "12": [
+        "12 mensilità"
+      ],
+      "13": [
+        "13 mensilità",
+        "13ª mensilità",
+        "13° mensilità",
+        "13a mensilità",
+        "13esima",
+        "tredicesima",
+        "tredici mensilità"
+      ],
+      "14": [
+        "14 mensilità",
+        "14ª mensilità",
+        "14° mensilità",
+        "14a mensilità",
+        "14esima",
+        "quattordicesima",
+        "quattordici mensilità"
+      ]
+    }
   },
   "age_words": [
     "età"
@@ -185,6 +310,12 @@
       "sviluppatori",
       "sviluppatrice",
       "sviluppatrici"
+    ],
+    "negations": [
+      "escluso",
+      "esclusa",
+      "esclusi",
+      "escluse"
     ]
   },
   "language_words": {
@@ -244,19 +375,115 @@
     ]
   },
   "profile_words": {
-    "intern": [
-      "stage curriculare",
-      "stage extracurriculare",
-      "stage in",
-      "stage di",
-      "contratto di stage",
-      "in stage",
-      "stagista",
-      "tirocinio",
-      "tirocinante"
+    "levels": {
+      "intern": [
+        "stage curriculare",
+        "stage extracurriculare",
+        "stage in",
+        "stage di",
+        "contratto di stage",
+        "in stage",
+        "stagista",
+        "tirocinio",
+        "tirocinante"
+      ],
+      "entry": [
+        "neolaureato",
+        "neolaureata",
+        "neolaureati",
+        "neolaureate",
+        "prima esperienza"
+      ],
+      "manager": [
+        "quadro"
+      ],
+      "director": [
+        "direttore",
+        "direttrice",
+        "dirigente"
+      ],
+      "executive": [
+        "vicedirettore generale",
+        "direttore generale",
+        "direttrice generale",
+        "amministratore delegato",
+        "amministratrice delegata"
+      ]
+    },
+    "roles": {
+      "lead": [
+        "coordinatore",
+        "coordinatrice",
+        "capo reparto",
+        "capi reparto",
+        "caporeparto",
+        "capo cantiere",
+        "capi cantiere",
+        "capocantiere",
+        "capo turno",
+        "capi turno",
+        "capoturno",
+        "capo-reparto",
+        "capo-cantiere",
+        "capo-turno",
+        "supervisore",
+        "supervisora"
+      ],
+      "manager": [
+        "responsabile",
+        "direttore lavori",
+        "direttrice lavori",
+        "direttore dei lavori",
+        "direttore di cantiere",
+        "direttrice di cantiere",
+        "direttore punto vendita",
+        "direttrice punto vendita",
+        "direttore di sala",
+        "direttrice di sala",
+        "direttore d'orchestra",
+        "direttrice d'orchestra",
+        "vicedirettore",
+        "vicedirettrice",
+        "vice direttore",
+        "vice direttrice"
+      ]
+    },
+    "evidence": {
+      "entry": [
+        "alla prima esperienza",
+        "anche prima esperienza",
+        "neolaureato",
+        "neolaureata",
+        "neolaureati",
+        "neolaureate"
+      ]
+    },
+    "duties": {
+      "lead": [
+        "coordinando una squadra di",
+        "coordinando un team di",
+        "coordinare una squadra di",
+        "coordinare un team di",
+        "gestione di un team",
+        "guidare un team"
+      ]
+    },
+    "reporting": [
+      "riporta a",
+      "a riporto di"
+    ],
+    "not_levels": [
+      "quadro elettrico"
+    ],
+    "assistants": [
+      "assistente",
+      "segretaria",
+      "segretario"
     ],
     "level_labels": [
-      "livello"
+      "livello",
+      "livello di seniority",
+      "livello di esperienza"
     ],
     "years": [
       "anni",
@@ -448,8 +675,33 @@
     "Robert Walters",
     "Ali Professional",
     "Ali Lavoro",
-    "MCS"
+    "MCS",
+    "Openjob",
+    "Etjca",
+    "Orienta"
   ],
+  "agency_words": {
+    "authorisation": [
+      "Aut. Min.",
+      "Aut. Ministeriale",
+      "Autorizzazione Ministeriale",
+      "Albo Informatico delle Agenzie per il Lavoro",
+      "iscrizione all'Albo delle Agenzie",
+      "iscritta all'Albo delle Agenzie"
+    ],
+    "direct_hire": ["inserimento diretto in azienda", "assunzione diretta da parte dell'azienda cliente"]
+  },
+  "page_words": {
+    "apply": ["candidati", "candidatura", "invia il cv", "invia il tuo cv", "candidati ora"],
+    "closed": [
+      "posizione non più disponibile",
+      "offerta non più disponibile",
+      "annuncio non più disponibile",
+      "annuncio scaduto",
+      "posizione chiusa",
+      "selezione chiusa"
+    ]
+  },
   "remote_search_words": ["remoto", "remote", "telelavoro"],
   "work_mode_phrases": {
     "remote": [
@@ -592,6 +844,16 @@
     }
   ],
   "places_source": "ISTAT, Elenco dei comuni italiani (CC BY 4.0), regions and provincial capitals, fetched 2026-12-04; English names added by wwft",
+  "areas": [
+    {"name": "Brianza", "provinces": ["MB", "LC", "CO"]},
+    {"name": "Monza e Brianza", "aliases": ["Monza Brianza"], "provinces": ["MB"]},
+    {"name": "hinterland milanese", "aliases": ["hinterland di Milano", "Milano hinterland"], "provinces": ["MI"]}
+  ],
+  "area_phrases": {
+    "around": ["zona {place}"],
+    "province": ["{place} e provincia", "provincia di {place}"]
+  },
+  "title_gender_forms": ["/a", "/essa", "(m/f)", "(m/f/x)", "(m/w/d)", "(h/f)"],
   "places": [
     {
       "name": "Piemonte",

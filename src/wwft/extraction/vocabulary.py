@@ -7,12 +7,13 @@ a, un, solo, non, freelance) and the ad-language stopwords.
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from functools import cache
 from typing import NamedTuple
 
 from wwft.languages import LANGUAGES
 from wwft.packs import (
+    AgencyWords,
     ContractWords,
     LanguageWords,
     ProfileWords,
@@ -27,6 +28,8 @@ _OPTIONAL_WORDS = (
     r"preferably|ideally|desirable|optional|would be great|deseable|von vorteil|w[üu]nschenswert"
 )
 _REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
+_NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
+NEGATION_REACH = 40
 # Native-speaker wording, which counts as C2, and a CEFR level.
 _NATIVE = r"native(?: speaker)?|mother tongue|muttersprach\w*|langue maternelle|lengua materna|nativo"
 CEFR = r"[ABC][12]"
@@ -49,6 +52,11 @@ def any_of(words: Iterable[str]) -> str:
     return "|".join(re.escape(word) for word in words) or r"(?!)"
 
 
+def named_groups[K: str](groups: Mapping[K, str]) -> str:
+    """One named group per key, so a match's `lastgroup` says which key it found; none matching nothing."""
+    return "|".join(f"(?P<{key}>{words})" for key, words in groups.items()) or r"(?!)"
+
+
 class Vocabulary(NamedTuple):
     """Core's words with the installed packs' added, and the patterns several extractors share."""
 
@@ -57,10 +65,12 @@ class Vocabulary(NamedTuple):
     profile: ProfileWords
     contract: ContractWords
     resume: ResumeWords
+    agency: AgencyWords
     optional_words: str
     optional: re.Pattern[str]
     required_words: str
     native: str
+    negation: re.Pattern[str]  # a negator ending the text before a mention, in the same sentence
     required_start: re.Pattern[str]
     required_end: re.Pattern[str]
     # code: (name, the words that name it)
@@ -91,10 +101,15 @@ def vocabulary() -> Vocabulary:
         profile=union_words(ProfileWords(), *(pack.profile_words for pack in packs)),
         contract=union_words(ContractWords(), *(pack.contract_words for pack in packs)),
         resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
+        agency=union_words(AgencyWords(), *(pack.agency_words for pack in packs)),
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
         native=f"{_NATIVE}|{any_of(language.native)}",
+        negation=re.compile(
+            rf"(?s:.*)(?:{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))(?P<rest>[^.;\n]{{0,20}})$",
+            re.IGNORECASE,
+        ),
         required_start=re.compile(
             rf"\b(?:{_REQUIRED_START}|{any_of(requirement.required_headings)})\b", re.IGNORECASE
         ),
@@ -104,3 +119,8 @@ def vocabulary() -> Vocabulary:
         languages=languages,
         code_by_name={word: code for code, (_, words) in languages.items() for word in words},
     )
+
+
+def negator_before(text: str, start: int) -> re.Match[str] | None:
+    """The nearest negator ("not", "non", "escluso") shortly before a position, in its sentence."""
+    return vocabulary().negation.search(text[max(0, start - NEGATION_REACH) : start])

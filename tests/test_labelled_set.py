@@ -21,6 +21,11 @@ SCALAR = {
 FIELDS = SCALAR | {"seniority_inferred", "contract_type", "skills", "spoken_languages", "sources_disagree"}
 CONTRACT_TYPES = set(get_args(ContractType))
 CEFR = {"A1", "A2", "B1", "B2", "C1", "C2"}
+SALARY = {
+    "min", "max", "currency", "period", "ral", "includes_variable", "pay_basis", "pay_basis_assumed",
+    "payments_per_year",
+}  # fmt: skip
+PAY_BASES = {"employee_gross", "employee_net", "freelance_fee", "day_rate", "hourly", "stipend", None}
 NATIVE = re.compile(
     r"native|madrelingua|mother tongue|muttersprach|langue maternelle|lengua materna|nativo", re.I
 )
@@ -57,6 +62,10 @@ def quotes(record: dict) -> list[tuple[str, str | None]]:
     found += [("skills", item["quote"]) for item in labels["skills"]]
     found += [("spoken_languages", item["quote"]) for item in labels["spoken_languages"]]
     found += [("sources_disagree", q) for item in labels["sources_disagree"] for q in item["quotes"]]
+    salary = labels["salary"]
+    found += [
+        ("salary", q) for q in (salary.get("payments_quote"), salary.get("target", {}).get("quote")) if q
+    ]
     return found
 
 
@@ -67,10 +76,20 @@ def test_size_and_mix(records: list[dict]) -> None:
     assert len({r["id"] for r in records}) == len(records)
 
 
+def test_the_italian_part_states_every_pay_form(records: list[dict]) -> None:
+    pay = [r["labels"]["salary"]["value"] for r in records if r["language"] == "IT"]
+    pay = [value for value in pay if value != "unknown"]
+    assert len(pay) >= 20
+    assert {"employee_net", "hourly", "day_rate", "stipend"} <= {value["pay_basis"] for value in pay}
+    assert any(value["payments_per_year"] == 14 for value in pay)
+    assert any(value["min"] is None for value in pay) and any(value["max"] is None for value in pay)
+
+
 def test_public_set_holds_only_employer_ats_listings_with_their_fetch_date(records: list[dict]) -> None:
     # Aggregator terms forbid republishing (source terms rulings, 10 Dec): their records stay private.
     assert {r["source"] for r in records} <= {"greenhouse", "lever", "workable"}
     assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["fetched"]) for r in records)
+    assert all("country" in r for r in records)
 
 
 def test_no_email_or_phone_in_public_set() -> None:
@@ -107,6 +126,10 @@ def test_schema(any_records: list[dict]) -> None:
         assert set(labels["seniority_inferred"]) == {"value", "quotes"}, record["id"]
         salary = labels["salary"]
         assert ("salary_doubtful" in salary) == (salary["value"] != "unknown"), record["id"]
+        if salary["value"] != "unknown":
+            assert set(salary["value"]) == SALARY, record["id"]
+            assert salary["value"]["pay_basis"] in PAY_BASES, record["id"]
+            assert bool(salary["payments_quote"]) == bool(salary["value"]["payments_per_year"]), record["id"]
 
 
 def test_the_public_set_labels_working_time(records: list[dict]) -> None:

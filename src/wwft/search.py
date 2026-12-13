@@ -12,13 +12,14 @@ from typing import Any, get_args
 
 import httpx
 
-from wwft import __version__, config, embeddings, jobs, pipeline, rank
-from wwft.budget import Budget, RecordingClient, last_fetch, latest_fetch, record_fetch
+from wwft import config, jobs, lists, pipeline, verify
+from wwft.budget import RecordingClient, last_fetch, latest_fetch, open_http, record_fetch, source_budget
 from wwft.claims import normalize
 from wwft.companies import legal_forms
 from wwft.contracts import ResultRow, SearchFilters
 from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
+from wwft.employers import Employer, ats_listings, employer_stage
 from wwft.extraction.stage import extract_stage
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
@@ -38,8 +39,9 @@ from wwft.packs import (
     wanted_locations,
     with_subfamilies,
 )
-from wwft.pipeline import Candidate, PipelineContext, set_aside_counts, stage
-from wwft.resume import latest_resume_text
+from wwft.pipeline import STAGE_ORDER, Candidate, PipelineContext, set_aside_counts, stage
+from wwft.rank import ACCEPTED_WORK_MODES, Commute
+from wwft.scoring import commute, score_stage
 from wwft.settings import (
     SETTINGS,
     SettingError,
@@ -47,6 +49,7 @@ from wwft.settings import (
     active_packs,
     current,
     unreported_changes,
+    watched_boards,
     work_mode_phrases,
 )
 from wwft.skills import display
@@ -70,10 +73,10 @@ from wwft.sources import (
 
 SOURCE_TIMEOUT_SECONDS = 10  # one request
 SOURCE_TOTAL_SECONDS = 20  # all of a source's requests: after it, an adapter returns what it has
-ACCEPTED_WORK_MODES = {"onsite": {"onsite", "hybrid"}, "remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
 COMPANY_BOARDS = "company boards"
 NO_COVERAGE = "no coverage declared"
 FILTER_FIELDS: tuple[Filter, ...] = get_args(Filter)
+SCORED = STAGE_ORDER[: STAGE_ORDER.index("score") + 1]  # match_job stops before verify
 log = logging.getLogger(__name__)
 
 
@@ -93,20 +96,13 @@ class Switches:
     companies: list[Company]
 
 
-def _companies(store: Store, packs: list[MarketPack]) -> list[Company]:
-    seeded = [company for pack in packs for company in pack.companies]
-    known = {(company.ats, company.slug) for company in seeded}
-    own = [ref.split(":", 1) for ref in current(store.conn, "sources.companies")]
-    return seeded + [Company(name=slug, ats=ats, slug=slug) for ats, slug in own if (ats, slug) not in known]
-
-
 def _switches(store: Store, packs: list[MarketPack]) -> Switches:
     return Switches(
         markets={pack.country.lower() for pack in packs},
         remote_market=current(store.conn, "remote") != "onsite",
         enabled=set(current(store.conn, "sources.enabled")),
         disabled=set(current(store.conn, "sources.disabled")),
-        companies=_companies(store, packs),
+        companies=watched_boards(store.conn, packs),
     )
 
 
@@ -190,6 +186,7 @@ class Context:
     query: SearchQuery
     phrases: WorkModePhrases
     legal_forms: frozenset[str]
+    gender_forms: re.Pattern[str]
     rate_limits: dict[str, float]
     max_wait: float
     active_filters: frozenset[str]
@@ -250,7 +247,7 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     interval = info.feed_interval
     if _is_fresh(interval, last_fetch(ctx.store.conn, info.id, task.scope)):
         return {"status": "cached"} | approximate
-    budget = Budget(ctx.store.conn, info.id, ctx.rate_limits.get(info.id, info.rate_limit_per_minute))
+    budget = source_budget(ctx.store.conn, info, ctx.rate_limits)
     wait = (budget.next_slot() - datetime.now(UTC)).total_seconds()
     if wait > ctx.max_wait:
         until = budget.next_slot().isoformat(timespec="seconds")
@@ -259,7 +256,7 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
         return {"status": served or "rate_limited", "until": until, "note": message} | approximate
     await asyncio.sleep(max(wait, 0))
     client = RecordingClient(ctx.http, budget, task.scope, SOURCE_TIMEOUT_SECONDS, SOURCE_TOTAL_SECONDS)
-    keys = {field: config.get_key(ctx.store.paths, info.id, field) or "" for field in info.key_fields}
+    keys = config.source_keys(ctx.store.paths, info.id, info.key_fields)
     try:
         listings, skipped = await _listings(task.adapter(keys, client), query, normalise, ctx.phrases)
     except RateLimited as exc:
@@ -271,7 +268,7 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
         # The type, never the message or a traceback: an HTTP error carries the request URL and its API key.
         code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
         return {"status": "failed", "error": type(exc).__name__ + (f" {code}" if code else "")}
-    keyed = [(jobs.dedupe_key(job, ctx.legal_forms), job) for job in listings]
+    keyed = [(jobs.dedupe_key(job, ctx.legal_forms, ctx.gender_forms), job) for job in listings]
     jobs.save_listings(ctx.store.conn, info, keyed, task.scope, started)
     status = "partial" if client.stopped_short else "ok"
     record_fetch(ctx.store.conn, info.id, task.scope, status, started)
@@ -322,6 +319,7 @@ class Judge:
     query_ids: set[int] | None
     skills: set[str]
     today: date
+    commute: Commute | None  # with it, a job within your commute is not outside your locations
     respect_regions: bool = True  # off: a restricted region is shown, still flagged when unrecognised
 
     def verdict(self, job: dict[str, Any]) -> tuple[Message | None, list[Message]]:
@@ -428,7 +426,8 @@ class Judge:
         named = any(
             re.search(rf"(?<!\w){re.escape(normalize(p))}(?!\w)", where) for p in self.filters.locations
         )
-        return None if named else Message.of("job.outside_locations", "outside your locations")
+        near = self.commute is not None and self.commute.reaches(job["location"])
+        return None if named or near else Message.of("job.outside_locations", "outside your locations")
 
     def _salary(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         top = job["salary_max"] or job["salary_min"]
@@ -449,6 +448,28 @@ class Judge:
             return None
         old = date.fromisoformat(jobs.age_day(job)) < self.today - timedelta(days=days)
         return Message.of("job.too_old", "more than {days} days old", days=days) if old else None
+
+
+def _links(
+    job: dict[str, Any], sources: dict[str, SourceInfo], names: dict[str, str]
+) -> list[dict[str, str]]:
+    """The employer's ATS posting first, as the link to apply; an aggregator is then where it was found."""
+    ats = [item for item, _ in ats_listings(job, sources)]
+    others = [item for item in job["listings"] if item not in ats]
+
+    def name(item: dict[str, Any]) -> str:
+        found = names.get(item["source"], item["source"])
+        return t("search.found_via", "found via {source}", source=found) if ats and item in others else found
+
+    return [{"name": name(item), "url": item["url"]} for item in ats + others]
+
+
+def _checked(job: dict[str, Any]) -> dict[str, Any]:
+    """The employer and verification fields; a stage still a pass-through leaves its part out."""
+    employer: Employer | None = job.get("employer")
+    if employer is None:
+        return {"company": job["company"]}
+    return verify.shown_fields(job.get("verification"), employer) | employer.shown_fields()
 
 
 def _row(
@@ -472,18 +493,14 @@ def _row(
     return {
         "id": job["id"],
         "title": job["title"],
-        "company": job["company"],
         "location": job["location"],
         "remote": job["remote"],
         "work_mode_evidence": job["remote_evidence"],
         "salary": salary,
         "date": jobs.dates(job, sources)[0].render(),
-        "sources": [
-            {"name": names.get(item["source"], item["source"]), "url": item["url"]}
-            for item in job["listings"]
-        ],
+        "sources": _links(job, sources, names),
         "flags": [flag.render() for flag in flags],
-    }
+    } | _checked(job)
 
 
 def _keywords(families: list[RoleFamily], filters: SearchFilters) -> list[str]:
@@ -500,47 +517,6 @@ def _check_families(filters: SearchFilters, families: list[RoleFamily]) -> None:
         raise SettingError(
             t("search.unknown_family", message, unknown=unknown, known=", ".join(sorted(known)))
         )
-
-
-async def _semantic(
-    store: Store, kept: list[dict[str, Any]], wanted: list[RoleFamily]
-) -> tuple[dict[int, float], dict[str, str]]:
-    """Closeness to your resume and, by title, to your own role families; each scaled within these results.
-
-    Titles alone place a job in a family far better than title plus description, where the opening
-    boilerplate drowns the role (tested on 213 real titles: 12 of 14 labelled ones right versus 1).
-    """
-    name = current(store.conn, "ranking.embedding_model")
-    text = latest_resume_text(store)
-    if name == embeddings.OFF or not text or not kept:
-        return {}, {"model": name, "semantic": "off" if name == embeddings.OFF else "no resume or no jobs"}
-    try:
-        resume = await asyncio.to_thread(embeddings.resume_vector, name, store.paths.cache_dir, text)
-        vectors = await embeddings.job_vectors(store.conn, name, store.paths.cache_dir, kept)
-        family_fit = await asyncio.to_thread(_family_fit, store, name, kept, wanted)
-    except embeddings.MODEL_ERRORS as exc:
-        return {}, {"model": name, "semantic": f"unavailable ({type(exc).__name__}): skills and date only"}
-    resume_fit = rank.scaled({job_id: float(vector @ resume) for job_id, vector in vectors.items()})
-    if not family_fit:
-        return resume_fit, {"model": name, "semantic": "on"}
-    return {job_id: (fit + family_fit[job_id]) / 2 for job_id, fit in resume_fit.items()}, {
-        "model": name,
-        "semantic": "on, with role-family fit",
-    }
-
-
-def _family_fit(
-    store: Store, name: str, kept: list[dict[str, Any]], wanted: list[RoleFamily]
-) -> dict[int, float]:
-    if not wanted:
-        return {}
-    family_vectors = embeddings.encode(
-        name, store.paths.cache_dir, [embeddings.family_text(f, name) for f in wanted]
-    )
-    passage = embeddings.passage_prefix(name)
-    titles = embeddings.encode(name, store.paths.cache_dir, [passage + job["title"] for job in kept])
-    closest = (titles @ family_vectors.T).max(axis=1)
-    return rank.scaled({job["id"]: float(fit) for job, fit in zip(kept, closest, strict=True)})
 
 
 def _markets_or_ask(store: Store) -> list[MarketPack]:
@@ -575,16 +551,14 @@ async def _fetch(
         posted_within_days=filters.posted_within_days,
         locations=where,
     )
-    headers = {"User-Agent": f"wwft/{__version__}"}
-    async with httpx.AsyncClient(
-        timeout=SOURCE_TIMEOUT_SECONDS, headers=headers, follow_redirects=True
-    ) as http:
+    async with open_http(SOURCE_TIMEOUT_SECONDS) as http:
         ctx = Context(
             store,
             http,
             query,
             work_mode_phrases(store.conn, packs),
             legal_forms(packs),
+            jobs.gender_forms(installed_packs()),
             current(store.conn, "sources.rate_limits"),
             current(store.conn, "sources.max_wait_seconds"),
             _active_filters(filters.model_copy(update={"locations": where})),
@@ -639,6 +613,9 @@ def _notices(store: Store) -> list[str]:
     if merged := found.get("jobs.merged"):
         message = "{count} duplicate jobs merged: names now match without accents"
         notices.append(t("notice.jobs_merged", message, count=merged))
+    if merged := found.get("jobs.merged_titles"):
+        message = "{count} duplicate jobs merged: job titles now match without gender forms (/a, (m/f))"
+        notices.append(t("notice.jobs_merged_titles", message, count=merged))
     if "work_rights.unset" in found and current(store.conn, "work_rights") is None:
         suggested = ",".join(found["work_rights.unset"]).upper()
         unset = "work_rights isn't set, so no remote job is set aside for region. "
@@ -647,6 +624,9 @@ def _notices(store: Store) -> list[str]:
         else:
             message = unset + "Set it, for example: wwft set work_rights {rights}"
         notices.append(t("notice.work_rights_unset", message, rights=suggested or "EU"))
+    if "lists.migrated" in found:
+        message = "Moved from your old settings into your blacklist: {values}. list_learned has the undo"
+        notices.append(t("notice.lists_migrated", message, values=", ".join(found["lists.migrated"])))
     return notices
 
 
@@ -670,6 +650,7 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
         jobs.matching_ids(store.conn, filters.query) | queried if filters.query.strip() else None,
         set(current(store.conn, "skills") or []),
         date.today(),
+        commute(store.conn, filters.locations, packs),
         current(store.conn, "remote.respect_region_restrictions"),
     )
 
@@ -680,7 +661,10 @@ async def _normalise(_: list[Candidate], ctx: PipelineContext) -> list[Candidate
     return [Candidate(job) for job in loaded]
 
 
+stage("employer")(employer_stage)
 stage("extract")(extract_stage)
+stage("lists")(lists.apply_lists)
+stage("verify")(verify.verify_stage)
 
 
 @stage("filters")
@@ -693,19 +677,7 @@ async def _filters(candidates: list[Candidate], ctx: PipelineContext) -> list[Ca
     return candidates
 
 
-@stage("score")
-async def _score(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
-    passed = [c for c in candidates if not c.set_aside]
-    wanted_ids = with_subfamilies(ctx.filters.role_families or [], ctx.families)
-    wanted = [family for family in ctx.families if family.id in wanted_ids]
-    # A lane replacing or wrapping this stage must still set ctx.ranking and each passed Candidate.score.
-    semantic, ctx.ranking = await _semantic(ctx.store, [c.job for c in passed], wanted)
-    for c in passed:
-        c.score = rank.score(
-            c.job, ctx.judge.skills, semantic.get(c.job["id"], rank.NEUTRAL), ctx.judge.today
-        )
-    passed.sort(key=lambda c: c.score["score"], reverse=True)  # stable: newest first among equal scores
-    return passed + [c for c in candidates if c.set_aside]
+stage("score")(score_stage)
 
 
 @stage("present")
@@ -731,15 +703,10 @@ async def run_search(store: Store, requested: SearchFilters) -> tuple[SearchFilt
     ids = set().union(*by_scope.values())
     searched = {key: infos[key[0]].filters_for(key[1]) for key in served}
     queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
-    ctx = PipelineContext(
-        store,
-        filters,
-        ids,
-        _judge(store, filters, packs, queried),
-        families,
-        infos,
-    )
+    ctx = PipelineContext(store, filters, ids, _judge(store, filters, packs, queried), families, infos)
     candidates = await pipeline.run(ctx)
+    if filters.sort == "date":  # after verify, which takes the top N by score
+        candidates.sort(key=lambda c: jobs.age_day(c.job), reverse=True)
     kept = [c.row.output() for c in candidates if c.row]
     body = {
         "jobs": kept,
@@ -763,3 +730,30 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
             search_id, start, body = _load_page(store, requested.cursor)
             return _page(search_id, start, requested.limit, body)
         return first_page(store, *await run_search(store, requested))
+
+
+async def scored(store: Store, ids: set[int]) -> list[Candidate]:
+    """Stored jobs through the pipeline up to the score, under your preferences and no query."""
+    with using(layers_for(store.conn, None)):
+        packs = _markets_or_ask(store)
+        prefill_skills(store)
+        filters, _ = _apply_preferences(store, SearchFilters())
+        judge = _judge(store, filters, packs, set())
+        ctx = PipelineContext(store, filters, ids, judge, all_families(packs), installed_infos())
+        return await pipeline.run(ctx, SCORED)
+
+
+async def match_job(store: Store, job_id: int) -> dict[str, Any]:
+    """One stored job scored under your preferences, with its red flags and why it would be set aside."""
+    found = await scored(store, {job_id})
+    if not found:
+        raise SettingError(t("match.no_job", "no job with id {job_id}", job_id=job_id))
+    (candidate,) = found
+    return {
+        "job_id": job_id,
+        "title": candidate.job["title"],
+        "company": candidate.job["company"],
+        **candidate.score,
+        "red_flags": [flag.render() for flag in candidate.flags],
+        "set_aside": candidate.set_aside.render() if candidate.set_aside else None,
+    }

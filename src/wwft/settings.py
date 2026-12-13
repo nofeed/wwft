@@ -27,6 +27,7 @@ from wwft.extraction.vocabulary import vocabulary
 from wwft.layers import ACTIVE, GLOBAL, LayerError, check_layer, field_key, split_key
 from wwft.messages import t
 from wwft.packs import (
+    Company,
     MarketPack,
     NonEmpty,
     PackError,
@@ -38,7 +39,7 @@ from wwft.packs import (
 from wwft.paths import Paths, resolve_paths
 from wwft.sources import discover_sources
 
-Source = Literal["resume", "user", "migration", "prefill", "undo"]
+Source = Literal["resume", "user", "migration", "prefill", "undo", "learned"]
 UNKNOWN = "unknown"
 REDACTED = "<redacted>"
 SET, NOT_SET = "set", "not set"
@@ -47,6 +48,8 @@ SETUP_DONE_KEY = "setup_completed_at"
 UNSEEN_SOURCES = ("migration", "prefill")
 
 Remote = Literal["onsite", "hybrid", "remote", "any"]
+# The verification categories a job is shown in, strongest first (04, Verification categories).
+ShownVerification = Literal["verified_ats", "verified_page", "likely_open", "unverifiable"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
 ProtectedCategory = Literal["yes", "no", "prefer_not_to_say"]
 Percent = Annotated[int, Field(ge=0, le=100)]
@@ -151,14 +154,18 @@ def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:
     return parse
 
 
-def _groups(how: str) -> Callable[[str], dict[str, list[str]]]:
-    """Parses "key: a, b; other: c" into lists per key; `how` says how to write it."""
+def groups(how: str) -> Callable[[str], dict[str, list[str]]]:
+    """Parses "key: a, b; other: c" into lists per key (a repeated key adds to its list); `how` says how to
+    write it."""
 
     def parse(text: str) -> dict[str, list[str]]:
         parts = [part.split(":", 1) for part in text.split(";") if part.strip()]
         if any(len(part) != 2 for part in parts):
             raise SettingError(how)
-        return {key.strip(): _items(words) for key, words in parts}
+        found: dict[str, list[str]] = {}
+        for key, words in parts:
+            found.setdefault(key.strip(), []).extend(_items(words))
+        return found
 
     return parse
 
@@ -209,6 +216,13 @@ DECLARED: tuple[Setting, ...] = (
         TypeAdapter(list[NonEmpty]),
         _items,
     ),
+    Setting(
+        "preferred_stack",
+        "languages or frameworks you prefer, best first, comma separated; they raise the score in that order",
+        TypeAdapter(list[NonEmpty]),
+        _items,
+        default=None,
+    ),
     Setting("locations", "cities or regions, comma separated", TypeAdapter(list[NonEmpty]), _items),
     Setting("remote", "onsite, hybrid, remote or any", TypeAdapter(Remote), str.strip),
     Setting(
@@ -222,7 +236,7 @@ DECLARED: tuple[Setting, ...] = (
         "remote.region_coverage",
         "countries a region in an ad covers, replacing wwft's own, e.g. eu: at, be, ch",
         TypeAdapter(dict[RegionId, list[CountryCode]]),
-        _groups("write countries per region, e.g. eu: at, be, ch; europe: it, gb"),
+        groups("write countries per region, e.g. eu: at, be, ch; europe: it, gb"),
         default={},
     ),
     Setting(
@@ -239,7 +253,6 @@ DECLARED: tuple[Setting, ...] = (
         TypeAdapter(list[SpokenLanguage]),
         _languages,
     ),
-    Setting("deal_breakers", "things to avoid, comma separated", TypeAdapter(list[NonEmpty]), _items),
     Setting(
         "work_rights",
         "where you can be hired without a permit: eu, eea or country codes, comma separated",
@@ -299,7 +312,7 @@ DECLARED: tuple[Setting, ...] = (
         "work_mode.phrases",
         "wording that marks a job remote or hybrid, replacing the market packs' lists",
         TypeAdapter(WorkModePhrases),
-        _groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
+        groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
         after=retag_jobs,
         default=None,
     ),
@@ -395,6 +408,27 @@ DECLARED: tuple[Setting, ...] = (
         _pairs(WEIGHTS_HOW),
         default={"skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10},
     ),
+    Setting(
+        "verify.top_n",
+        "how many of the best results each search verifies",
+        TypeAdapter(Annotated[int, Field(ge=0)]),
+        _number("verify.top_n", int),
+        default=20,
+    ),
+    Setting(
+        "min_verification",
+        "the weakest verification of a checked job: verified_ats, verified_page, likely_open, unverifiable",
+        TypeAdapter(ShownVerification),
+        str.strip,
+        default="unverifiable",
+    ),
+    Setting(
+        "verify.max_age_days",
+        "days after its first date a job no employer page confirms is probably closed",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        _number("verify.max_age_days", int),
+        default=60,
+    ),
     Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
     Setting("sources.adzuna.app_key", "Adzuna app key", TypeAdapter(NonEmpty), str.strip, secret=True),
 )
@@ -409,6 +443,12 @@ ALIASES = {
     "companies": "sources.companies",
 }
 PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
+# The profile (02): what save_profile and get_profile carry; the rest are search and app settings.
+PROFILE_FIELDS = (
+    "role_families", "skills", "preferred_stack", "locations", "remote", "work_rights", "salary_floor",
+    "part_time_floor", "spoken_languages", "protected_category", "driving_licence",
+    "own_car", "shifts_ok", "travel_ok",
+)  # fmt: skip
 
 
 def terminal_only(name: str) -> str:
@@ -444,6 +484,23 @@ def _check_model(name: str) -> None:
         )
 
 
+def _skill_ids(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(skills.canonical(value) for value in values))
+
+
+def _preferred_stack(values: list[str]) -> list[str]:
+    """Skill ids that can raise a score: known to the taxonomy and scored."""
+    ids, known = _skill_ids(values), skills.taxonomy()
+    unscored = [v for v in ids if v not in known or not known[v].scored]
+    if unscored:
+        message = "preferred_stack: {unscored} can never raise a score; use languages or frameworks"
+        raise SettingError(t("setting.preferred_unscored", message, unscored=", ".join(unscored)))
+    return ids
+
+
+SKILL_LISTS = {"skills": _skill_ids, "preferred_stack": _preferred_stack}
+
+
 def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
     spec = setting(name)
     name = spec.name
@@ -451,8 +508,8 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
         clean = spec.type.dump_python(spec.type.validate_python(value), mode="json")
     except ValidationError as exc:
         raise SettingError(f"invalid value for {name}: {exc.errors()[0]['msg']}") from exc
-    if name == "skills":
-        clean = list(dict.fromkeys(skills.canonical(value) for value in clean))
+    if name in SKILL_LISTS:
+        clean = SKILL_LISTS[name](clean)
     if name == "ranking.embedding_model" and clean != embeddings.OFF:
         _check_model(clean)
     if name == "markets":
@@ -504,6 +561,14 @@ def taxonomy_packs(conn: sqlite3.Connection) -> list[MarketPack]:
     return active_packs(conn) or installed_packs()
 
 
+def watched_boards(conn: sqlite3.Connection, packs: list[MarketPack]) -> list[Company]:
+    """The packs' seeded company boards, then your own (sources.companies)."""
+    seeded = [company for pack in packs for company in pack.companies]
+    known = {(company.ats, company.slug) for company in seeded}
+    own = [ref.split(":", 1) for ref in current(conn, "sources.companies")]
+    return seeded + [Company(name=slug, ats=ats, slug=slug) for ats, slug in own if (ats, slug) not in known]
+
+
 def work_mode_phrases(conn: sqlite3.Connection, packs: list[MarketPack]) -> WorkModePhrases:
     """Your own phrases, or else every active pack's, each phrase once."""
     own = current(conn, "work_mode.phrases")
@@ -515,17 +580,17 @@ def work_mode_phrases(conn: sqlite3.Connection, packs: list[MarketPack]) -> Work
     )
 
 
-def resolve(conn: sqlite3.Connection, name: str) -> tuple[str, Any]:
-    """The layer a setting's effective value comes from, and the value."""
+def resolve(conn: sqlite3.Connection, name: str) -> tuple[str, Any, str]:
+    """The layer a setting's effective value comes from, the value, and who set it (resume, user...)."""
     name = ALIASES.get(name, name)
     for layer in (*ACTIVE.get(), GLOBAL):
         row = conn.execute(
-            "SELECT value FROM preferences WHERE field = ?", (field_key(layer, name),)
+            "SELECT value, source FROM preferences WHERE field = ?", (field_key(layer, name),)
         ).fetchone()
         if row is not None and row["value"] is not None:
-            return layer, json.loads(row["value"])
+            return layer, json.loads(row["value"]), row["source"]
     default = setting(name).default
-    return ("default", default) if default is not NO_DEFAULT else (UNKNOWN, None)
+    return ("default", default, "default") if default is not NO_DEFAULT else (UNKNOWN, None, UNKNOWN)
 
 
 def current(conn: sqlite3.Connection, name: str) -> Any:
@@ -597,6 +662,14 @@ def set_setting(
 ) -> Change:
     """Validate and store one setting, logging the change; None marks it unknown again. `name` may carry a
     layer (`profile:italy/markets`); there None unsets the override, so the layer below shows through."""
+    with store.conn:
+        return apply_setting(store, name, value, source, evidence)
+
+
+def apply_setting(
+    store: Store, name: str, value: Any, source: Source, evidence: list[str] | None = None
+) -> Change:
+    """set_setting inside the caller's transaction, so other writes can commit or roll back with it."""
     layer, name = split_key(name)
     spec = setting(name)
     field = field_key(layer, spec.name)
@@ -604,13 +677,24 @@ def set_setting(
     if spec.secret and layer != GLOBAL:
         raise LayerError(t("layer.secret", "API keys are global: set {name} without a layer", name=spec.name))
     clean = None if value is None else validate(spec.name, value, store.conn)
-    with store.conn:
-        if spec.secret:
-            change_id = _set_secret(store, spec, clean, source)
-        else:
-            change_id = write_preference(store.conn, field, clean, source, evidence)
-        effect = spec.after(store.conn) if spec.after else {}
+    if spec.secret:
+        change_id = _set_secret(store, spec, clean, source)
+    else:
+        change_id = write_preference(store.conn, field, clean, source, evidence)
+    effect = spec.after(store.conn) if spec.after else {}
     return Change(field, spec.shown(clean), change_id, effect)
+
+
+def set_settings(store: Store, values: dict[str, Any], source: Source) -> dict[str, str]:
+    """Set each value on its own, never a sensitive one (the MCP paths); returns why any was refused."""
+    refused = {}
+    for name, value in values.items():
+        try:
+            refuse_sensitive(name)
+            set_setting(store, name, value, source)
+        except SettingError as exc:
+            refused[name] = str(exc)
+    return refused
 
 
 def undo_change(store: Store, change_id: int) -> Change:

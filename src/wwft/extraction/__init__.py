@@ -3,8 +3,9 @@
 from collections.abc import Mapping
 from typing import Any
 
-from wwft.extraction import contract, employer, profile, requirements, spoken, vocabulary
+from wwft.extraction import agency, contract, employer, profile, requirements, spoken, vocabulary
 from wwft.extraction import salary as pay
+from wwft.extraction.agency import agency_signals
 from wwft.extraction.contract import contract_type, conversion_prospect, hours_per_week, working_time
 from wwft.extraction.employer import employer_and_agency
 from wwft.extraction.language import ad_language
@@ -12,7 +13,7 @@ from wwft.extraction.models import Extraction
 from wwft.extraction.profile import experience, min_experience_years, seniority_inferred, seniority_stated
 from wwft.extraction.region import region_restriction
 from wwft.extraction.requirements import primary_stack, skills
-from wwft.extraction.salary import salary
+from wwft.extraction.salary import pay_country, salary
 from wwft.extraction.spoken import spoken_languages
 
 __all__ = ["Extraction", "clear_caches", "extract"]
@@ -22,6 +23,7 @@ def clear_caches() -> None:
     """Forget the words and patterns built from the installed packs; the next extraction reads them again."""
     for cached in (
         vocabulary.vocabulary,
+        agency._patterns,
         requirements._patterns,
         requirements._families,
         spoken._patterns,
@@ -73,17 +75,20 @@ def listing_text(job: Mapping[str, Any]) -> str:
 def extract(job: Mapping[str, Any]) -> Extraction:
     """Each field with the exact words it comes from, or nothing: a wrong value counts worse than none.
 
-    No reader sees the company line; the structured pay line is read only for the salary.
+    No reader sees the company line; the structured pay line is read only for the salary, whose basis may
+    follow the convention of the job's country.
     """
     title, description = job["title"], job["description"]
     text, company = f"{title}\n{description}", company_name(job)
     employer, agency = employer_and_agency(text, company)
     years = experience(text)
     found = skills(title, description, company)
+    pay, target = salary(_with(text, _pay_line(job)), pay_country(job))
     return Extraction(
-        salary=salary(_with(text, _pay_line(job))),
+        salary=pay,
+        target_pay=target,
         seniority_stated=seniority_stated(title, text, company),
-        seniority_inferred=seniority_inferred(years),
+        seniority_inferred=seniority_inferred(title, text, company, years),
         min_experience_years=min_experience_years(years),
         ad_language=ad_language(description),
         contract_type=contract_type(text),
@@ -92,6 +97,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         conversion_prospect=conversion_prospect(text),
         employer=employer,
         agency_name=agency,
+        agency_signals=agency_signals(text),
         skills=found,
         spoken_languages=spoken_languages(text),
         primary_stack=primary_stack(found, title, company),

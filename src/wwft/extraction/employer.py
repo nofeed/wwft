@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
+from wwft.extraction.agency import agency_signals
 from wwft.extraction.models import Stated
 from wwft.extraction.vocabulary import any_of
 from wwft.packs import installed_packs
@@ -75,6 +76,7 @@ def is_agency_post(text: str, company: str | None) -> bool:
     return bool(
         _CLIENT_PHRASES.search(text)
         or known.phrases.search(text)
+        or any(signal.value == "authorisation_line" for signal in agency_signals(text))
         or (company and (known.agency_name.search(company) or _is_agency_name(company)))
     )
 

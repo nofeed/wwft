@@ -21,7 +21,9 @@ SCALARS = (
     "salary", "seniority_stated", "seniority_inferred", "min_experience_years", "ad_language",
     "working_time", "employer", "agency_name",
 )  # fmt: skip
-SALARY_PARTS = ("min", "max", "currency", "period", "gross_net", "ral")
+SALARY_PARTS = ("min", "max", "currency", "period", "ral", "includes_variable")
+# Scored apart from the amount, from the salary label: its basis, payments a year and the target beside it.
+PAY_DETAILS = ("pay_basis", "payments_per_year", "target_pay")
 
 
 def load(path: Path) -> list[dict[str, Any]]:
@@ -31,7 +33,12 @@ def load(path: Path) -> list[dict[str, Any]]:
 def job_of(record: dict[str, Any]) -> dict[str, Any]:
     """The record as the pipeline hands it over: title, the rest of the text as description, company."""
     title, _, description = record["text"].partition("\n")
-    return {"title": title, "company": record["company"], "description": description}
+    return {
+        "title": title,
+        "company": record["company"],
+        "description": description,
+        "country": record.get("country"),
+    }
 
 
 @dataclass
@@ -81,6 +88,29 @@ class Counts:
 def company_key(name: str) -> str:
     """A company by its name alone: legal form, spacing and punctuation do not tell two companies apart."""
     return re.sub(r"[^a-z0-9]", "", normalize_company(name, LEGAL_FORMS))
+
+
+def _said_detail(name: str, found: Extraction) -> Any:
+    pay = found.salary
+    if name == "target_pay":
+        return found.target_pay and (found.target_pay.min, found.target_pay.max)
+    if pay is None:
+        return None
+    if name == "pay_basis":
+        return pay.pay_basis and (pay.pay_basis, pay.pay_basis_assumed)
+    return pay.payments_per_year and pay.payments_per_year.value
+
+
+def _labelled_detail(name: str, salary: dict[str, Any]) -> Any:
+    if name == "target_pay":
+        target = salary.get("target")
+        return target and (target["value"]["min"], target["value"]["max"])
+    value = salary["value"]
+    if value == "unknown":
+        return None
+    if name == "pay_basis":
+        return value["pay_basis"] and (value["pay_basis"], value["pay_basis_assumed"])
+    return value["payments_per_year"]
 
 
 def _said(name: str, found: Extraction) -> Any:
@@ -152,6 +182,9 @@ def evaluate(records: list[dict[str, Any]]) -> tuple[dict[str, Counts], float]:
         for name in SCALARS:
             counts[name].add(record["id"], _said(name, result), _labelled(name, record["labels"]))
         _score_contracts(counts, record["id"], result, record["labels"])
+        for name in PAY_DETAILS:
+            said, label = _said_detail(name, result), _labelled_detail(name, record["labels"]["salary"])
+            counts[name].add(record["id"], said, label)
         _score_entries(counts, record["id"], result, record["labels"])
     return counts, milliseconds
 

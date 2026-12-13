@@ -6,9 +6,12 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 
-from wwft import __version__, embeddings, esco
+from pydantic import ValidationError
+
+from wwft import __version__, embeddings, esco, lists
 from wwft.claims import Claim
 from wwft.extract import extract_claims
+from wwft.lists import ListChange
 from wwft.messages import t
 from wwft.onboarding import (
     RESUME_FIELDS,
@@ -30,6 +33,7 @@ from wwft.settings import (
     Store,
     active_packs,
     current,
+    groups,
     keys_configured,
     mark_setup_complete,
     open_store,
@@ -39,10 +43,6 @@ from wwft.settings import (
     undo_change,
     unknown_fields,
 )
-
-# markets and work_rights are asked after these, since locations suggest them; the rest are
-# edited later with `wwft set`.
-ASKED_AT_SETUP = (*RESUME_FIELDS, "deal_breakers")
 
 
 def _show(value: Any) -> str:
@@ -92,6 +92,28 @@ def _ask_setting(store: Store, name: str, proposal: Proposal | None) -> None:
             print(f"  {exc}")
 
 
+def _ask_blacklist(store: Store) -> None:
+    how = "write entries per kind and separate kinds with ;, e.g. company: Acme, Beta; keyword: gambling"
+    while answer := _ask(f"Companies, platforms or keywords to set aside ({how}; Enter to skip): "):
+        try:
+            changes = [
+                ListChange.model_validate(
+                    {"which": "blacklist", "action": "add", "kind": kind, "value": value}
+                )
+                for kind, values in groups(how)(answer).items()
+                for value in values
+            ]
+        except (SettingError, ValidationError):
+            print(f"  {how}")
+            continue
+        for change in changes:
+            try:
+                lists.update_list(store, change)
+            except SettingError as exc:
+                print(f"  {exc}")
+        return
+
+
 def _ask_resume(store: Store) -> str:
     while True:
         source = _ask("Resume file (PDF, DOCX, Markdown) or URL: ")
@@ -138,7 +160,7 @@ def init(store: Store) -> None:
     accepted, _ = check_claims(extract_claims(text, families), text)
     claims = {claim.field: claim for claim in accepted}
     print("\nRole families: " + ", ".join(family.id for family in families))
-    for name in ASKED_AT_SETUP:
+    for name in RESUME_FIELDS:
         _ask_setting(store, name, _from_resume(claims.get(name)))
     if derive_markets(store):
         print("\nYour locations suggest these markets; press Enter to confirm or change them.")
@@ -146,6 +168,7 @@ def init(store: Store) -> None:
     rights, places = work_rights_from_locations(store.conn)
     why = f"your locations ({', '.join(places)}) suggest it; press Enter only if it is right"
     _ask_setting(store, "work_rights", Proposal(rights, "user", places, why) if rights else None)
+    _ask_blacklist(store)
     print()
     for name, spec in SETTINGS.items():
         if spec.secret:

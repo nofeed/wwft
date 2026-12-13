@@ -88,7 +88,7 @@ def _patterns() -> _Patterns:
     found = vocabulary()
     words = found.contract
     listed = {
-        kind: found.profile.intern if kind == "internship" else getattr(words, kind)
+        kind: found.profile.levels.get("intern", []) if kind == "internship" else getattr(words, kind)
         for kind in get_args(ContractType)
     }
     kinds = [

@@ -3,15 +3,16 @@
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from wwft.claims import normalize
+from wwft.claims import normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
-from wwft.messages import Message
-from wwft.packs import WorkModePhrases
+from wwft.messages import Message, t
+from wwft.packs import MarketPack, WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode
 
 _SPLIT = re.compile(r"[,(/]")
@@ -35,7 +36,7 @@ def phrase_work_mode(text: str, phrases: WorkModePhrases) -> tuple[WorkMode, lis
         mode: [
             (match.start(), match.end(), phrase)
             for phrase in getattr(phrases, mode)
-            for match in re.finditer(rf"(?<!\w){re.escape(normalize(phrase))}(?!\w)", haystack)
+            for match in phrase_pattern(phrase).finditer(haystack)
         ]
         for mode in ("remote", "hybrid")
     }
@@ -83,15 +84,87 @@ def retag(conn: sqlite3.Connection, phrases: WorkModePhrases) -> dict[str, int]:
     return changed
 
 
-def dedupe_key(job: Job, legal_forms: frozenset[str]) -> str:
-    """Exact match on company (legal form ignored), title and city; no company only matches itself."""
+def gender_forms(packs: list[MarketPack]) -> re.Pattern[str]:
+    """Every pack's title gender forms, whole: "Sviluppatore / a" but not "3/A" or "Data/A.I."."""
+    forms = {normalize(form) for pack in packs for form in pack.title_gender_forms}
+    # A form starting with "/" ends a word, so a letter comes before it.
+    alternatives = "|".join(
+        ("(?<=[^\\W\\d_])" if form.startswith("/") else "") + re.escape(form).replace("/", r"\s*/\s*")
+        for form in forms
+    )
+    return re.compile(rf"\s*(?:{alternatives})(?!\w|\.\w)" if forms else "(?!)")
+
+
+def normalize_title(title: str, forms: re.Pattern[str]) -> str:
+    return normalize(forms.sub("", normalize(title)))
+
+
+def listing_key(
+    company: str, title: str, location: str | None, legal_forms: frozenset[str], title_forms: re.Pattern[str]
+) -> str:
+    """Company (legal form ignored), title (gender forms ignored) and city."""
+    return "|".join(
+        (normalize_company(company, legal_forms), normalize_title(title, title_forms), city(location))
+    )
+
+
+def dedupe_key(job: Job, legal_forms: frozenset[str], title_forms: re.Pattern[str]) -> str:
+    """Exact match on listing_key; no company only matches itself."""
     if not job.company:
         return f"{job.source}:{job.source_id}"
-    return "|".join((normalize_company(job.company, legal_forms), normalize(job.title), _city(job.location)))
+    return listing_key(job.company, job.title, job.location, legal_forms, title_forms)
 
 
-def _city(location: str | None) -> str:
-    return normalize(_SPLIT.split(location or "", maxsplit=1)[0])
+def absorb(conn: sqlite3.Connection, kept: int, other: int) -> None:
+    """Move a duplicate's listings to the job kept, and drop the duplicate."""
+    conn.execute("UPDATE job_sources SET job_id = ? WHERE job_id = ?", (kept, other))
+    conn.execute(
+        "UPDATE jobs SET "
+        "posted_at = min(coalesce(jobs.posted_at, o.posted_at), coalesce(o.posted_at, jobs.posted_at)), "
+        "first_seen_at = min(jobs.first_seen_at, o.first_seen_at), "
+        "last_seen_at = max(jobs.last_seen_at, o.last_seen_at), "
+        "description = coalesce(nullif(jobs.description, ''), o.description) "
+        "FROM (SELECT * FROM jobs WHERE id = ?) AS o WHERE jobs.id = ?",
+        (other, kept),
+    )
+    conn.execute("DELETE FROM job_vectors WHERE job_id = ?", (other,))
+    conn.execute(
+        "INSERT INTO jobs_fts (jobs_fts, rowid, title, company, description) "
+        "SELECT 'delete', id, title, company, description FROM jobs WHERE id = ?",
+        (other,),
+    )
+    conn.execute("DELETE FROM jobs WHERE id = ?", (other,))
+
+
+def rekey(
+    conn: sqlite3.Connection,
+    key_of: Callable[[sqlite3.Row], str],
+    merge: Callable[[sqlite3.Connection, int, int], None],
+) -> int:
+    """Give every job the key key_of computes; jobs that now share one merge into the oldest (by merge).
+
+    How many merged. Runs inside the caller's transaction.
+    """
+    groups: dict[str, list[int]] = {}
+    for row in conn.execute("SELECT * FROM jobs ORDER BY first_seen_at, id").fetchall():
+        groups.setdefault(key_of(row), []).append(row["id"])
+    merged = 0
+    for key, (kept, *others) in groups.items():
+        for other in others:
+            merge(conn, kept, other)
+        conn.execute("UPDATE jobs SET dedupe_key = ? WHERE id = ?", (key, kept))
+        if others:
+            refresh_job(conn, kept)
+        merged += len(others)
+    return merged
+
+
+def city_name(location: str | None) -> str:
+    return _SPLIT.split(location or "", maxsplit=1)[0].strip()
+
+
+def city(location: str | None) -> str:
+    return normalize(city_name(location))
 
 
 def _fields(job: Job) -> dict[str, Any]:
@@ -117,7 +190,7 @@ def merged_fields(listings: list[dict[str, Any]]) -> dict[str, Any]:
     places: dict[str, str] = {}
     for f in listings:
         if f.get("location"):
-            places.setdefault(_city(f["location"]), f["location"])
+            places.setdefault(city(f["location"]), f["location"])
     merged["location"] = " · ".join(places.values()) or None
     disagree = [name for name in CONFLICTS if len({f[name] for f in listings if _stated(f, name)}) > 1]
     merged["disagree"] = json.dumps(disagree) if disagree else None
@@ -231,14 +304,22 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
         job["remote_evidence"] = json.loads(job["remote_evidence"] or "[]")
         job["disagree"] = json.loads(job["disagree"] or "[]")
     for row in conn.execute(
-        "SELECT job_id, source, url, posted_at, fields, first_seen_at, last_seen_at FROM job_sources "
-        f"WHERE job_id IN ({marks}) ORDER BY first_seen_at",
+        "SELECT job_id, source, source_id, scope, url, posted_at, fields, first_seen_at, last_seen_at "
+        f"FROM job_sources WHERE job_id IN ({marks}) ORDER BY first_seen_at",
         list(ids),
     ):
         listing = dict(row)
         listing["fields"] = json.loads(listing["fields"] or "{}")
         jobs[listing.pop("job_id")]["listings"].append(listing)
     return list(jobs.values())
+
+
+def short_day(day: str | None) -> str:
+    """A date (or a time, on its own day) as "3 Nov"."""
+    if day is None:
+        return t("applied.unknown_date", "an unknown date")
+    found = date.fromisoformat(day[:10])
+    return f"{found.day} {found:%b}"
 
 
 def _first_seen_day(job: dict[str, Any]) -> str:

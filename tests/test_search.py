@@ -12,13 +12,14 @@ import respx
 from mcp import Client
 from support.fake_source import FakeSource, register_sources
 from support.source_mocks import fixture, mock_sources
+from support.stored import save_job
 
 import wwft.search as search
 from wwft import embeddings
 from wwft.db import set_notice
 from wwft.eligibility import hiring_places
 from wwft.extraction import extract
-from wwft.jobs import dedupe_key, save_listings
+from wwft.jobs import save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
 from wwft.packs import all_families, italy, load_packs
@@ -74,11 +75,21 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     }
     jobs = _by_title(result)
     assert result["total"] == len(jobs) == 8
-    scores = [job["score"] for job in result["jobs"]]
+    groups = [job["verification_category"] for job in result["jobs"]]
+    assert groups == ["Verified by ATS API"] + ["Unverifiable"] * 7  # grouped by category, strongest first
+    scores = [job["score"] for job in result["jobs"][1:]]
     assert scores == sorted(scores, reverse=True)
-    assert result["ranking"] == {"model": embeddings.OFF, "semantic": "off"}
+    assert result["ranking"] == {
+        "model": embeddings.OFF,
+        "semantic": "off",
+        "weights": "ranking.weights.remote",
+    }
     merged = jobs[("Senior Backend Engineer", "Prima Assicurazioni")]
-    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever"]
+    assert [s["name"] for s in merged["sources"]] == ["Lever", "found via Adzuna"]
+    assert merged["employer_confidence"] == "confirmed"
+    pointer_row = jobs[("Sviluppatore Backend", "Delta Srl")]
+    assert pointer_row["employer_confidence"] == "likely: Delta Srl"
+    assert "as posted on Adzuna" in pointer_row["verification_explanation"]
     assert merged["date"] == "created on Lever 2025-11-24"
     assert jobs[("Software Engineer", "Epsilon")]["flags"] == [ADZUNA_NOT_CHECKED, "role family unclear"]
     assert ADZUNA_NOT_CHECKED not in merged["flags"]  # the Lever copy brings the ad text
@@ -248,7 +259,7 @@ async def test_a_job_from_a_querying_and_a_non_querying_source_is_shown(ready):
     mock_sources(respx.mock)
     result = await search_jobs(ready, SearchFilters(query="ruby kubernetes"))
     merged = _by_title(result)[("Senior Backend Engineer", "Prima Assicurazioni")]
-    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever"]
+    assert [s["name"] for s in merged["sources"]] == ["Lever", "found via Adzuna"]
 
 
 @respx.mock
@@ -418,7 +429,7 @@ def _judged(judge, job):
 
 
 def _judge(filters, work_rights=()):
-    return Judge(filters, [], list(work_rights), hiring_places([], {}), None, set(), date.today())
+    return Judge(filters, [], list(work_rights), hiring_places([], {}), None, set(), date.today(), None)
 
 
 async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_included(store):
@@ -434,13 +445,7 @@ async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_inc
             title=title,
             posted_at=posted,
         )
-        save_listings(
-            store.conn,
-            Remotive.info,
-            [(dedupe_key(job, frozenset()), job)],
-            "remote",
-            f"2026-12-{seen}T08:00:00+00:00",
-        )
+        save_job(store, Remotive.info, job, f"2026-12-{seen}T08:00:00+00:00")
     ctx = SimpleNamespace(store=store, ids={1, 2, 3})
     assert [c.job["title"] for c in await search._normalise([], ctx)] == ["B", "C", "A"]
 
@@ -976,7 +981,7 @@ async def test_a_cursor_with_a_superscript_digit_is_expired(ready):
 )
 def test_a_stack_word_in_a_title_is_a_requirement_only_for_it_roles(title, company, needs):
     families = all_families(load_packs(["it"]))
-    judge = Judge(SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today())
+    judge = Judge(SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today(), None)
     job = {"title": title, "company": company, "description": ""}
     reason = judge._stack(job | {"extraction": extract(job)}, [])
     assert (reason.render() if reason else None) == needs
@@ -984,7 +989,7 @@ def test_a_stack_word_in_a_title_is_a_requirement_only_for_it_roles(title, compa
 
 def test_a_non_tech_title_listing_python_is_never_set_aside_for_stack():
     families = all_families(load_packs(["it"]))
-    judge = Judge(SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today())
+    judge = Judge(SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today(), None)
     job = {"title": "Marketing Analyst", "company": "Acme", "description": "Requirements: Python, SQL"}
     assert judge._stack(job | {"extraction": extract(job)}, []) is None
 
@@ -992,7 +997,7 @@ def test_a_non_tech_title_listing_python_is_never_set_aside_for_stack():
 def test_a_bare_developer_title_is_not_an_other_family_for_a_marketing_search():
     families = all_families(load_packs(["it"]))
     filters = SearchFilters(role_families=["marketing"])
-    judge = Judge(filters, families, [], hiring_places([], {}), None, set(), date.today())
+    judge = Judge(filters, families, [], hiring_places([], {}), None, set(), date.today(), None)
     flags: list[Message] = []
     assert judge._family({"title": "Real estate developer"}, flags) is None
     assert [f.render() for f in flags] == ["role family unclear"]
@@ -1021,3 +1026,25 @@ async def test_location_resolves_like_the_markets(ready, locations, shown, where
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"], locations=locations))
     assert len(result["jobs"]) == shown
     assert [call.request.url.params.get("where") for call in routes["adzuna"].calls] == where
+
+
+@respx.mock
+async def test_listings_that_differ_only_by_gender_forms_are_one_job(ready):
+    routes = mock_sources(respx.mock)
+    posting = fixture("lever_prima.json")[0]  # type: ignore[index]
+    routes["lever_prima_eu"].respond(
+        json=[
+            posting | {"id": "a", "text": "Sviluppatore/a backend"},
+            posting | {"id": "b", "text": "Sviluppatore backend (m/f)"},
+        ]
+    )
+    with ready.conn:
+        set_notice(ready.conn, "jobs.merged_titles", 3)
+    result = await search_jobs(ready, SearchFilters(sources=["lever"]))
+    rows = ready.conn.execute(
+        "SELECT dedupe_key, count(*) FROM jobs JOIN job_sources ON job_id = jobs.id GROUP BY jobs.id"
+    ).fetchall()
+    assert [tuple(row) for row in rows] == [("prima assicurazioni|sviluppatore backend|milano", 2)]
+    assert result["notices"] == [
+        "3 duplicate jobs merged: job titles now match without gender forms (/a, (m/f))"
+    ]

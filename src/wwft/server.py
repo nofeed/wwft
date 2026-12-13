@@ -1,18 +1,25 @@
 """The wwft MCP server over stdio. Every tool except the setup ones refuses until setup is done."""
 
 import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
-from typing import Any
+from datetime import date
+from typing import Any, Literal
 
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from wwft import __version__, jobs, saved
+from wwft import __version__, applications, employers, history, jobs, learning, lists, saved, verify
+from wwft.applications import Status, TrackApplication
 from wwft.claims import Claim
 from wwft.contracts import SearchFilters
+from wwft.employers import Corrected, Resolver
 from wwft.layers import GLOBAL, field_key
+from wwft.learning import Refusal
+from wwft.lists import ListChange
 from wwft.onboarding import (
     USER_ERRORS,
     check_claims,
@@ -22,15 +29,19 @@ from wwft.onboarding import (
     status,
     work_rights_from_locations,
 )
+from wwft.packs import NonEmpty
+from wwft.search import match_job as score_job
 from wwft.search import plan
 from wwft.search import search_jobs as run_search
 from wwft.settings import (
     SettingError,
+    Store,
     active_packs,
     mark_setup_complete,
     open_store,
     refuse_sensitive,
     set_setting,
+    set_settings,
     setup_complete,
     undo_change,
 )
@@ -64,45 +75,51 @@ def setup(
     again with `claims` for what the resume states and `answers` for what the user said. Settings left
     out stay "unknown"; the result lists them so you can ask the user.
     """
+    with user_store() as store:
+        text = import_resume(store, resume).text
+        if claims is None:
+            return {"resume_text": text, **setup_guide(store), "instructions": CLAIM_INSTRUCTIONS}
+        accepted, rejected = check_claims(claims, text)
+        for claim in accepted:
+            try:
+                set_setting(store, claim.field, claim.value, "resume", claim.quotes)
+            except SettingError:
+                rejected.append(claim.field)
+        rejected_answers = set_settings(store, answers or {}, "user")
+        derived = derive_markets(store)
+        rights, places = work_rights_from_locations(store.conn)
+        mark_setup_complete(store.conn)
+        confirm = {
+            "confirm_markets": f"Set from your locations: {', '.join(derived)}. Ask the user to confirm."
+        }
+        propose = {
+            "propose_work_rights": (
+                f"Your locations ({', '.join(places)}) suggest work_rights {', '.join(rights)}. Ask the "
+                "user, then set it with update_preferences; it is never set without them."
+            )
+        }
+        return {
+            **status(store),
+            "rejected_claims": rejected,
+            "rejected_answers": rejected_answers,
+            **(confirm if derived else {}),
+            **(propose if rights else {}),
+        }
+
+
+@contextmanager
+def user_store() -> Iterator[Store]:
+    """The open store; an error the user can act on becomes a tool error."""
     try:
         with open_store() as store:
-            text = import_resume(store, resume).text
-            if claims is None:
-                return {"resume_text": text, **setup_guide(store), "instructions": CLAIM_INSTRUCTIONS}
-            accepted, rejected = check_claims(claims, text)
-            for claim in accepted:
-                try:
-                    set_setting(store, claim.field, claim.value, "resume", claim.quotes)
-                except SettingError:
-                    rejected.append(claim.field)
-            rejected_answers = {}
-            for name, value in (answers or {}).items():
-                try:
-                    refuse_sensitive(name)
-                    set_setting(store, name, value, "user")
-                except SettingError as exc:
-                    rejected_answers[name] = str(exc)
-            derived = derive_markets(store)
-            rights, places = work_rights_from_locations(store.conn)
-            mark_setup_complete(store.conn)
-            confirm = {
-                "confirm_markets": f"Set from your locations: {', '.join(derived)}. Ask the user to confirm."
-            }
-            propose = {
-                "propose_work_rights": (
-                    f"Your locations ({', '.join(places)}) suggest work_rights {', '.join(rights)}. Ask the "
-                    "user, then set it with update_preferences; it is never set without them."
-                )
-            }
-            return {
-                **status(store),
-                "rejected_claims": rejected,
-                "rejected_answers": rejected_answers,
-                **(confirm if derived else {}),
-                **(propose if rights else {}),
-            }
+            yield store
     except USER_ERRORS as exc:
         raise ToolError(str(exc)) from exc
+
+
+def in_store[T](work: Callable[[Store], T]) -> T:
+    with user_store() as store:
+        return work(store)
 
 
 def update_preferences(field: str, value: Any, layer: str = GLOBAL) -> dict[str, Any]:
@@ -110,22 +127,18 @@ def update_preferences(field: str, value: Any, layer: str = GLOBAL) -> dict[str,
     profile or saved search overrides the global value only while it is in use (null removes the override).
     Every change is logged and can be undone with undo_change; the result says what the change did to
     stored jobs, if anything."""
-    try:
+
+    def update(store: Store) -> dict[str, Any]:
         refuse_sensitive(field)
-        with open_store() as store:
-            return asdict(set_setting(store, field_key(layer, field), value, "user"))
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+        return asdict(set_setting(store, field_key(layer, field), value, "user"))
+
+    return in_store(update)
 
 
 def undo_change_tool(change_id: int) -> dict[str, Any]:
     """Undo one logged settings change (its id comes from update_preferences or a search's `changes`),
     restoring the value it replaced. The undo is logged as a change too."""
-    try:
-        with open_store() as store:
-            return asdict(undo_change(store, change_id))
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: asdict(undo_change(store, change_id)))
 
 
 def setup_status() -> dict[str, Any]:
@@ -140,21 +153,14 @@ async def search_jobs(filters: SearchFilters | None = None) -> dict[str, Any]:
     Returns compact rows (use get_job for the full description), how many jobs were set aside and why,
     which preferences were applied, and the status of every source (fetched, cached or failed).
     """
-    try:
-        with open_store() as store:
-            return await run_search(store, filters or SearchFilters())
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    with user_store() as store:
+        return await run_search(store, filters or SearchFilters())
 
 
 def save_search(name: str, filters: SearchFilters | None = None) -> dict[str, Any]:
     """Store a named search (the same filters as search_jobs; `profile` names the profile it runs under).
     Saving an existing name replaces its filters and keeps its run history."""
-    try:
-        with open_store() as store:
-            return saved.save_search(store, name, filters or SearchFilters())
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.save_search(store, name, filters or SearchFilters()))
 
 
 def list_saved_searches() -> dict[str, Any]:
@@ -165,31 +171,20 @@ def list_saved_searches() -> dict[str, Any]:
 
 def delete_saved_search(name: str) -> dict[str, Any]:
     """Delete a saved search, its run history and its settings overrides."""
-    try:
-        with open_store() as store:
-            return saved.delete_saved_search(store, name)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.delete_saved_search(store, name))
 
 
 async def run_saved_search(name: str, only_new: bool = False) -> dict[str, Any]:
     """Run a saved search under its search and profile settings. With only_new, jobs that any earlier run
     of it showed are left out (`already_seen` counts them). Only the jobs on the page returned count as shown:
     jobs on later pages (next_cursor) are not marked, so a later run may show them again."""
-    try:
-        with open_store() as store:
-            return await saved.run_saved_search(store, name, only_new)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    with user_store() as store:
+        return await saved.run_saved_search(store, name, only_new)
 
 
 def create_profile(name: str) -> dict[str, Any]:
     """Create a named profile, empty until update_preferences sets overrides with layer=profile:<name>."""
-    try:
-        with open_store() as store:
-            return saved.create_profile(store, name)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.create_profile(store, name))
 
 
 def list_profiles() -> dict[str, Any]:
@@ -200,41 +195,146 @@ def list_profiles() -> dict[str, Any]:
 
 def set_active_profile(name: str) -> dict[str, Any]:
     """Make a profile the one every search without its own `profile` runs under."""
-    try:
-        with open_store() as store:
-            return saved.set_active_profile(store, name)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.set_active_profile(store, name))
 
 
 def get_config(profile: str | None = None, search: str | None = None) -> dict[str, Any]:
     """Every setting's effective value and the layer it comes from (default, global, profile:<name> or
     search:<name>), for the active profile or the one named, and optionally under a saved search."""
+    return in_store(lambda store: saved.get_config(store.conn, profile, search))
+
+
+def save_profile(fields: dict[str, Any], profile: str | None = None) -> dict[str, Any]:
+    """Save profile fields in one call: the field names and value shapes are those get_profile returns
+    (null marks a field unknown). Without `profile` they are global; with it, overrides of that profile.
+    Fields left out keep their values; each change is logged and undoable. Returns refused fields and why."""
     try:
         with open_store() as store:
-            return saved.get_config(store.conn, profile, search)
+            return saved.save_profile(store, fields, profile)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def get_profile(profile: str | None = None) -> dict[str, Any]:
+    """The profile (skills, preferred_stack, locations, remote, spoken_languages, salary_floor and the rest)
+    as the named or active profile sees it: each field's value, its layer, and who set it (resume, user,
+    unknown). protected_category shows only as set or not set."""
+    try:
+        with open_store() as store:
+            return saved.get_profile(store.conn, profile)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+async def match_job(job_id: int) -> dict[str, Any]:
+    """Score one job against your profile (0 to 100), with matched and missing skills, red flags, and the
+    reason it would be set aside, if any. Write the "why this fits" from these."""
+    try:
+        with open_store() as store:
+            return await score_job(store, job_id)
     except USER_ERRORS as exc:
         raise ToolError(str(exc)) from exc
 
 
 def get_job(job_id: int) -> dict[str, Any]:
-    """Full detail for one job: description, salary, every source listing with its link, and every date
-    labelled for what it is."""
+    """Full detail for one job: description, salary, every source listing with its link, every date
+    labelled for what it is, who the employer is and how sure, and its latest verification."""
+    infos = installed_infos()
     with open_store() as store:
         found = jobs.load_jobs(store.conn, {job_id})
-    if not found:
-        raise ToolError(f"no job with id {job_id}")
-    return found[0] | {"dates": [message.render() for message in jobs.dates(found[0], installed_infos())]}
+        if not found:
+            raise ToolError(f"no job with id {job_id}")
+        job = found[0]
+        employer = Resolver.load(store.conn, active_packs(store.conn), infos).resolve(job)
+        checked = verify.stored(store.conn, {job_id}, since=None).get(job_id)
+    dates = [message.render() for message in jobs.dates(job, infos)]
+    return (
+        job
+        | {"dates": dates, "employer_evidence": employer.how.render()}
+        | employer.shown_fields()
+        | verify.shown_fields(checked, employer)
+    )
+
+
+def set_company(
+    job_id: int, company: NonEmpty, confidence: Corrected = "confirmed", reason: str = "set by the user"
+) -> dict[str, Any]:
+    """Record or correct the employer behind a job (from what the user says, or what the ad shows). For a
+    job not posted by an agency, every job posted under the same name gets this employer too."""
+    try:
+        with open_store() as store:
+            return employers.set_company(store, job_id, company, confidence, reason)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def list_sources() -> dict[str, list[dict[str, Any]]]:
     """Every installed job source by country (plus remote and company boards): active, needs a key, or off
     and why, with its origin, version, legality, terms and attribution."""
-    try:
-        with open_store() as store:
-            return plan(store, active_packs(store.conn))[1]
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: plan(store, active_packs(store.conn))[1])
+
+
+def update_list(change: ListChange) -> dict[str, Any]:
+    """Add or remove an entry on the blacklist (matching jobs are set aside, with the reason) or the
+    whitelist (matching jobs are flagged and never set aside by the blacklist; the search's own filters,
+    such as locations, role family, age and salary floor, still apply). `kind` is company (the whole name,
+    legal form aside: "Acme" catches "Acme S.r.l.", not "Acme Italia"), agency, keyword or platform (a source
+    id or name). `layer` is global (default), profile:<name> or search:<name>; a search uses the entries of
+    every layer it runs under. The opposite call reverses an edit."""
+    return in_store(lambda store: lists.update_list(store, change))
+
+
+def get_list(profile: str | None = None, search: str | None = None) -> dict[str, list[dict[str, Any]]]:
+    """The lists in effect for the active profile (or the one named) and saved search, each entry with its
+    layer, reason, when it was added and who added it (you, wwft's learning, or your old deal breakers)."""
+    return in_store(lambda store: lists.lists_in_effect(store.conn, profile, search))
+
+
+def track_application(application: TrackApplication) -> dict[str, Any]:
+    """Record an application, or update one, and give what changed; a new status is added to its history.
+    A repost of an applied job (same employer, title and city) is then set aside; the same role in another
+    or an unknown city is only flagged. With job_id, each job has its own application and the job's location.
+    By company, title and location (the city you applied for; it names the application and can't be changed),
+    the single matching application is updated (one with no job first, else the one tracked by job; several
+    are refused: name the job_id); only when nothing matches is a new one recorded."""
+    return in_store(lambda store: applications.track(store, application))
+
+
+def list_applications(
+    status: Status | None = None, since: date | None = None, company: str | None = None
+) -> list[dict[str, Any]]:
+    """Applications with their status history, filtered by status, applied since a date, or company."""
+    return in_store(lambda store: applications.list_applications(store.conn, status, since, company))
+
+
+def import_history(content: str) -> dict[str, Any]:
+    """Import jobs already applied to, from a CSV or Markdown table (company and title columns, optional
+    date, status, channel, notes, location) or lines of text such as "Rails developer at Acme" or "Acme -
+    Rails developer", with an optional YYYY-MM-DD date. Lines it can't read are returned, not guessed.
+    Without a location, a repost is only flagged, never set aside."""
+    return in_store(lambda store: history.import_history(store, content))
+
+
+def give_feedback(refusal: Refusal) -> dict[str, Any]:
+    """Record that you turned a job down, with one or more reason codes and optional text. Refusals
+    can propose a list or setting change; nothing is applied until confirm_learning."""
+    return in_store(lambda store: learning.record_refusal(store, refusal))
+
+
+def confirm_learning(learning_id: int) -> dict[str, Any]:
+    """Apply one proposed change from list_learned. The result says what changed and how to undo it."""
+    return in_store(lambda store: learning.confirm_learning(store, learning_id))
+
+
+def list_learned(since: str | None = None, kind: str | None = None) -> list[dict[str, Any]]:
+    """Everything wwft learned or proposed, with its evidence, config diff and status (proposed,
+    active, reverted). `since` is an ISO date or time."""
+    return in_store(lambda store: learning.list_learned(store.conn, since, kind))
+
+
+def revert_learning(learning_id: int | Literal["all"]) -> list[dict[str, Any]]:
+    """Undo one learned change by id, or all of them."""
+    return in_store(lambda store: learning.revert_learning(store, learning_id))
 
 
 def build_server() -> MCPServer:
@@ -247,9 +347,22 @@ def build_server() -> MCPServer:
     server.add_tool(setup_status, name="status")
     server.add_tool(search_jobs)
     server.add_tool(get_job)
+    server.add_tool(set_company)
     for tool in (save_search, list_saved_searches, delete_saved_search, run_saved_search):
         server.add_tool(tool)
     for tool in (create_profile, list_profiles, set_active_profile, get_config):
         server.add_tool(tool)
+    server.add_tool(save_profile)
+    server.add_tool(get_profile)
+    server.add_tool(match_job)
     server.add_tool(list_sources)
+    server.add_tool(update_list)
+    server.add_tool(get_list)
+    server.add_tool(track_application)
+    server.add_tool(list_applications)
+    server.add_tool(import_history)
+    server.add_tool(give_feedback)
+    server.add_tool(confirm_learning)
+    server.add_tool(list_learned)
+    server.add_tool(revert_learning)
     return server

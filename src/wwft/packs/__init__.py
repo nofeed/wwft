@@ -4,6 +4,7 @@ Every entry point registered under a pack id contributes to that pack: a built-i
 first found) defines it, the rest add families, synonyms and word lists. A merge never removes anything.
 """
 
+import gzip
 import json
 import re
 from functools import cached_property
@@ -15,6 +16,7 @@ from typing import Annotated, Any, Literal
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -32,12 +34,12 @@ GROUP = "wwft.markets"
 
 
 def _has_words(text: str) -> str:
-    if not normalize(text):
+    if not re.search(r"\w", text):
         raise ValueError("has no letters or digits")
     return text
 
 
-# Text that still says something once normalised ("-" matches everything, so it doesn't).
+# Text with a letter or digit ("-" or "!!!" would match everything once normalised).
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_has_words)]
 
 
@@ -79,13 +81,42 @@ class Company(BaseModel):
     region: Literal["eu", "global"] | None = None
 
 
-class Place(BaseModel):
+class Named(BaseModel):
     name: str
     aliases: list[str] = Field(default_factory=list)
-    region: str | None = None  # a city's region; None for a region itself
 
     def names(self) -> list[str]:
         return [self.name, *self.aliases]
+
+
+class Place(Named):
+    region: str | None = None  # a city's region; None for a region itself
+
+
+class Municipality(Named):
+    province: str  # its province's code (MI)
+    lat: float
+    lon: float
+
+
+class Province(BaseModel):
+    name: str
+    capitals: list[str] = Field(min_length=1)  # the province stands at their mean coordinates
+
+
+class Area(Named):
+    """A name for the provinces around somewhere (Brianza, hinterland milanese)."""
+
+    provinces: list[str] = Field(min_length=1)
+
+
+class AreaPhrases(BaseModel):
+    """Wording that widens a place, "{place}" standing for it: "zona {place}", "{place} e provincia"."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    around: list[Annotated[str, StringConstraints(pattern=r"\{place\}")]] = Field(default_factory=list)
+    province: list[Annotated[str, StringConstraints(pattern=r"\{place\}")]] = Field(default_factory=list)
 
 
 class WorkModePhrases(BaseModel):
@@ -96,6 +127,8 @@ class WorkModePhrases(BaseModel):
 
 
 SalaryPeriod = Literal["year", "month", "day", "hour"]
+PaymentsPerYear = Literal[12, 13, 14]
+Seniority = Literal["intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive"]
 
 
 class PayWords(BaseModel):
@@ -116,9 +149,46 @@ class PayWords(BaseModel):
     net: list[NonEmpty] = Field(default_factory=list)
     period_after: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
     period_before: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
+    # A period word that names the period only right after the amount ("40 € ora").
+    period_attached: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
+    # A word after a number that makes it thousands, like "k" ("35 mila").
+    thousands: list[NonEmpty] = Field(default_factory=list)
     # Amounts that are not pay: the words after them ("dipendenti") and before them ("fatturato").
     not_pay_after: list[NonEmpty] = Field(default_factory=list)
     not_pay_before: list[NonEmpty] = Field(default_factory=list)
+    # Before an amount: a target that includes variable pay ("RAL + variabile"), an allowance ("rimborso
+    # spese"). An internship word in the figure's clause makes it a stipend.
+    target: list[NonEmpty] = Field(default_factory=list)
+    stipend: list[NonEmpty] = Field(default_factory=list)
+    internship: list[NonEmpty] = Field(default_factory=list)
+    # Bare words that label only a priced amount ("Fisso 1.200 €", not "Orario fisso 9-18").
+    labels: list[NonEmpty] = Field(default_factory=list)
+    # Anywhere in the ad: the pay is a self-employed fee ("partita IVA").
+    freelance: list[NonEmpty] = Field(default_factory=list)
+    # The stated number of payments a year ("14 mensilità").
+    payments: dict[Annotated[PaymentsPerYear, BeforeValidator(int)], list[NonEmpty]] = Field(
+        default_factory=dict
+    )
+
+
+class AgencyWords(BaseModel):
+    """The words employer resolution reads an agency's post by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The line an authorised staffing agency prints ("Aut. Min."): the poster is an agency.
+    authorisation: list[NonEmpty] = Field(default_factory=list)
+    # The client hires the candidate itself; the agency only recruits.
+    direct_hire: list[NonEmpty] = Field(default_factory=list)
+
+
+class PageWords(BaseModel):
+    """The words the page check reads a job page by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    apply: list[NonEmpty] = Field(default_factory=list)
+    closed: list[NonEmpty] = Field(default_factory=list)
 
 
 class RequirementWords(BaseModel):
@@ -136,6 +206,8 @@ class RequirementWords(BaseModel):
     # What opens a list of examples ("ad esempio"), and words that address the candidate ("hai").
     examples: list[NonEmpty] = Field(default_factory=list)
     candidate_cues: list[NonEmpty] = Field(default_factory=list)
+    # Negators that cancel what follows them ("escluso").
+    negations: list[NonEmpty] = Field(default_factory=list)
     # A title word that names a developer role.
     title_roles: list[NonEmpty] = Field(default_factory=list)
 
@@ -168,7 +240,18 @@ class ProfileWords(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    intern: list[NonEmpty] = Field(default_factory=list)
+    # Title words that state a level; title role words and ad wording that only suggest one.
+    levels: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    roles: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    evidence: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    # Duty wording, read only in the duties and requirements parts ("coordinando una squadra di").
+    duties: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    # What comes before the level of whom the job reports to ("a riporto di").
+    reporting: list[NonEmpty] = Field(default_factory=list)
+    # Title phrases holding a level word that names no level ("quadro elettrico"), and assistant nouns: an
+    # assistant's title states no level.
+    not_levels: list[NonEmpty] = Field(default_factory=list)
+    assistants: list[NonEmpty] = Field(default_factory=list)
     level_labels: list[NonEmpty] = Field(default_factory=list)
     years: list[NonEmpty] = Field(default_factory=list)
     experience: list[NonEmpty] = Field(default_factory=list)
@@ -180,7 +263,7 @@ class ProfileWords(BaseModel):
 class ContractWords(BaseModel):
     """The words extraction reads contract type, working time and a conversion prospect by, matched literally.
 
-    One list per contract type, named as its value; internship reads `profile_words.intern`.
+    One list per contract type, named as its value; internship reads `profile_words.levels.intern`.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -243,6 +326,8 @@ class MarketPack(BaseModel):
     # After an agency's name: a branch ("filiale") or words that name no other company ("gruppo").
     branch_words: list[NonEmpty] = Field(default_factory=list)
     generic_name_words: list[NonEmpty] = Field(default_factory=list)
+    agency_words: AgencyWords = Field(default_factory=AgencyWords)
+    page_words: PageWords = Field(default_factory=PageWords)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
     # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
     remote_search_words: list[NonEmpty] = Field(default_factory=list)
@@ -257,6 +342,13 @@ class MarketPack(BaseModel):
     # Words that make a number of years an age limit, not experience (età).
     age_words: list[NonEmpty] = Field(default_factory=list)
     places_source: str | None = None
+    municipalities: list[Municipality] = Field(default_factory=list)
+    provinces: dict[str, Province] = Field(default_factory=dict)  # by code
+    municipalities_source: str | None = None
+    areas: list[Area] = Field(default_factory=list)
+    area_phrases: AreaPhrases = Field(default_factory=AreaPhrases)
+    # Gender forms a job title carries ("Sviluppatore/a", "(m/f)"), dropped before titles are compared.
+    title_gender_forms: list[NonEmpty] = Field(default_factory=list)
     # More names for core's countries and hiring regions (country code or region id -> names).
     region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
 
@@ -267,12 +359,27 @@ class MarketPack(BaseModel):
             raise ValueError(f"region_names names no country or region wwft knows: {', '.join(unknown)}")
         return self
 
+    @model_validator(mode="after")
+    def _capitals_are_municipalities(self) -> "MarketPack":
+        municipalities = {(m.name, m.province) for m in self.municipalities}
+        missing = sorted(
+            code
+            for code, p in self.provinces.items()
+            if any((capital, code) not in municipalities for capital in p.capitals)
+        )
+        if missing:
+            raise ValueError(f"provinces whose capital is not among the municipalities: {', '.join(missing)}")
+        return self
+
     def family_ids(self) -> list[str]:
         return [family.id for family in self.role_families]
 
 
 def italy() -> MarketPack:
-    return MarketPack.model_validate_json(files("wwft.packs").joinpath("it.json").read_text(encoding="utf-8"))
+    data = files("wwft.packs")
+    pack = json.loads(data.joinpath("it.json").read_text(encoding="utf-8"))
+    municipalities = json.loads(gzip.decompress(data.joinpath("it_municipalities.json.gz").read_bytes()))
+    return MarketPack.model_validate(pack | municipalities)
 
 
 def _union[T](base: list[T], extra: list[T]) -> list[T]:
@@ -315,15 +422,17 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
         "remote_search_words", "age_words", "agency_name_words", "branch_words", "generic_name_words",
+        "municipalities", "areas", "title_gender_forms",
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",
-        "contract_words", "resume_words",
+        "contract_words", "resume_words", "agency_words", "page_words", "area_phrases",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {name: union_words(getattr(base, name), getattr(extra, name)) for name in word_models}
     update |= {
         "role_families": list(families.values()),
+        "provinces": extra.provinces | base.provinces,
         "companies": _boards(base.companies, extra.companies),
         "region_names": _union_map(base.region_names, extra.region_names),
     }
@@ -392,7 +501,7 @@ def installed_packs() -> list[MarketPack]:
     return load_packs(sorted({entry.name for entry in entry_points(group=GROUP)}))
 
 
-def _parts(location: str) -> list[str]:
+def location_parts(location: str) -> list[str]:
     """Milano (MI), Lombardia -> [milano, lombardia]: comma, slash or " - " parts, without parentheses."""
     parts = re.split(r"[,/]|\s-\s", re.sub(r"\(.*?\)", " ", location))
     return [normalize(part) for part in parts if part.strip()]
@@ -403,16 +512,16 @@ def _place(name: str, pack: MarketPack) -> Place | None:
     return next((p for p in pack.places if wanted in {normalize(n) for n in p.names()}), None)
 
 
-def _foreign_parts(location: str, packs: list[MarketPack]) -> list[str] | None:
+def place_parts(location: str, packs: list[MarketPack]) -> list[str] | None:
     """The parts of a location that are not country names; None for a blank one."""
     country = {normalize(name) for pack in packs for name in pack.country_names}
-    parts = _parts(location)
+    parts = location_parts(location)
     return [part for part in parts if part not in country] if parts else None
 
 
 def _places(location: str, pack: MarketPack) -> list[Place] | None:
     """The places a location names once country names are dropped; None unless every part resolves."""
-    parts = _foreign_parts(location, [pack])
+    parts = place_parts(location, [pack])
     places = [_place(part, pack) for part in parts or []]
     return None if parts is None or None in places else [place for place in places if place]
 
@@ -430,7 +539,7 @@ def markets_for(locations: list[str], packs: list[MarketPack]) -> dict[str, list
 
 def wanted_locations(locations: list[str], packs: list[MarketPack]) -> list[str]:
     """The non-blank locations; none at all when one of them is just a country (the whole market)."""
-    parts = {where: rest for where in locations if (rest := _foreign_parts(where, packs)) is not None}
+    parts = {where: rest for where in locations if (rest := place_parts(where, packs)) is not None}
     return list(parts) if all(parts.values()) else []
 
 
