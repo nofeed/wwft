@@ -75,7 +75,9 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     }
     jobs = _by_title(result)
     assert result["total"] == len(jobs) == 8
-    scores = [job["score"] for job in result["jobs"]]
+    groups = [job["verification_category"] for job in result["jobs"]]
+    assert groups == ["Verified by ATS API"] + ["Unverifiable"] * 7  # grouped by category, strongest first
+    scores = [job["score"] for job in result["jobs"][1:]]
     assert scores == sorted(scores, reverse=True)
     assert result["ranking"] == {
         "model": embeddings.OFF,
@@ -83,7 +85,11 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
         "weights": "ranking.weights.remote",
     }
     merged = jobs[("Senior Backend Engineer", "Prima Assicurazioni")]
-    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever"]
+    assert [s["name"] for s in merged["sources"]] == ["Lever", "found via Adzuna"]
+    assert merged["employer_confidence"] == "confirmed"
+    pointer_row = jobs[("Sviluppatore Backend", "Delta Srl")]
+    assert pointer_row["employer_confidence"] == "likely: Delta Srl"
+    assert "as posted on Adzuna" in pointer_row["verification_explanation"]
     assert merged["date"] == "created on Lever 2025-11-24"
     assert jobs[("Software Engineer", "Epsilon")]["flags"] == [ADZUNA_NOT_CHECKED, "role family unclear"]
     assert ADZUNA_NOT_CHECKED not in merged["flags"]  # the Lever copy brings the ad text
@@ -253,7 +259,7 @@ async def test_a_job_from_a_querying_and_a_non_querying_source_is_shown(ready):
     mock_sources(respx.mock)
     result = await search_jobs(ready, SearchFilters(query="ruby kubernetes"))
     merged = _by_title(result)[("Senior Backend Engineer", "Prima Assicurazioni")]
-    assert [s["name"] for s in merged["sources"]] == ["Adzuna", "Lever"]
+    assert [s["name"] for s in merged["sources"]] == ["Lever", "found via Adzuna"]
 
 
 @respx.mock

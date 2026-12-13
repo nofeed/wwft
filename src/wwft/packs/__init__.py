@@ -101,7 +101,7 @@ class Municipality(Named):
 
 class Province(BaseModel):
     name: str
-    capital: str  # the seat: the municipality standing for the province's coordinates
+    capitals: list[str] = Field(min_length=1)  # the province stands at their mean coordinates
 
 
 class Area(Named):
@@ -169,6 +169,26 @@ class PayWords(BaseModel):
     payments: dict[Annotated[PaymentsPerYear, BeforeValidator(int)], list[NonEmpty]] = Field(
         default_factory=dict
     )
+
+
+class AgencyWords(BaseModel):
+    """The words employer resolution reads an agency's post by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The line an authorised staffing agency prints ("Aut. Min."): the poster is an agency.
+    authorisation: list[NonEmpty] = Field(default_factory=list)
+    # The client hires the candidate itself; the agency only recruits.
+    direct_hire: list[NonEmpty] = Field(default_factory=list)
+
+
+class PageWords(BaseModel):
+    """The words the page check reads a job page by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    apply: list[NonEmpty] = Field(default_factory=list)
+    closed: list[NonEmpty] = Field(default_factory=list)
 
 
 class RequirementWords(BaseModel):
@@ -274,6 +294,8 @@ class MarketPack(BaseModel):
     # After an agency's name: a branch ("filiale") or words that name no other company ("gruppo").
     branch_words: list[NonEmpty] = Field(default_factory=list)
     generic_name_words: list[NonEmpty] = Field(default_factory=list)
+    agency_words: AgencyWords = Field(default_factory=AgencyWords)
+    page_words: PageWords = Field(default_factory=PageWords)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
     # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
     remote_search_words: list[NonEmpty] = Field(default_factory=list)
@@ -305,10 +327,12 @@ class MarketPack(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _seats_are_municipalities(self) -> "MarketPack":
+    def _capitals_are_municipalities(self) -> "MarketPack":
         municipalities = {(m.name, m.province) for m in self.municipalities}
         missing = sorted(
-            code for code, p in self.provinces.items() if (p.capital, code) not in municipalities
+            code
+            for code, p in self.provinces.items()
+            if any((capital, code) not in municipalities for capital in p.capitals)
         )
         if missing:
             raise ValueError(f"provinces whose capital is not among the municipalities: {', '.join(missing)}")
@@ -369,7 +393,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",
-        "resume_words", "area_phrases",
+        "resume_words", "agency_words", "page_words", "area_phrases",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {name: union_words(getattr(base, name), getattr(extra, name)) for name in word_models}

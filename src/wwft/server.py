@@ -12,10 +12,11 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from wwft import __version__, applications, history, jobs, learning, lists, saved
+from wwft import __version__, applications, employers, history, jobs, learning, lists, saved, verify
 from wwft.applications import Status, TrackApplication
 from wwft.claims import Claim
 from wwft.contracts import SearchFilters
+from wwft.employers import Corrected, Resolver
 from wwft.layers import GLOBAL, field_key
 from wwft.learning import Refusal
 from wwft.lists import ListChange
@@ -28,6 +29,7 @@ from wwft.onboarding import (
     status,
     work_rights_from_locations,
 )
+from wwft.packs import NonEmpty
 from wwft.search import match_job as score_job
 from wwft.search import plan
 from wwft.search import search_jobs as run_search
@@ -235,13 +237,35 @@ async def match_job(job_id: int) -> dict[str, Any]:
 
 
 def get_job(job_id: int) -> dict[str, Any]:
-    """Full detail for one job: description, salary, every source listing with its link, and every date
-    labelled for what it is."""
+    """Full detail for one job: description, salary, every source listing with its link, every date
+    labelled for what it is, who the employer is and how sure, and its latest verification."""
+    infos = installed_infos()
     with open_store() as store:
         found = jobs.load_jobs(store.conn, {job_id})
-    if not found:
-        raise ToolError(f"no job with id {job_id}")
-    return found[0] | {"dates": [message.render() for message in jobs.dates(found[0], installed_infos())]}
+        if not found:
+            raise ToolError(f"no job with id {job_id}")
+        job = found[0]
+        employer = Resolver.load(store.conn, active_packs(store.conn), infos).resolve(job)
+        checked = verify.stored(store.conn, {job_id}, since=None).get(job_id)
+    dates = [message.render() for message in jobs.dates(job, infos)]
+    return (
+        job
+        | {"dates": dates, "employer_evidence": employer.how.render()}
+        | employer.shown_fields()
+        | verify.shown_fields(checked, employer)
+    )
+
+
+def set_company(
+    job_id: int, company: NonEmpty, confidence: Corrected = "confirmed", reason: str = "set by the user"
+) -> dict[str, Any]:
+    """Record or correct the employer behind a job (from what the user says, or what the ad shows). For a
+    job not posted by an agency, every job posted under the same name gets this employer too."""
+    try:
+        with open_store() as store:
+            return employers.set_company(store, job_id, company, confidence, reason)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def list_sources() -> dict[str, list[dict[str, Any]]]:
@@ -267,10 +291,12 @@ def get_list(profile: str | None = None, search: str | None = None) -> dict[str,
 
 
 def track_application(application: TrackApplication) -> dict[str, Any]:
-    """Record an application, or update one, and give what changed; a new status is added to its history and
-    a repost of an applied job is then set aside. With job_id, each job has its own application. By company
-    and title, the single matching application is updated (one with no job first, else the one tracked by
-    job; several are refused: name the job_id); only when nothing matches is a new one recorded."""
+    """Record an application, or update one, and give what changed; a new status is added to its history.
+    A repost of an applied job (same employer, title and city) is then set aside; the same role in another
+    or an unknown city is only flagged. With job_id, each job has its own application and the job's location.
+    By company, title and location (the city you applied for; it names the application and can't be changed),
+    the single matching application is updated (one with no job first, else the one tracked by job; several
+    are refused: name the job_id); only when nothing matches is a new one recorded."""
     return in_store(lambda store: applications.track(store, application))
 
 
@@ -283,8 +309,9 @@ def list_applications(
 
 def import_history(content: str) -> dict[str, Any]:
     """Import jobs already applied to, from a CSV or Markdown table (company and title columns, optional
-    date, status, channel, notes) or lines of text such as "Rails developer at Acme" or "Acme - Rails
-    developer", with an optional YYYY-MM-DD date. Lines it can't read are returned, not guessed."""
+    date, status, channel, notes, location) or lines of text such as "Rails developer at Acme" or "Acme -
+    Rails developer", with an optional YYYY-MM-DD date. Lines it can't read are returned, not guessed.
+    Without a location, a repost is only flagged, never set aside."""
     return in_store(lambda store: history.import_history(store, content))
 
 
@@ -320,6 +347,7 @@ def build_server() -> MCPServer:
     server.add_tool(setup_status, name="status")
     server.add_tool(search_jobs)
     server.add_tool(get_job)
+    server.add_tool(set_company)
     for tool in (save_search, list_saved_searches, delete_saved_search, run_saved_search):
         server.add_tool(tool)
     for tool in (create_profile, list_profiles, set_active_profile, get_config):

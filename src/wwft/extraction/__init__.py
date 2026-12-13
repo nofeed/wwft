@@ -3,8 +3,9 @@
 from collections.abc import Mapping
 from typing import Any
 
-from wwft.extraction import employer, profile, requirements, spoken, vocabulary
+from wwft.extraction import agency, employer, profile, requirements, spoken, vocabulary
 from wwft.extraction import salary as pay
+from wwft.extraction.agency import agency_signals
 from wwft.extraction.employer import employer_and_agency
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Extraction
@@ -27,6 +28,7 @@ def clear_caches() -> None:
     """Forget the words and patterns built from the installed packs; the next extraction reads them again."""
     for cached in (
         vocabulary.vocabulary,
+        agency._patterns,
         requirements._patterns,
         requirements._families,
         spoken._patterns,
@@ -96,6 +98,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         contract_type=contract_type(text),
         employer=employer,
         agency_name=agency,
+        agency_signals=agency_signals(text),
         skills=found,
         spoken_languages=spoken_languages(text),
         primary_stack=primary_stack(found, title, company),

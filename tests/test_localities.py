@@ -1,3 +1,5 @@
+from statistics import fmean
+
 import pytest
 
 from wwft.packs import Area, load_packs
@@ -18,20 +20,33 @@ def test_the_pack_ships_every_comune_with_province_and_coordinates():
     assert pack.municipalities_source and "CC BY 4.0" in pack.municipalities_source
 
 
-def test_every_province_stands_at_its_capital(italy_places):
+def _mean_of_capitals(places, code, capitals):
+    found = [places.locate(f"{capital} ({code})") for capital in capitals]
+    assert all(place and place.kind == "municipality" and place.provinces == [code] for place in found)
+    return pytest.approx((fmean(p.lat for p in found), fmean(p.lon for p in found)))
+
+
+def test_every_province_stands_at_the_mean_of_its_capitals(italy_places):
     (pack,) = load_packs(["it"])
     for code, province in pack.provinces.items():
-        capital = italy_places.locate(f"{province.capital} ({code})")
-        found = italy_places.locate(f"provincia di {province.capital} ({code})")
-        assert capital and capital.kind == "municipality" and capital.provinces == [code]
+        found = italy_places.locate(f"provincia di {province.capitals[0]} ({code})")
         assert found and (found.kind, found.provinces) == ("province", [code])
-        assert (found.lat, found.lon) == (capital.lat, capital.lon)
+        assert (found.lat, found.lon) == _mean_of_capitals(italy_places, code, province.capitals)
 
 
-@pytest.mark.parametrize(("province", "seat"), [("Forlì-Cesena", "Forlì"), ("Massa-Carrara", "Massa")])
-def test_a_province_with_two_capitals_stands_at_its_seat(italy_places, province, seat):
-    found, capital = italy_places.locate(province), italy_places.locate(seat)
-    assert found and capital and (found.lat, found.lon) == (capital.lat, capital.lon)
+@pytest.mark.parametrize(
+    ("code", "capitals"),
+    [
+        ("BT", ["Andria", "Barletta", "Trani"]), ("CI", ["Carbonia", "Iglesias"]),
+        ("FC", ["Cesena", "Forlì"]), ("MS", ["Carrara", "Massa"]), ("OG", ["Lanusei", "Tortolì"]),
+        ("OT", ["Olbia", "Tempio Pausania"]), ("PU", ["Pesaro", "Urbino"]), ("VS", ["Sanluri", "Villacidro"]),
+    ],
+)  # fmt: skip
+def test_a_province_with_several_capitals_stands_at_their_mean(italy_places, code, capitals):
+    (pack,) = load_packs(["it"])
+    assert pack.provinces[code].capitals == capitals
+    found = italy_places.locate(pack.provinces[code].name)
+    assert found and (found.lat, found.lon) == _mean_of_capitals(italy_places, code, capitals)
 
 
 @pytest.mark.parametrize(

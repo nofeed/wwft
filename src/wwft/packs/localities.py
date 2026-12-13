@@ -1,6 +1,7 @@
 """Where a location is: a municipality with its province and coordinates, a province, or an area."""
 
 import re
+from statistics import fmean
 from typing import Literal
 
 from pydantic import BaseModel
@@ -15,7 +16,7 @@ class Locality(BaseModel):
     name: str  # as the pack spells it
     kind: Literal["municipality", "province", "area"]
     provinces: list[str]  # province codes; a municipality's own
-    # A province or area stands at its first province's capital.
+    # A province stands at the mean of its capitals; an area at its first province.
     lat: float
     lon: float
 
@@ -52,6 +53,7 @@ class _PackPlaces:
         self.work_modes = {
             normalize(w) for w in [*phrases.remote, *phrases.hybrid, *pack.remote_search_words]
         }
+        self.countries = {normalize(name) for name in pack.country_names}
         # Parts that are the pack's own words but no municipality: its places, province codes, region words.
         self.known = self.spelling.keys() | {
             normalize(name) for names in pack.region_names.values() for name in names
@@ -103,20 +105,21 @@ class _PackPlaces:
             return [self._area(self.areas[wanted])]
         return [self._province(self.provinces[wanted])] if wanted in self.provinces else []
 
-    def _capital(self, code: str) -> Municipality:
-        name = normalize(self.pack.provinces[code].capital)
-        return next(m for m in self.municipalities[name] if m.province == code)
+    def _point(self, code: str) -> tuple[float, float]:
+        capitals = [
+            next(m for m in self.municipalities[normalize(name)] if m.province == code)
+            for name in self.pack.provinces[code].capitals
+        ]
+        return fmean(m.lat for m in capitals), fmean(m.lon for m in capitals)
 
     def _province(self, code: str) -> Locality:
-        capital = self._capital(code)
+        lat, lon = self._point(code)
         name = self.pack.provinces[code].name
-        return Locality(name=name, kind="province", provinces=[code], lat=capital.lat, lon=capital.lon)
+        return Locality(name=name, kind="province", provinces=[code], lat=lat, lon=lon)
 
     def _area(self, area: Area) -> Locality:
-        capital = self._capital(area.provinces[0])
-        return Locality(
-            name=area.name, kind="area", provinces=area.provinces, lat=capital.lat, lon=capital.lon
-        )
+        lat, lon = self._point(area.provinces[0])
+        return Locality(name=area.name, kind="area", provinces=area.provinces, lat=lat, lon=lon)
 
 
 class Gazetteer:
@@ -133,3 +136,8 @@ class Gazetteer:
         hint = _PROVINCE_CODE.search(location)
         code = hint[1].upper() if hint else None
         return next((found for places in self._packs if (found := places.locate(location, code))), None)
+
+    def names_no_place(self, part: str) -> bool:
+        """A work-mode or country word ("Remote", "Italia"), which a location may hold instead of a place."""
+        wanted = normalize(part)
+        return any(wanted in places.work_modes | places.countries for places in self._packs)

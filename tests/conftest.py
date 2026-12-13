@@ -1,4 +1,6 @@
+import ipaddress
 import re
+import socket
 import zlib
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -39,6 +41,27 @@ def fake_model(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
     monkeypatch.setattr(embeddings, "encode", encode)
     return calls
+
+
+PUBLIC_ADDRESS = "93.184.216.34"
+
+
+@pytest.fixture
+def offline_dns(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """Host names resolve without DNS: to a public address, or to what a test puts in the map."""
+    real = socket.getaddrinfo
+    names: dict[str, str] = {}
+
+    def resolve(host: str, port: object, *args: object, **kwargs: object) -> list[tuple[object, ...]]:
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            if host != "localhost":
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (names.get(host, PUBLIC_ADDRESS), port))]
+        return real(host, port, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    return names
 
 
 @pytest.fixture

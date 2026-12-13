@@ -567,8 +567,33 @@
     "Robert Walters",
     "Ali Professional",
     "Ali Lavoro",
-    "MCS"
+    "MCS",
+    "Openjob",
+    "Etjca",
+    "Orienta"
   ],
+  "agency_words": {
+    "authorisation": [
+      "Aut. Min.",
+      "Aut. Ministeriale",
+      "Autorizzazione Ministeriale",
+      "Albo Informatico delle Agenzie per il Lavoro",
+      "iscrizione all'Albo delle Agenzie",
+      "iscritta all'Albo delle Agenzie"
+    ],
+    "direct_hire": ["inserimento diretto in azienda", "assunzione diretta da parte dell'azienda cliente"]
+  },
+  "page_words": {
+    "apply": ["candidati", "candidatura", "invia il cv", "invia il tuo cv", "candidati ora"],
+    "closed": [
+      "posizione non più disponibile",
+      "offerta non più disponibile",
+      "annuncio non più disponibile",
+      "annuncio scaduto",
+      "posizione chiusa",
+      "selezione chiusa"
+    ]
+  },
   "remote_search_words": ["remoto", "remote", "telelavoro"],
   "work_mode_phrases": {
     "remote": [

@@ -27,6 +27,11 @@ def get_key(paths: Paths, source: str, field: str) -> str | None:
     return value or None
 
 
+def source_keys(paths: Paths, source: str, fields: tuple[str, ...]) -> dict[str, str]:
+    """The keys an adapter is built with; a missing one is empty."""
+    return {field: get_key(paths, source, field) or "" for field in fields}
+
+
 def set_key(paths: Paths, source: str, field: str, value: str | None) -> None:
     data = _read(paths)
     table = data.setdefault("sources", {}).setdefault(source, {})

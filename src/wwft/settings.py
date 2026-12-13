@@ -27,6 +27,7 @@ from wwft.extraction.vocabulary import vocabulary
 from wwft.layers import ACTIVE, GLOBAL, LayerError, check_layer, field_key, split_key
 from wwft.messages import t
 from wwft.packs import (
+    Company,
     MarketPack,
     NonEmpty,
     PackError,
@@ -47,6 +48,8 @@ SETUP_DONE_KEY = "setup_completed_at"
 UNSEEN_SOURCES = ("migration", "prefill")
 
 Remote = Literal["onsite", "hybrid", "remote", "any"]
+# The verification categories a job is shown in, strongest first (04, Verification categories).
+ShownVerification = Literal["verified_ats", "verified_page", "likely_open", "unverifiable"]
 Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
 ProtectedCategory = Literal["yes", "no", "prefer_not_to_say"]
 Percent = Annotated[int, Field(ge=0, le=100)]
@@ -405,6 +408,27 @@ DECLARED: tuple[Setting, ...] = (
         _pairs(WEIGHTS_HOW),
         default={"skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10},
     ),
+    Setting(
+        "verify.top_n",
+        "how many of the best results each search verifies",
+        TypeAdapter(Annotated[int, Field(ge=0)]),
+        _number("verify.top_n", int),
+        default=20,
+    ),
+    Setting(
+        "min_verification",
+        "the weakest verification of a checked job: verified_ats, verified_page, likely_open, unverifiable",
+        TypeAdapter(ShownVerification),
+        str.strip,
+        default="unverifiable",
+    ),
+    Setting(
+        "verify.max_age_days",
+        "days after its first date a job no employer page confirms is probably closed",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        _number("verify.max_age_days", int),
+        default=60,
+    ),
     Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
     Setting("sources.adzuna.app_key", "Adzuna app key", TypeAdapter(NonEmpty), str.strip, secret=True),
 )
@@ -535,6 +559,14 @@ def active_packs(conn: sqlite3.Connection) -> list[MarketPack]:
 def taxonomy_packs(conn: sqlite3.Connection) -> list[MarketPack]:
     """Role families come from your markets, or from every installed pack until markets are known."""
     return active_packs(conn) or installed_packs()
+
+
+def watched_boards(conn: sqlite3.Connection, packs: list[MarketPack]) -> list[Company]:
+    """The packs' seeded company boards, then your own (sources.companies)."""
+    seeded = [company for pack in packs for company in pack.companies]
+    known = {(company.ats, company.slug) for company in seeded}
+    own = [ref.split(":", 1) for ref in current(conn, "sources.companies")]
+    return seeded + [Company(name=slug, ats=ats, slug=slug) for ats, slug in own if (ats, slug) not in known]
 
 
 def work_mode_phrases(conn: sqlite3.Connection, packs: list[MarketPack]) -> WorkModePhrases:

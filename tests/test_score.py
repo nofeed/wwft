@@ -1,7 +1,7 @@
 import logging
 import sys
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pytest
@@ -466,18 +466,27 @@ async def test_search_sorts_by_match_or_date_and_sets_aside_below_min_match(read
     mock_sources(respx.mock)
     set_setting(ready, "skills", ["ruby", "postgresql"], "user")
     old = Job(
-        source="adzuna", source_id="old", url="https://www.adzuna.it/details/old", title="Backend Developer",
-        company="Old Srl", location="Milano", posted_at=date(2024, 1, 1), description="Ruby, PostgreSQL.",
-    )  # fmt: skip
+        source="adzuna",
+        source_id="old",
+        url="https://www.adzuna.it/details/old",
+        title="Backend Developer",
+        company="Old Srl",
+        location="Milano",
+        posted_at=date.today() - timedelta(days=59),
+        description="Ruby, PostgreSQL.",
+    )  # 59 days: just inside verify.max_age_days, so verification keeps it
     old_id = save_job(ready, Adzuna.info, old, "2099-01-01T00:00:00+00:00")  # still current after the fetch
     by_match = await search_jobs(ready, SearchFilters())
     scores = [job["score"] for job in by_match["jobs"]]
-    assert scores == sorted(scores, reverse=True) and by_match["jobs"][0]["id"] == old_id
+    for category in {job["verification_category"] for job in by_match["jobs"]}:  # grouped first (spec 04)
+        group = [job["score"] for job in by_match["jobs"] if job["verification_category"] == category]
+        assert group == sorted(group, reverse=True)
+    assert next(job["score"] for job in by_match["jobs"] if job["id"] == old_id) == max(scores)
     by_date = await search_jobs(ready, SearchFilters(sort="date"))
     ages = {job["id"]: age_day(job) for job in load_jobs(ready.conn, {row["id"] for row in by_date["jobs"]})}
     shown = [ages[row["id"]] for row in by_date["jobs"]]
     assert shown == sorted(shown, reverse=True) and by_date["total"] == by_match["total"]
-    assert by_date["jobs"][-1]["id"] == old_id
+    assert old_id in ages  # an ATS-verified job from 2025 is older still
     strict = await search_jobs(ready, SearchFilters(min_match=max(scores)))
     below = sum(score < max(scores) for score in scores)
     assert strict["set_aside"][f"match below {max(scores)}"] == below
