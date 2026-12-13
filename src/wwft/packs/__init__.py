@@ -205,6 +205,10 @@ class ProfileWords(BaseModel):
     levels: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     roles: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     evidence: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    # Duty wording, read only in the duties and requirements parts ("coordinando una squadra di").
+    duties: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
+    # What comes before the level of whom the job reports to ("a riporto di").
+    reporting: list[NonEmpty] = Field(default_factory=list)
     # Title phrases holding a level word that names no level ("quadro elettrico"), and assistant nouns: an
     # assistant's title states no level.
     not_levels: list[NonEmpty] = Field(default_factory=list)

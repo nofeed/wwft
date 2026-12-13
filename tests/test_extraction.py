@@ -104,7 +104,10 @@ def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
      ("Vice Direttore Generale", "executive"), ("Vicedirettore Generale", "executive"),
      ("Direttore Punto Vendita", None), ("Direttore di sala", None), ("Secretary to the Director", None),
      ("Senior Executive Assistant", None), ("Assistente dell'Amministratore Delegato", None),
-     ("Segretario Junior", None), ("EA to CEO", None), ("Neolaureati in Economia", "entry")],
+     ("Segretario Junior", None), ("EA to CEO", None), ("Neolaureati in Economia", "entry"),
+     ("Reporting to Head of Engineering - Senior Developer", "senior"),
+     ("Senior Developer to the Director", "director"), ("Contabile Senior a riporto di Direttore", "senior"),
+     ("Impiegato Junior, riporta a Dirigente", "junior")],
 )  # fmt: skip
 def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     found = run("", title).seniority_stated
@@ -152,12 +155,25 @@ def test_a_level_label_opens_a_line(text, level):
      ("Commerciale", "Esclusi candidati alla prima esperienza.", None),
      ("Commerciale", "Non valutiamo chi è alla prima esperienza: richiesti 5 anni di esperienza.", "senior"),
      ("Engineer", "Our senior engineers mentor junior developers like you.", None),
+     ("Engineer", "Responsibilities\n- Lead a team of 5 engineers", "lead"),
+     ("Engineer", "Requirements\n- Experience as you manage a team of analysts", "lead"),
+     ("Tecnico", "Il ruolo\n- Coordinando una squadra di 6 operatori", "lead"),
+     ("Tecnico", "Il ruolo\n- Coordinare un team di tecnici", "lead"),
+     ("Tecnico", "Requisiti\n- Capacità di guidare un team", "lead"),
+     ("Tecnico", "Gestione di un team di 4 persone.", None),
      ("Engineer", "Benefits\n- Mentoring junior colleagues is part of our culture.", None)],
 )  # fmt: skip
 def test_role_words_and_duties_only_suggest_a_level(title, description, level):
     found = run(description, title)
     assert found.seniority_stated is None
     assert (found.seniority_inferred.value if found.seniority_inferred else None) == level
+
+
+def test_wording_for_an_early_and_a_later_level_states_none_and_falls_back_to_years():
+    text = "Requirements\n- 3+ years of experience\n- Mentor junior engineers\nAperto anche a neolaureati."
+    found = run(text, "Senior Engineer")
+    assert found.seniority_stated is None
+    assert found.seniority_inferred and found.seniority_inferred.value == "mid"
 
 
 def test_inferred_seniority_quotes_every_evidence_that_agrees():

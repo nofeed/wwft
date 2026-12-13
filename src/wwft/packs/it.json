@@ -333,6 +333,20 @@
         "neolaureate"
       ]
     },
+    "duties": {
+      "lead": [
+        "coordinando una squadra di",
+        "coordinando un team di",
+        "coordinare una squadra di",
+        "coordinare un team di",
+        "gestione di un team",
+        "guidare un team"
+      ]
+    },
+    "reporting": [
+      "riporta a",
+      "a riporto di"
+    ],
     "not_levels": [
       "quadro elettrico"
     ],

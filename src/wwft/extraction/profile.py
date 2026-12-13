@@ -31,7 +31,10 @@ _ROLE_WORDS: dict[Seniority, str] = {"lead": r"supervisor|(?:team|shift)[- ]lead
 _DUTY_WORDS: dict[Seniority, str] = {
     "senior": r"mentor(?:ing)?(?:\s+(?:and|or)\s+\w+)?\s+"
     r"(?:others|(?:more\s+)?junior|colleagues|team members|\w+\s+engineers)",
+    "lead": r"(?:lead|manage) a team of",
 }
+# A level word after these names whom the job reports to, not its own level (ruling, 13 Dec).
+_REPORTING = r"reporting to"
 _DUTY_PARTS = ("required", "duties")
 # An assistant's title names the boss's level, not its own (ruling, 12 Dec).
 _ASSISTANTS = r"assistant|secretary|pa|ea"
@@ -125,8 +128,11 @@ def _patterns() -> _Patterns:
         levels=_word(named_groups(levels)),
         roles=_word(named_groups(roles)),
         evidence=_word(named_groups(_by_level({}, words.evidence))),
-        duties=_word(named_groups(_by_level(_DUTY_WORDS, {}))),
-        not_levels=_word(f"{'|'.join(roles.values())}|{any_of(words.not_levels)}"),
+        duties=_word(named_groups(_by_level(_DUTY_WORDS, words.duties))),
+        not_levels=_word(
+            f"{'|'.join(roles.values())}|{any_of(words.not_levels)}|"
+            rf"(?:{_REPORTING}|{any_of(words.reporting)})\s+(?:the\s+)?(?:{'|'.join(levels.values())})"
+        ),
         assistants=_word(f"{_ASSISTANTS}|{any_of(words.assistants)}"),
         level_label=re.compile(
             rf"^[{re.escape(BULLETS)}\d.)]*(?:{_LEVEL_LABEL}|{any_of(words.level_labels)})\s*[:\-]\s*([A-Za-z-]+)",
@@ -164,11 +170,30 @@ def _one_level(found: dict[Seniority, str]) -> tuple[Seniority, str] | None:
     return next(iter(found.items())) if len(found) == 1 else None
 
 
+def _wording(text: str) -> dict[Seniority, str]:
+    """Levels the ad's wording suggests: not after a negator; duty wording only in duties and requirements."""
+    patterns, marks = _patterns(), headings(text)
+    found = [
+        *patterns.evidence.finditer(text),
+        *(m for m in patterns.duties.finditer(text) if section_at(marks, m.start()) in _DUTY_PARTS),
+    ]
+    return _named(m for m in found if not negator_before(text, m.start()))
+
+
+def _conflicting(found: dict[Seniority, str]) -> bool:
+    """An early-career level beside a later one ("alla prima esperienza" and mentoring)."""
+    early = found.keys() & set(_EARLY)
+    return bool(early) and bool(found.keys() - early)
+
+
 def seniority_stated(title: str, text: str, company: str | None) -> Stated[Seniority] | None:
-    """A level word in the title, or else a "Level:" label in the text; an assistant's title states none."""
+    """A level word in the title, or else a "Level:" label in the text.
+
+    An assistant's title, or an ad whose wording suggests both an early and a later level, states none.
+    """
     patterns = _patterns()
     bare = without_company(title, company)
-    if patterns.assistants.search(bare):
+    if patterns.assistants.search(bare) or _conflicting(_wording(text)):
         return None
     masks = [m.span() for m in patterns.not_levels.finditer(bare)]
     # A level word inside a role word states nothing ("Direttore Lavori").
@@ -228,18 +253,12 @@ def _by_years(found: Experience | None) -> dict[Seniority, str]:
 def seniority_inferred(
     title: str, text: str, company: str | None, years: Experience | None
 ) -> Inferred | None:
-    """A role word in the title, else wording in the ad, else the years asked; quoting what agrees.
-
-    Wording counts unless a negator precedes it; duty wording only in the duties and requirements parts.
-    """
-    patterns, marks = _patterns(), headings(text)
-    wording = [
-        *patterns.evidence.finditer(text),
-        *(m for m in patterns.duties.finditer(text) if section_at(marks, m.start()) in _DUTY_PARTS),
-    ]
+    """A role word in the title, else wording in the ad (unless it conflicts), else the years asked; quoting
+    what agrees."""
+    wording = _wording(text)
     evidence = [
-        _named(patterns.roles.finditer(without_company(title, company))),
-        _named(m for m in wording if not negator_before(text, m.start())),
+        _named(_patterns().roles.finditer(without_company(title, company))),
+        {} if _conflicting(wording) else wording,
         _by_years(years),
     ]
     level = _one_level(next((found for found in evidence if found), {}))
