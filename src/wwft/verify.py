@@ -11,12 +11,14 @@ import json
 import re
 import socket
 import sqlite3
+import zlib
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
 from typing import Any, Literal, NamedTuple, get_args
 from urllib.parse import urlsplit
 
+import httpcore
 import httpx
 
 from wwft import config, jobs
@@ -55,6 +57,10 @@ CORE_PAGE_WORDS = PageWords(
     ],
 )  # fmt: skip
 _LOGIN = re.compile(r"(?:^|/)(?:log-?in|sign-?in|accedi|auth)(?:/|$)", re.IGNORECASE)
+_META_CHARSET = re.compile(rb"""<meta[^>]{0,200}?charset\s*=\s*["']?([\w-]+)""", re.IGNORECASE)
+# Why a page couldn't be read: network, a URL or host name httpx or IDNA refuses, a broken gzip body.
+UNREAD = (httpx.HTTPError, httpx.InvalidURL, TimeoutError, socket.gaierror, UnicodeError, zlib.error)
+_WBITS = {"gzip": 16 + zlib.MAX_WBITS, "deflate": zlib.MAX_WBITS}  # the encodings asked for
 _CONTROLS = re.compile(r"<(a|button)\b[^>]{0,2000}>(.{0,500}?)</\1\s*>", re.IGNORECASE | re.DOTALL)
 
 
@@ -178,23 +184,67 @@ def _private(address: str) -> bool:
     return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved
 
 
-async def _body(response: httpx.Response) -> str:
-    """The page's text, up to PAGE_BYTES."""
+async def _body(response: httpx.Response, encoding: str) -> bytes | None:
+    """The page's bytes, decompressed; None past PAGE_BYTES."""
+    inflate = zlib.decompressobj(_WBITS[encoding]) if encoding in _WBITS else None
     body = bytearray()
     async for chunk in response.aiter_raw():
-        body += chunk[: PAGE_BYTES - len(body)]
-        if len(body) >= PAGE_BYTES:
-            break
-    try:
-        return body.decode(response.charset_encoding or "utf-8", errors="replace")
-    except LookupError:  # a charset Python doesn't know
-        return body.decode("utf-8", errors="replace")
+        body += inflate.decompress(chunk, PAGE_BYTES + 1 - len(body)) if inflate else chunk
+        if len(body) > PAGE_BYTES:
+            return None
+    return bytes(body)
+
+
+def _decode(response: httpx.Response, body: bytes) -> str:
+    """The page's text in its charset: the header's, else its <meta>'s, else UTF-8."""
+    meta = _META_CHARSET.search(body[:2048])
+    for charset in (response.charset_encoding, meta and meta[1].decode("ascii")):
+        if charset:
+            try:
+                return body.decode(charset, errors="replace")
+            except LookupError:  # a charset Python doesn't know
+                continue
+    return body.decode("utf-8", errors="replace")
+
+
+class _PinnedBackend(httpcore.AsyncNetworkBackend):
+    """Connects to a host only at the address its page check approved, so a second DNS answer can't
+    move the request; TLS still checks the certificate against the host name."""
+
+    def __init__(self, pins: dict[str, str]) -> None:
+        self.pins = pins
+        self.network = httpcore.AnyIOBackend()
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.AsyncNetworkStream:
+        if host not in self.pins:
+            raise httpcore.ConnectError(f"{host} was not checked")
+        return await self.network.connect_tcp(self.pins[host], port, timeout, local_address, socket_options)
+
+    async def sleep(self, seconds: float) -> None:
+        await self.network.sleep(seconds)
+
+
+def _pinned_transport(pins: dict[str, str]) -> httpx.AsyncHTTPTransport:
+    transport = httpx.AsyncHTTPTransport()
+    transport._pool = httpcore.AsyncConnectionPool(  # httpx takes no network backend of its own
+        ssl_context=httpx.create_ssl_context(), network_backend=_PinnedBackend(pins)
+    )
+    return transport
 
 
 @dataclass
 class Checker:
     store: Store
     http: httpx.AsyncClient
+    pages: httpx.AsyncClient  # connects only to the addresses in pins
+    pins: dict[str, str]  # host: the public address its check approved
     resolver: Resolver
     words: PageWords
     today: date
@@ -286,13 +336,15 @@ class Checker:
                 "verify.page_aggregator", "Page {url} not read: an aggregator's page never counts.", url=url
             )
         found = await asyncio.get_running_loop().getaddrinfo(host(url), 443, type=socket.SOCK_STREAM)
-        if any(_private(str(info[4][0])) for info in found):
+        addresses = [str(info[4][0]) for info in found]
+        if any(_private(address) for address in addresses):
             return Message.of(
                 "verify.page_private",
                 "Page {url} not read: {host} is not a public address.",
                 url=url,
                 host=host(url),
             )
+        self.pins[host(url)] = addresses[0]
         return None
 
     async def _fetch(self, url: str, steps: list[Message]) -> Page | None:
@@ -303,7 +355,7 @@ class Checker:
                 steps.append(refused)
                 return None
             budget = Budget(self.store.conn, f"page:{host(url)}", PAGE_CHECKS_PER_MINUTE)
-            client = RecordingClient(self.http, budget, "verify", CHECK_SECONDS, 2 * CHECK_SECONDS)
+            client = RecordingClient(self.pages, budget, "verify", CHECK_SECONDS, 2 * CHECK_SECONDS)
             try:
                 response = await client.open(url)
             except RateLimited:
@@ -314,12 +366,10 @@ class Checker:
                 if response.next_request is not None:
                     url, moved = str(response.next_request.url), True
                     continue
-                encoding = response.headers.get("content-encoding", "identity").lower()
-                if response.status_code == HTTPStatus.OK and encoding != "identity":
-                    compressed = "Page {url} not read: it came compressed."
-                    steps.append(Message.of("verify.page_compressed", compressed, url=url))
-                    return None
-                return Page(url, response.status_code, await _body(response), moved)
+                if response.status_code != HTTPStatus.OK:
+                    return Page(url, response.status_code, "", moved)
+                text = await self._text(url, response, steps)
+                return Page(url, response.status_code, text, moved) if text is not None else None
             finally:
                 await response.aclose()
         steps.append(
@@ -328,6 +378,19 @@ class Checker:
             )
         )
         return None
+
+    @staticmethod
+    async def _text(url: str, response: httpx.Response, steps: list[Message]) -> str | None:
+        encoding = response.headers.get("content-encoding", "identity").lower()
+        if encoding != "identity" and encoding not in _WBITS:
+            unknown = "Page {url} not read: compressed in a format wwft can't read."
+            steps.append(Message.of("verify.page_encoding", unknown, url=url))
+            return None
+        if (body := await _body(response, encoding)) is None:
+            large = "Page {url} not read: over {megabytes} MB."
+            steps.append(Message.of("verify.page_large", large, url=url, megabytes=PAGE_BYTES // 1_000_000))
+            return None
+        return _decode(response, body)
 
     async def _page(self, job: dict[str, Any], steps: list[Message]) -> tuple[Category, Message] | None:
         urls = self._page_urls(job)
@@ -341,7 +404,7 @@ class Checker:
         try:
             async with asyncio.timeout(2 * CHECK_SECONDS):
                 page = await self._fetch(urls[0], steps)
-        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, socket.gaierror, UnicodeError) as exc:
+        except UNREAD as exc:
             steps.append(
                 Message.of(
                     "verify.page_failed",
@@ -474,8 +537,12 @@ async def verify_stage(candidates: list[Candidate], ctx: PipelineContext) -> lis
         packs = active_packs(conn)
         words = union_words(CORE_PAGE_WORDS, *(pack.page_words for pack in packs))
         resolver = Resolver.load(conn, packs, ctx.sources)
-        async with open_http(CHECK_SECONDS) as http:
-            checker = Checker(ctx.store, http, resolver, words, ctx.judge.today)
+        pins: dict[str, str] = {}
+        async with (
+            open_http(CHECK_SECONDS) as http,
+            open_http(CHECK_SECONDS, _pinned_transport(pins)) as pages,
+        ):
+            checker = Checker(ctx.store, http, pages, pins, resolver, words, ctx.judge.today)
             async with asyncio.TaskGroup() as group:
                 running = {c.job["id"]: group.create_task(checker.check(c.job)) for c in due}
         for job_id, task in running.items():

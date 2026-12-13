@@ -118,10 +118,10 @@ def latest_fetch(conn: sqlite3.Connection, source: str, scope: str) -> dict[str,
     return {"at": row["at"], "status": row["status"]} if row else None
 
 
-def open_http(timeout: float) -> httpx.AsyncClient:
+def open_http(timeout: float, transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
     """The HTTP client every request of a search goes through, wrapped per source by RecordingClient."""
     headers = {"User-Agent": f"wwft/{__version__}"}
-    return httpx.AsyncClient(timeout=timeout, headers=headers, follow_redirects=True)
+    return httpx.AsyncClient(timeout=timeout, headers=headers, follow_redirects=True, transport=transport)
 
 
 class RecordingClient:
@@ -177,9 +177,9 @@ class RecordingClient:
         return await self._send(self._http.build_request("GET", url, params=params))
 
     async def open(self, url: str) -> httpx.Response:
-        """One uncompressed request, redirects not followed and the body not read: the caller reads and
+        """One request, redirects not followed and the body not read or decoded: the caller reads and
         closes it."""
-        request = self._http.build_request("GET", url, headers={"Accept-Encoding": "identity"})
+        request = self._http.build_request("GET", url, headers={"Accept-Encoding": "gzip, deflate"})
         return await self._send(request, stream=True, follow_redirects=False)
 
     async def _send(self, request: httpx.Request, **options: Any) -> httpx.Response:

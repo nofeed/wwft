@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
-from support.stored_jobs import candidates, context, store_job
+from support.stored import candidates, context, store_job
 
 from wwft import server
 from wwft.applications import TrackApplication, track

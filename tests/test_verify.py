@@ -1,13 +1,15 @@
 import gzip
 import socket
 import time
+import zlib
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import httpcore
 import httpx
 import pytest
 import respx
-from support.stored_jobs import candidates, context, store_job
+from support.stored import candidates, context, store_job
 
 from wwft import verify
 from wwft.budget import record_fetch
@@ -165,10 +167,7 @@ async def test_a_redirect_from_www_to_the_bare_host_without_the_job_means_closed
 async def test_a_host_name_with_an_empty_label_leaves_the_job_unverifiable(in_italy, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", REAL_GETADDRINFO)
     shown, explained = await _checked(in_italy, "https://www..bottegarossi.it/lavora-con-noi/x")
-    assert (
-        shown.job["verification"].category == "unverifiable"
-        and "couldn't be read (UnicodeError)" in explained
-    )
+    assert shown.job["verification"].category == "unverifiable" and "couldn't be read (Unicode" in explained
 
 
 @respx.mock  # no route: the lookup never ends in time
@@ -190,16 +189,63 @@ async def test_a_bad_port_in_an_ad_link_leaves_the_job_unverifiable(in_italy):
     )
 
 
+@pytest.mark.parametrize(
+    ("encoding", "body", "category", "said"),
+    [
+        ("gzip", gzip.compress(_page("open").encode()), "verified_page", "shows the job and a way to apply"),
+        (
+            "deflate",
+            zlib.compress(_page("open").encode()),
+            "verified_page",
+            "shows the job and a way to apply",
+        ),
+        ("br", b"\x0b\x02\x80", "unverifiable", "not read: compressed in a format wwft can't read"),
+        (
+            "gzip",
+            gzip.compress(b"<h1>Sviluppatore Backend</h1>" + b" " * PAGE_BYTES),
+            "unverifiable",
+            "over 2 MB",
+        ),
+    ],
+)
 @respx.mock
-async def test_only_an_uncompressed_page_is_read(in_italy):
-    route = respx.get(JOB_PAGE).respond(
-        200, content=gzip.compress(_page("open").encode()), headers={"Content-Encoding": "gzip"}
-    )
+async def test_a_compressed_page_is_read_up_to_its_cap(in_italy, encoding, body, category, said):
+    route = respx.get(JOB_PAGE).respond(200, content=body, headers={"Content-Encoding": encoding})
     shown, explained = await _checked(in_italy)
-    assert route.calls.last.request.headers["Accept-Encoding"] == "identity"
-    assert (
-        shown.job["verification"].category == "unverifiable" and "not read: it came compressed" in explained
+    assert route.calls.last.request.headers["Accept-Encoding"] == "gzip, deflate"
+    assert shown.job["verification"].category == category and said in explained
+
+
+@respx.mock
+async def test_the_charset_comes_from_the_header_then_the_meta_tag(in_italy):
+    page = '<meta charset="iso-8859-1"><h1>Addetto Contabilità</h1><a>Candidati</a>'.encode("latin-1")
+    respx.get(JOB_PAGE).respond(200, content=page, headers={"Content-Type": "text/html"})
+    (shown,) = await _verify(
+        in_italy, _found(in_italy, f"Candidati su {JOB_PAGE}", title="Addetto Contabilità")
     )
+    assert shown.job["verification"].category == "verified_page"
+
+
+async def test_the_page_check_connects_to_the_address_it_checked(in_italy, offline_dns, monkeypatch):
+    offline_dns["www.bottegarossi.it"] = "93.184.216.34"
+    page = _page("open").encode()
+    reply = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n\r\n%s" % (len(page), page)
+    connected = []
+
+    async def connect_tcp(backend, host, port, *args):
+        connected.append((host, port))
+        offline_dns["www.bottegarossi.it"] = "127.0.0.1"  # a rebind after the check changes nothing
+        return httpcore.AsyncMockStream([reply])
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect_tcp)
+    shown, _ = await _checked(in_italy)
+    assert connected == [("93.184.216.34", 443)]
+    assert shown.job["verification"].category == "verified_page"
+
+
+async def test_a_host_its_check_did_not_approve_is_never_connected():
+    with pytest.raises(httpcore.ConnectError, match="www.bottegarossi.it was not checked"):
+        await verify._PinnedBackend({}).connect_tcp("www.bottegarossi.it", 443)
 
 
 def _spend(store, source, requests):
@@ -274,11 +320,10 @@ async def test_an_ad_link_is_a_page_only_by_its_host(in_italy):
 
 
 @respx.mock
-async def test_the_page_is_read_up_to_its_cap(in_italy):
-    filler = "x" * PAGE_BYTES
-    respx.get(JOB_PAGE).respond(200, html=f"<h1>Sviluppatore Backend</h1>{filler}<a>Candidati</a>")
-    shown, _ = await _checked(in_italy)
-    assert shown.job["verification"].category == "likely_open"
+async def test_a_page_over_the_cap_is_not_read(in_italy):
+    respx.get(JOB_PAGE).respond(200, html=f"<h1>Sviluppatore Backend</h1>{'x' * PAGE_BYTES}")
+    shown, explained = await _checked(in_italy)
+    assert shown.job["verification"].category == "unverifiable" and "not read: over 2 MB" in explained
 
 
 @respx.mock
