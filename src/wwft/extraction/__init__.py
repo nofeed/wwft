@@ -18,7 +18,7 @@ from wwft.extraction.profile import (
 )
 from wwft.extraction.region import region_restriction
 from wwft.extraction.requirements import primary_stack, skills
-from wwft.extraction.salary import salary
+from wwft.extraction.salary import pay_country, salary
 from wwft.extraction.spoken import spoken_languages
 
 __all__ = ["Extraction", "clear_caches", "extract"]
@@ -79,15 +79,18 @@ def listing_text(job: Mapping[str, Any]) -> str:
 def extract(job: Mapping[str, Any]) -> Extraction:
     """Each field with the exact words it comes from, or nothing: a wrong value counts worse than none.
 
-    No reader sees the company line; the structured pay line is read only for the salary.
+    No reader sees the company line; the structured pay line is read only for the salary, whose basis may
+    follow the convention of the job's country.
     """
     title, description = job["title"], job["description"]
     text, company = f"{title}\n{description}", company_name(job)
     employer, agency = employer_and_agency(text, company)
     years = experience(text)
     found = skills(title, description, company)
+    pay, target = salary(_with(text, _pay_line(job)), pay_country(job))
     return Extraction(
-        salary=salary(_with(text, _pay_line(job))),
+        salary=pay,
+        target_pay=target,
         seniority_stated=seniority_stated(title, text, company),
         seniority_inferred=seniority_inferred(title, text, company, years),
         min_experience_years=min_experience_years(years),

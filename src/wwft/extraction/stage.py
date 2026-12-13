@@ -13,10 +13,11 @@ from pydantic import ValidationError
 
 from wwft.db import now
 from wwft.extraction import Extraction, extract, listing_text
+from wwft.extraction.salary import pay_country
 from wwft.packs import installed_packs
 from wwft.pipeline import Candidate, PipelineContext
 
-EXTRACTOR_VERSION = 7  # bump when extractor code changes what it returns for the same text
+EXTRACTOR_VERSION = 8  # bump when extractor code changes what it returns for the same text
 
 
 @cache
@@ -28,7 +29,13 @@ def _data_fingerprint() -> str:
 
 
 def _content_hash(job: dict[str, Any]) -> str:
-    parts = (str(EXTRACTOR_VERSION), _data_fingerprint(), job["company"] or "", listing_text(job))
+    parts = (
+        str(EXTRACTOR_VERSION),
+        _data_fingerprint(),
+        job["company"] or "",
+        pay_country(job) or "",
+        listing_text(job),
+    )
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
 
