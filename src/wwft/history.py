@@ -10,8 +10,10 @@ from wwft.applications import (
     Channel,
     application_key,
     create_application,
-    employer_forms,
+    index_roles,
     load_applications,
+    matchers,
+    same_role,
 )
 from wwft.claims import normalize
 from wwft.settings import Store
@@ -23,6 +25,7 @@ COLUMNS = {
     "current_status": ("status", "stato"),
     "channel": ("channel", "canale"),
     "notes": ("notes", "note"),
+    "location": ("location", "city", "citta", "sede"),
 }
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 BULLET = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
@@ -115,16 +118,17 @@ def parse_history(content: str) -> tuple[list[dict[str, Any]], list[str]]:
 
 
 def import_history(store: Store, content: str) -> dict[str, Any]:
-    """Fill applications from `content`; one already there (same company and title) is skipped."""
+    """Fill applications from `content`; a row naming one already there (see same_role) is skipped."""
     entries, unreadable = parse_history(content)
-    forms = employer_forms(store.conn)
-    known = {application_key(app["company"], app["title"], forms) for app in load_applications(store.conn)}
+    forms, places = matchers(store.conn)
+    roles = index_roles(load_applications(store.conn), forms, places)
     added = 0
     with store.conn:
         for entry in entries:
-            key = application_key(entry["company"], entry["title"], forms)
-            if key not in known:
-                known.add(key)
-                create_application(store.conn, {"applied_at": None} | entry, None)
+            row = {"applied_at": None, "location": None} | entry
+            key = application_key(row, forms, places)
+            if not same_role(roles, key):
+                roles.setdefault(key[:2], []).append((key[2], row))
+                create_application(store.conn, row, None)
                 added += 1
     return {"imported": added, "skipped": len(entries) - added, "unreadable": unreadable}
