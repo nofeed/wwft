@@ -5,13 +5,20 @@ from wwft.extraction import extract, listing_text
 
 # field: (precision target, recall floor, fewest said, fewest labelled). The floor sits below the measured
 # recall so a field that goes silent fails, not a tuning step.
-TARGETS = {"salary": (0.95, 0.8, 30, 30), "seniority_stated": (0.95, 0.9, 40, 40)}
+TARGETS = {
+    "salary": (0.95, 0.9, 70, 70),
+    "pay_basis": (0.95, 0.85, 60, 70),
+    "seniority_stated": (0.95, 0.9, 40, 40),
+}
 MEAN_MILLISECONDS = 250
 REQUIRED_LANGUAGE_PRECISION = 0.9  # the pass bar; measured 92%
 REQUIRED_LANGUAGE_MINIMUM = 30
-# Reported only: contract_type until T3 makes it multi-valued; skills.requirement has no pass bar.
+# Reported only: contract_type until T3 makes it multi-valued; skills.requirement has no pass bar; payments a
+# year and target pay have too few examples to measure.
 REPORTED_ONLY = (
     "contract_type",
+    "payments_per_year",
+    "target_pay",
     "spoken_languages.marker",
     "skills.requirement",
     "skills.required",

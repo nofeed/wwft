@@ -115,8 +115,7 @@ def language_fit(extraction: "Extraction", italian_implied: bool, profile: Profi
 
 
 def _gross_yearly(pay: "Salary") -> bool:
-    gross = pay.pay_basis == "employee_gross" if pay.pay_basis else pay.gross_net == "gross" or pay.ral
-    return gross and pay.period == "year" and not pay.doubtful
+    return (pay.pay_basis == "employee_gross" or pay.ral) and pay.period == "year" and not pay.doubtful
 
 
 def salary_fit(extraction: "Extraction", profile: Profile) -> float | None:

@@ -1,4 +1,5 @@
 import re
+import time
 from importlib import import_module
 
 import pytest
@@ -25,31 +26,31 @@ def run(description: str, title: str = "Engineer", company: str | None = None):
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("RAL: €37,000 - €46,000", (37000, 46000, "EUR", "year", "gross", True)),
-        ("Salary: $50-$75 /hour", (50, 75, "USD", "hour", None, False)),
-        ("Fascia di RAL: 30.000 – 35.000 €", (30000, 35000, "EUR", "year", "gross", True)),
+        ("RAL: €37,000 - €46,000", (37000, 46000, "EUR", "year", "employee_gross", True)),
+        ("Salary: $50-$75 /hour", (50, 75, "USD", "hour", "hourly", False)),
+        ("Fascia di RAL: 30.000 – 35.000 €", (30000, 35000, "EUR", "year", "employee_gross", True)),
         ("Jahreszielgehalt von bis zu 100.000 €", (None, 100000, "EUR", "year", None, False)),
         ("Compensation EUR 75,000–92,000 per year", (75000, 92000, "EUR", "year", None, False)),
-        ("Tariffa 450 €/giorno", (450, 450, "EUR", "day", None, False)),
-        ("RAL compresa tra €25.000 e €30.000", (25000, 30000, "EUR", "year", "gross", True)),
-        ("RAL € 45/55.000", (45000, 55000, "EUR", "year", "gross", True)),
+        ("Tariffa 450 €/giorno", (450, 450, "EUR", "day", "day_rate", False)),
+        ("RAL compresa tra €25.000 e €30.000", (25000, 30000, "EUR", "year", "employee_gross", True)),
+        ("RAL € 45/55.000", (45000, 55000, "EUR", "year", "employee_gross", True)),
         ("inquadramento retributivo tra i 25/29.000€", (25000, 29000, "EUR", "year", None, False)),
         (
             "pacchetto retributivo commisurato all'esperienza (intorno ai 130.000,00 €)",
             (130000, 130000, "EUR", "year", None, False),
         ),
         ("Range retributivo: 23.000€ - 26.000€", (23000, 26000, "EUR", "year", None, False)),
-        ("Retribuzione: € 1.600 netti al mese", (1600, 1600, "EUR", "month", "net", False)),
+        ("Retribuzione: € 1.600 netti al mese", (1600, 1600, "EUR", "month", "employee_net", False)),
         (
             "Range retributivo: € 22.000 –€ 25.000 lordi annui",
-            (22000, 25000, "EUR", "year", "gross", False),
+            (22000, 25000, "EUR", "year", "employee_gross", False),
         ),
     ],
 )
 def test_salary_forms(text, expected):
     pay = run(text).salary
     assert pay is not None
-    assert (pay.min, pay.max, pay.currency, pay.period, pay.gross_net, pay.ral) == expected
+    assert (pay.min, pay.max, pay.currency, pay.period, pay.pay_basis, pay.ral) == expected
 
 
 @pytest.mark.parametrize(
@@ -459,11 +460,11 @@ def test_every_client_cue_flags_an_agency_post(description):
 
 @pytest.mark.parametrize(
     ("text", "kind"),
-    [("Salary: €2,500 net per month", "net"), ("Stipendio 2.000 euro netto al mese", "net"),
-     ("Salary: €60,000 gross per year", "gross")],
+    [("Salary: €2,500 net per month", "employee_net"), ("Stipendio 2.000 euro netto al mese", "employee_net"),
+     ("Salary: €60,000 gross per year", "employee_gross")],
 )  # fmt: skip
 def test_pay_says_whether_it_is_net_or_gross(text, kind):
-    assert run(text).salary.gross_net == kind
+    assert run(text).salary.pay_basis == kind
 
 
 def test_an_annual_sum_defaults_to_a_year_only_from_ten_thousand():
@@ -779,11 +780,11 @@ def test_a_listed_agency_by_its_name_is_an_agency(company):
 
 @pytest.mark.parametrize(
     ("text", "kind"),
-    [("RAL 30.000 € netti", "net"), ("RAL 900/1.100 € netti mensili", "net"),
+    [("RAL 30.000 € netti", "employee_net"), ("RAL 900/1.100 € netti mensili", "employee_net"),
      ("Senior .NET Developer\nSalary: €50,000 per year", None)],
 )  # fmt: skip
 def test_a_net_or_gross_word_beats_the_ral_default_and_net_is_a_word(text, kind):
-    assert run(text).salary.gross_net == kind
+    assert run(text).salary.pay_basis == kind
 
 
 def test_pay_without_a_currency_is_doubtful():
@@ -875,15 +876,15 @@ def test_a_board_name_with_a_tagline_gives_the_name_alone():
 
 @pytest.mark.parametrize(
     ("text", "kind"),
-    [("Sede di lavoro: Grosseto. Retribuzione: 1.400 € netti al mese", "net"),
+    [("Sede di lavoro: Grosseto. Retribuzione: 1.400 € netti al mese", "employee_net"),
      ("Sede: Grosseto - Stipendio 1.400 € al mese", None),
-     ("Salary: €40,000 net. Gross margin targets apply", "net"),
-     ("Salary: €40,000 gross; the net depends on your tax code", "gross"),
-     ("Net of taxes is up to you. Salary €40,000 gross", "gross"),
-     ("net €3,000/month, gross more", "net")],
+     ("Salary: €40,000 net. Gross margin targets apply", "employee_net"),
+     ("Salary: €40,000 gross; the net depends on your tax code", "employee_gross"),
+     ("Net of taxes is up to you. Salary €40,000 gross", "employee_gross"),
+     ("net €3,000/month, gross more", "employee_net")],
 )  # fmt: skip
 def test_gross_is_a_word_and_the_basis_word_nearest_the_figure_wins(text, kind):
-    assert run(text).salary.gross_net == kind
+    assert run(text).salary.pay_basis == kind
 
 
 @pytest.mark.parametrize(
@@ -918,7 +919,7 @@ def test_the_c0b_fields_round_trip_and_give_their_quotes():
 
     found = Extraction(
         salary=Salary(quote="RAL", confidence=1, pay_basis="employee_gross", pay_basis_assumed=True,
-                      payments_per_year=14),
+                      payments_per_year=said(14, "14 mensilità")),
         contract_type=[
             Contract(value="agency_temp", agency_term="fixed", quote="a termine", confidence=1),
             Contract(value="employee", quote="assunzione", confidence=1),
@@ -939,7 +940,485 @@ def test_the_c0b_fields_round_trip_and_give_their_quotes():
     assert Extraction.model_validate_json(found.model_dump_json()) == found
     assert found.contract_type[0].agency_term == "fixed"
     assert sorted(found.quotes()) == sorted([
-        "RAL", "a termine", "assunzione", "Chief", "part time", "20 ore settimanali",
+        "RAL", "14 mensilità", "a termine", "assunzione", "Chief", "part time", "20 ore settimanali",
         "finalità assuntiva", "art. 1", "candidatura spontanea", "CCNL Commercio", "4° livello", "impiegato",
         "patente B", "HACCP", "Aut. Min.",
     ])  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Buoni pasto da 7€ al giorno",
+        "Retribuzione: 13° e 14° mensilità",
+        "Retribuzione ai sensi della L. 68/99",
+        "Stipendio secondo il D.Lgs. 198/2006",
+        "Welfare aziendale 1.000 € all'anno",
+        "Retribuzione in linea con il CCNL",
+    ],
+)
+def test_benefits_law_citations_and_payment_counts_are_not_pay(text):
+    assert run(text).salary is None
+
+
+@pytest.mark.parametrize(
+    ("text", "bounds"),
+    [
+        ("RAL tra i 30.000 e i 35.000 €", (30000, 35000)),
+        ("Premio di produzione annuale, RAL 30.000 €", (30000, 30000)),
+        ("RAL fino a 39.000 €", (None, 39000)),
+        ("Retribuzione annua lorda a partire da €48.000", (48000, None)),
+        ("Retribuzione: Netto mensile compreso tra € 1.400 e € 1.600", (1400, 1600)),
+    ],
+)
+def test_italian_pay_wording_reads_its_bounds(text, bounds):
+    pay = run(text).salary
+    assert pay and (pay.min, pay.max) == bounds
+
+
+@pytest.mark.parametrize(
+    ("text", "currency"),
+    [("Salary: C$80,000 per year", "CAD"), ("Salary: A$90,000 per year", "AUD"), ("Salary: $90,000", "USD")],
+)
+def test_a_dollar_with_a_country_letter_is_not_usd(text, currency):
+    assert run(text).salary.currency == currency
+
+
+@pytest.mark.parametrize(
+    ("text", "basis"),
+    [
+        ("Paga oraria di 6€ netti all'ora", "hourly"),
+        ("Collaborazione in P.IVA, tariffa 300 €/giorno", "day_rate"),
+        ("Collaborazione in partita IVA per 40.000 € annui", "freelance_fee"),
+        ("Collaborazione in partita IVA, compenso 40.000 € annui", None),
+        ("Tirocinio con rimborso spese di 600 € al mese", "stipend"),
+        ("Dipendente o P.IVA: RAL 30.000 €", "employee_gross"),
+    ],
+)
+def test_the_pay_basis_follows_the_rate_and_the_contract_words(text, basis):
+    assert run(text).salary.pay_basis == basis
+
+
+@pytest.mark.parametrize(
+    ("description", "country", "basis"),
+    [
+        ("Salary: €30,000 a year", "IT", ("employee_gross", True)),
+        ("Salary: €30,000 a year", None, (None, False)),
+        ("Stipendio 1.400 € al mese", "IT", (None, False)),
+        ("Salary: €30,000 net a year", "IT", ("employee_net", False)),
+    ],
+)
+def test_an_annual_figure_without_a_basis_word_is_assumed_gross_in_italy_only(description, country, basis):
+    pay = extract(
+        {"title": "Engineer", "company": None, "description": description, "country": country}
+    ).salary
+    assert pay and (pay.pay_basis, pay.pay_basis_assumed) == basis
+
+
+def test_the_payments_a_year_come_with_their_quote():
+    pay = run("RAL 30.000 €, 13° e 14° mensilità").salary
+    assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
+    assert pay.payments_per_year.quote == "14° mensilità"
+
+
+def test_a_target_beside_the_fixed_pay_is_kept_apart():
+    found = run("Vergütung: 39.000€ Fixgehalt plus Provision mit Zielgehalt von 64.000€ brutto/Jahr.")
+    assert found.salary and (found.salary.min, found.salary.includes_variable) == (39000, False)
+    assert found.target_pay and found.target_pay.min == 64000
+
+
+def test_an_ad_stating_only_a_target_keeps_it_as_pay_that_includes_variable():
+    found = run("Retribuzione: RAL + variabile 45.000 €")
+    assert found.salary and (found.salary.min, found.salary.includes_variable) == (45000, True)
+    assert found.target_pay is None
+
+
+def test_a_ral_figure_without_a_currency_is_not_doubtful():
+    pay = run("RAL indicativa: 35K").salary
+    assert pay and (pay.min, pay.doubtful) == (35000, False)
+
+
+def test_the_pay_field_the_ad_overrides_is_noted():
+    job = {"title": "Chef", "company": None, "salary_min": 30000.0, "salary_max": 40000.0, "currency": "EUR"}
+    found = extract(job | {"description": "RAL: €35.000"})
+    assert found.salary and found.salary.field_disagrees == "30000 - 40000 EUR"
+    assert found.salary.field_disagrees in listing_text(job | {"description": "RAL: €35.000"})
+    same = extract(job | {"description": "RAL: €30.000 - €40.000"}).salary
+    assert same and same.field_disagrees is None
+
+
+def _pay(description: str, country: str | None = None, **job) -> Salary | None:
+    return extract(
+        {"title": "Engineer", "company": None, "description": description, "country": country} | job
+    ).salary
+
+
+@pytest.mark.parametrize(
+    ("text", "period"),
+    [
+        ("Compenso 40 € ora", "hour"),
+        ("Compenso 40 €/ora", "hour"),
+        ("Paga di 9 € all'ora", "hour"),
+        ("Stipendio 1.500 € orario flessibile", None),
+        ("Stipendio 1.500 € e ora anche buoni pasto", None),
+        ("RAL 30.000 € (ora full remote)", "year"),
+        ("Stipendio 1.500 € netti; orari 9-18", None),
+        ("Stipendio 2.000 €. Al mese, un buono libri", None),
+        ("Abbonamento mensile ai mezzi, RAL 30.000 €", "year"),
+        ("Rimborso mensile abbonamento; RAL 30.000 €", "year"),
+        ("RAL 2.100 € lordi/mese", "month"),
+    ],
+)
+def test_an_hour_word_counts_only_on_the_amount_and_a_period_only_in_its_clause(text, period):
+    pay = run(text).salary
+    assert pay and pay.period == period
+
+
+@pytest.mark.parametrize(
+    ("text", "country", "basis"),
+    [
+        ("Dipendente o P.IVA, retribuzione 30.000 € annui lordi", None, "employee_gross"),
+        ("Freelance o dipendente: RAL 30.000 €", None, "employee_gross"),
+        (
+            "Compenso 2.000 € netti al mese. Inviare CV citando la P.IVA del vostro studio.",
+            None,
+            "employee_net",
+        ),
+        ("Si richiede partita IVA. 2.000 € al mese", None, "freelance_fee"),
+        ("Si richiede partita IVA. Compenso 2.000 € al mese", None, None),
+        ("Stipendio 30.000 € annui. Non si accettano freelance.", None, None),
+        ("Stipendio 30.000 € annui. Non si accettano freelance.", "IT", "employee_gross"),
+        ("30.000 € annui. Sede legale Milano - P.IVA 01234567890", "IT", "employee_gross"),
+        ("30.000 € annui. Sede legale Milano - P.IVA: 01234567890", None, None),
+    ],
+)
+def test_a_word_labelling_the_figure_beats_a_freelance_word_and_a_vat_number_is_none(text, country, basis):
+    pay = _pay(text, country)
+    assert pay and pay.pay_basis == basis
+
+
+@pytest.mark.parametrize(
+    ("text", "bounds"),
+    [
+        ("RAL 35 mila euro", (35000, 35000)),
+        ("RAL 35mila", (35000, 35000)),
+        ("RAL tra i 30 e i 35 mila", (30000, 35000)),
+    ],
+)
+def test_mila_is_thousands(text, bounds):
+    pay = run(text).salary
+    assert pay and (pay.min, pay.max, pay.period, pay.doubtful) == (*bounds, "year", False)
+
+
+def test_a_ral_under_a_thousand_with_no_period_stays_doubtful():
+    pay = run("RAL 800").salary
+    assert pay and pay.doubtful
+
+
+@pytest.mark.parametrize(
+    ("text", "amount"),
+    [
+        ("Welfare aziendale e RAL di 32.000 €", 32000),
+        ("Buoni pasto e retribuzione 1.500 € al mese", 1500),
+        ("RAL 30.000€ e 5.000€ di welfare", 30000),
+        ("Rimborso spese chilometrico 0,30 €/km e RAL 30.000 €", 30000),
+    ],
+)
+def test_a_pay_word_between_a_benefit_and_the_amount_makes_it_pay(text, amount):
+    pay = run(text).salary
+    assert pay and (pay.min, pay.max) == (amount, amount)
+
+
+@pytest.mark.parametrize(
+    ("title", "text", "basis"),
+    [
+        ("Stage Marketing", "Previsto rimborso spese mensile di 800€", None),
+        ("Marketing", "Tirocinio di 6 mesi. Indennità di tirocinio di 800 € mensili", "stipend"),
+        ("Marketing", "Rimborso spese 600 € al mese", None),
+        ("Stage Marketing", "Rimborso spese incluso nella RAL di 20.000 €", "employee_gross"),
+        ("Stage Marketing", "Rimborso spese per le trasferte. Compenso 800 € al mese", None),
+    ],
+)
+def test_an_allowance_is_a_stipend_only_for_an_internship_and_never_beside_a_ral(title, text, basis):
+    pay = run(text, title=title).salary
+    assert pay and pay.pay_basis == basis
+
+
+def test_a_payment_count_after_the_amount_drops_only_that_end():
+    pay = run("RAL 30.000 € e 14 mensilità").salary
+    assert pay and (pay.min, pay.max) == (30000, 30000)
+    assert pay.payments_per_year and pay.payments_per_year.value == 14
+
+
+def test_the_payment_count_is_the_highest_stated():
+    pay = run("RAL 30.000 €, tredicesima e quattordicesima").salary
+    assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Netto mensile: 1.500", (1500, "month", "employee_net")),
+        ("1.500 netti al mese", (1500, "month", "employee_net")),
+        ("Lordo annuo 30.000", (30000, "year", "employee_gross")),
+        ("Retribuzione d'ingresso: 25.000 €", (25000, "year", None)),
+        ("Fisso 1.400 € al mese", (1400, "month", None)),
+    ],
+)
+def test_the_specs_context_words_mark_pay(text, expected):
+    pay = run(text).salary
+    assert pay and (pay.min, pay.period, pay.pay_basis) == expected
+
+
+def test_ote_is_a_pay_word_and_a_target_word_reaches_only_its_clause():
+    found = run("Base salary €40,000 per year, OTE €60,000")
+    assert found.salary and (found.salary.min, found.salary.includes_variable) == (40000, False)
+    assert found.target_pay and found.target_pay.min == 60000
+    far = run(
+        "OTE plans are reviewed every year for all members of our sales team and base salary is €40,000"
+    )
+    assert far.salary and far.salary.includes_variable is False
+
+
+def test_a_bare_number_before_a_pay_word_is_not_pay():
+    assert run("We are hiring 3 OTE based account executives").salary is None
+
+
+@pytest.mark.parametrize(
+    ("text", "basis"),
+    [("Salary: $30,000 a year", (None, False)), ("Salary: €2,500 a month", (None, False))],
+)
+def test_the_assumed_convention_needs_its_currency_and_period(text, basis):
+    pay = _pay(text, "IT")
+    assert pay and (pay.pay_basis, pay.pay_basis_assumed) == basis
+
+
+@pytest.mark.parametrize(
+    ("description", "field"),
+    [("RAL: €30.000 - €40.000", "USD"), ("Stipendio 30.000 - 40.000 € al mese", "EUR")],
+)
+def test_the_pay_field_disagrees_on_currency_or_period(description, field):
+    pay = _pay(description, salary_min=30000.0, salary_max=40000.0, currency=field)
+    assert pay and pay.field_disagrees == f"30000 - 40000 {field}"
+
+
+def test_a_disagreeing_pay_field_is_quoted():
+    job = {"title": "Chef", "company": None, "description": "RAL: €35.000", "salary_min": 30000.0}
+    found = extract(job | {"salary_max": 40000.0, "currency": "EUR"})
+    assert found.salary and found.salary.field_disagrees in found.quotes()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Salary: R$5.000 per month",
+        "Salary: NZ$80,000 per year",
+        "Gross margin €40,000 per year",
+        "Margine di 40.000 € l'anno, RAL da definire",
+    ],
+)
+def test_an_unknown_dollar_and_a_margin_are_not_pay(text):
+    assert run(text).salary is None
+
+
+def test_a_gross_margin_is_no_gross_word():
+    pay = run("Salary: €40,000 - €50,000 per year. Gross margin 30%").salary
+    assert pay and pay.pay_basis is None
+
+
+@pytest.mark.parametrize(
+    ("listings", "basis"),
+    [
+        ([{"scope": "it:remote"}], ("employee_gross", True)),
+        ([{"scope": "remote"}], (None, False)),
+        ([], (None, False)),
+    ],
+)
+def test_a_job_without_a_country_follows_the_market_its_search_found_it_in(listings, basis):
+    pay = _pay("Salary: €30,000 a year", listings=listings)
+    assert pay and (pay.pay_basis, pay.pay_basis_assumed) == basis
+
+
+@pytest.mark.parametrize(
+    ("title", "text", "expected"),
+    [
+        (
+            "Front office",
+            "- RAL iniziale: €32.000\n- Buoni pasto da €10\n- Welfare €1.000 annui",
+            (32000, 32000, "year"),
+        ),
+        (
+            "Cuoco",
+            "Retribuzione: Parametrata su una RAL base (14 mensilità) di circa € 29.400 (pari a circa €\n"
+            "2.100 lordi/mese base). I ratei di 13ª e 14ª mensilità vengono liquidati mensilmente",
+            (29400, 29400, "year"),
+        ),
+        ("Junior HR Specialist (stage)", "- Monthly Salary EUR 900.", (900, 900, "month")),
+        (
+            "HR",
+            "apprendistato con retribuzione indicativa intorno a 1600€ netto/mese a inizio percorso "
+            "(tredici mensilità)",
+            (1600, 1600, "month"),
+        ),
+        (
+            "Spa",
+            "retribuzione lorda mensile pari a 1821,63 euro + 13, 14 e ROL liquidati mensilmente.",
+            (1821.63, 1821.63, "month"),
+        ),
+        ("Pulizie", "- RAL pari a €12.810 (riparametrata sulle 21 ore settimanali);", (12810, 12810, "year")),
+        ("Front office", "- Retribuzione indicativa: 13.000€ - 15.000€", (13000, 15000, "year")),
+        ("Contabile", "Range Ral riparametrata al part-time 30 ore: 30k-32k", (30000, 32000, "year")),
+        ("Stage Operations", "Previsto rimborso spese mensile di 800€", (800, 800, "month")),
+        ("Stage Sales", "Previsto rimborso spese mensile di 600€", (600, 600, "month")),
+    ],
+)
+def test_workable_ads_pay_sentences(title, text, expected):
+    pay = run(text, title=title).salary
+    assert pay and (pay.min, pay.max, pay.period) == expected
+
+
+def test_parentheses_before_an_amount_read_in_linear_time():
+    started = time.perf_counter()
+    pay = run("RAL" + "( )" * 29 + "a 30.000 €").salary
+    assert time.perf_counter() - started < 0.1 and pay is None
+
+
+@pytest.mark.parametrize(
+    ("text", "amount"),
+    [
+        ("Orario fisso 9-18. RAL 30.000 €", 30000),
+        ("Orario fisso 9-18\nRetribuzione 1.500 € netti al mese", 1500),
+        ("Telefono fisso 02 1234567. Stipendio 1.500 € al mese", 1500),
+        ("Azienda con fatturato netto di 50.000.000 €. Retribuzione 1.500 € al mese", 1500),
+        ("Gruppo con utile netto 2.000.000 € nel 2025.\nStipendio: 1.600 € netti", 1600),
+        ("Offriamo RAL 30.000 €, premio di produzione lordo fino a 3.000 €", 30000),
+        ("Welfare netto 1.000 €. RAL 30.000 €", 30000),
+    ],
+)
+def test_a_gross_or_net_word_is_no_pay_word(text, amount):
+    pay = run(text).salary
+    assert pay and (pay.min, pay.max) == (amount, amount)
+
+
+@pytest.mark.parametrize("text", ["Peso netto 25 kg", "Premio lordo 3.000 € annui", "Compenso 3 milioni"])
+def test_a_weight_a_bonus_and_millions_are_not_pay(text):
+    assert run(text).salary is None
+
+
+def test_a_ral_takes_its_basis_from_its_own_sentence():
+    pay = run("Welfare netto 1.000 €. RAL 30.000 €").salary
+    assert pay and pay.pay_basis == "employee_gross"
+
+
+@pytest.mark.parametrize(
+    ("text", "period"),
+    [
+        ("Compenso 15 € orari", "hour"),
+        ("Retribuzione 9 euro lordi orari", "hour"),
+        ("Paga 10 euro l’ora", "hour"),
+        ("Paga 10 euro all’ora", "hour"),
+        ("Retribuzione 9 € / ora", "hour"),
+        ("Stipendio 1.500 € ora disponibile", None),
+        ("RAL 30.000 € l'ora di pranzo inclusa", "year"),
+        ("Abbonamento mensile ai mezzi, stipendio 1.500 €", None),
+        ("Retribuzione di 9.000 € (RAL part-time)", "year"),
+        ("Stipendio 1.500 € per 13 mensilità", None),
+    ],
+)
+def test_hour_words_a_ral_and_the_payment_count_after_the_amount(text, period):
+    pay = run(text).salary
+    assert pay and pay.period == period
+
+
+def test_mila_is_a_whole_word():
+    pay = run("RAL 35 milanesi").salary
+    assert pay and pay.min == 35
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Retribuzione riparametrata per 30 ore: 25",
+        "RAL riparametrata sulle ore effettivamente lavorate dal candidato nel corso del primo anno: 30k",
+    ],
+)
+def test_a_label_reaches_only_a_near_priced_amount(text):
+    assert run(text).salary is None
+
+
+def test_retribuzione_d_ingresso_leads_to_its_amount():
+    pay = run("Retribuzione d'ingresso 25.000 €").salary
+    assert pay and pay.min == 25000
+
+
+@pytest.mark.parametrize(
+    "footer",
+    ["P.IVA IT01234567890", "P.IVA IT 01234567890", "P.IVA n. 01234567890", "P.IVA e C.F. 01234567890"],
+)
+def test_a_vat_number_in_its_usual_forms_is_no_freelance_word(footer):
+    pay = run(f"30.000 € annui. {footer}").salary
+    assert pay and pay.pay_basis is None
+
+
+@pytest.mark.parametrize(
+    ("text", "basis"),
+    [
+        ("Stage con rimborso spese di 300 € al mese", "stipend"),
+        ("Startup early stage. Rimborso spese 300 € al mese", None),
+    ],
+)
+def test_an_internship_word_marks_a_stipend_only_in_the_figures_clause(text, basis):
+    pay = run(text, title="Stage Operations").salary
+    assert pay and pay.pay_basis == basis
+
+
+@pytest.mark.parametrize(
+    ("job", "basis"),
+    [
+        ({"listings": [{"scope": "satispay"}, {"scope": "it"}]}, ("employee_gross", True)),
+        ({"listings": [{"scope": "remote"}, {"scope": "it"}]}, ("employee_gross", True)),
+        ({"listings": [{"scope": "satispay"}], "location": "Milano"}, ("employee_gross", True)),
+        ({"listings": [{"scope": "satispay"}], "location": "Venice, CA"}, (None, False)),
+    ],
+)
+def test_a_job_takes_its_market_from_a_market_scope_then_its_location(job, basis):
+    pay = _pay("Salary: €30,000 a year", **job)
+    assert pay and (pay.pay_basis, pay.pay_basis_assumed) == basis
+
+
+def test_a_job_found_in_two_markets_takes_no_market_from_its_scopes(monkeypatch):
+    salary = import_module("wwft.extraction.salary")
+    (italy,) = salary.installed_packs()
+    salary._patterns.cache_clear()
+    try:
+        monkeypatch.setattr(
+            salary, "installed_packs", lambda: [italy, italy.model_copy(update={"country": "DE"})]
+        )
+        pay = _pay("Salary: €30,000 a year", listings=[{"scope": "it"}, {"scope": "de"}])
+        assert pay and pay.pay_basis is None
+    finally:
+        monkeypatch.undo()
+        salary._patterns.cache_clear()
+
+
+def test_a_bonus_named_gross_stays_a_bonus():
+    assert run("Premio lordo annuo 3.000 €").salary is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Stipendio netto ca. 22.000 € annui", (22000, "employee_net")),
+        ("Fisso 1.200 € + provvigioni", (1200, None)),
+        ("Netto: 1.500 €", (1500, "employee_net")),
+        ("RAL commisurata all'esperienza, compresa tra 38.000€ - 42.000€", (38000, None)),
+    ],
+)
+def test_a_basis_word_counts_in_the_figures_clause_and_a_bare_label_only_before_a_price(text, expected):
+    pay = run(text).salary
+    assert pay and (pay.min, pay.pay_basis) == expected
+
+
+@pytest.mark.parametrize("text", ["Orario fisso 9-18", "Peso netto 25 kg", "Telefono fisso 02 1234567"])
+def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
+    assert run(text).salary is None
