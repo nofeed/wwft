@@ -109,16 +109,14 @@ class Employer:
 
 def agency_employer(job: dict[str, Any]) -> Employer | None:
     """An agency's post: the client it names is likely the employer; one it doesn't name is unknown. With
-    "inserimento diretto", or from a recruiter (ricerca e selezione) that doesn't also lease staff, the client
-    hires you and the agency only recruits."""
+    "inserimento diretto" the client hires you and the agency only recruits."""
     text = f"{job['title']}\n{job['description']}"
     client, agency = employer_and_agency(text, company_name(job))
     if agency is None:
         return None
     signals = {signal.value: signal.quote for signal in agency_signals(text)}
     values = {"agency": agency.value, "name": client.value if client else None}
-    recruiter = None if "somministrazione" in signals else signals.get("ricerca_selezione")
-    match client, signals.get("direct_hire") or recruiter:
+    match client, signals.get("direct_hire"):
         case None, None:
             how = Message.of(
                 "employer.agency_post",

@@ -167,12 +167,13 @@ class History:
     def _same_client(self, job: dict[str, Any], agency: str) -> list[dict[str, Any]]:
         """Applications to a post by any agency for a client described alike, with a close title, here."""
         here = city(job["location"], self.places)
+        if not here or not self.unnamed_clients:
+            return []
         words = client_description(job["title"], job["description"], agency)
         return [
             app
             for app, theirs in self.unnamed_clients
-            if here
-            and city(app["location"], self.places) == here
+            if city(app["location"], self.places) == here
             and self.similar_titles(job["title"], app["title"])
             and same_client(words, theirs)
         ]

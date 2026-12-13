@@ -15,7 +15,7 @@ _STOPWORDS: dict[AdLanguage, str] = {
     "PT": "o os as e é uma um para com que de em por seu nosso do da dos das não você",
     "NL": "de het een en van ik je we voor met op te dat niet zijn wij ons bij",
 }
-_WORDS = {code: frozenset(words.split()) for code, words in _STOPWORDS.items()}
+FUNCTION_WORDS = {code: frozenset(words.split()) for code, words in _STOPWORDS.items()}
 _TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
 SAMPLE_CHARS = 3000
 MIN_HITS = 8
@@ -33,7 +33,9 @@ def _quote(description: str) -> str:
 def ad_language(description: str) -> Stated[AdLanguage] | None:
     """The language's code (IT, EN, DE…); None when no language clearly wins (a mix, or too little text)."""
     tokens = [t.lower() for t in _TOKEN.findall(description[:SAMPLE_CHARS])]
-    scores = sorted(((sum(t in words for t in tokens), code) for code, words in _WORDS.items()), reverse=True)
+    scores = sorted(
+        ((sum(t in words for t in tokens), code) for code, words in FUNCTION_WORDS.items()), reverse=True
+    )
     (best, code), (second, _) = scores[0], scores[1]
     if best < MIN_HITS or best < second * MARGIN:
         return None

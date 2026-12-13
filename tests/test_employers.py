@@ -327,17 +327,35 @@ async def test_an_application_at_another_agency_for_a_client_described_alike_is_
     assert [(flag.code, flag.render()) for flag in shown.flags] == (expected if flagged else [])
 
 
-def test_a_recruiter_that_only_recruits_places_you_with_the_client(in_italy):
+@pytest.mark.parametrize(
+    ("first_ad", "first_location", "title", "location"),
+    [
+        (CLIENT, "Milano", "Contabile", "Milano"),
+        (
+            "Per conto di Lodi Alimentare Spa, azienda del settore alimentare di Lodi, cerchiamo.",
+            "Milano",
+            "Magazziniere",
+            "Milano",
+        ),
+        (CLIENT, None, "Magazziniere", None),
+    ],
+)
+async def test_no_possible_duplicate_without_a_close_title_an_unnamed_client_or_a_city(
+    in_italy, first_ad, first_location, title, location
+):
+    first = _adzuna(
+        in_italy, "1", title="Magazziniere", company="Adecco", description=first_ad, location=first_location
+    )
+    track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
+    other = _adzuna(in_italy, "2", title=title, company="Gi Group", description=CLIENT, location=location)
+    shown = await _listed(in_italy, other)
+    assert shown.set_aside is None and shown.flags == []
+
+
+def test_ricerca_e_selezione_is_only_a_signal_not_a_direct_hire(in_italy):
     ad = "Società di ricerca e selezione, per azienda cliente cerchiamo un tecnico."
     employer = _resolve(in_italy, _adzuna(in_italy, "1", company="Talentia Srl", description=ad))
-    assert employer.how.render().startswith(
-        "Agency post by Talentia Srl, recruiting for a client who hires you"
-    )
-    leased = _resolve(
-        in_italy,
-        _adzuna(in_italy, "2", "Tecnico", company="Talentia Srl", description=f"{ad} Somministrazione."),
-    )
-    assert leased.how.render().startswith("Agency post by Talentia Srl; the ad doesn't name the client")
+    assert employer.how.render().startswith("Agency post by Talentia Srl; the ad doesn't name the client")
 
 
 def test_urls_name_their_ats_and_site():

@@ -958,12 +958,12 @@ def test_the_c0b_fields_round_trip_and_give_their_quotes():
             "The Client Group",
         ),
         ("Hiring on behalf of Customer Labs, a SaaS firm.", "Talentia Srl", "Customer Labs"),
-        ("Selezioniamo per conto di Il Sole 24 Ore un giornalista.", "Talentia Srl", "Il Sole 24 Ore"),
+        ("Selezioniamo per conto di Il Sole 24 Ore un giornalista.", "Gi Group", "Il Sole 24 Ore"),
         ("Recruiting on behalf of Clients, a leading bank.", "Talentia Srl", None),
         ("Hiring on behalf of Our Customers in retail.", "Talentia Srl", None),
         (
             "We are recruiting on behalf of The Walt Disney Company.",
-            "Talentia Srl",
+            "Gi Group",
             "The Walt Disney Company",
         ),
         ("Selezioniamo per conto di Azienda Cliente operante nel settore GDO.", "Gi Group", None),
@@ -983,6 +983,12 @@ def test_the_c0b_fields_round_trip_and_give_their_quotes():
             "Ceresio 7 Pools & Restaurant",
         ),
         ("Per conto di Acme S.r.l. cerchiamo un tecnico.", "Gi Group", "Acme S.r.l."),
+        ("Per conto di Acme - Sede di Milano cerchiamo.", "Gi Group", "Acme"),
+        ("Selezioniamo per conto di Acme. Cerchiamo un tecnico.", "Gi Group", "Acme"),
+        ("Per conto di Acme Spa. Cerchiamo un tecnico.", "Gi Group", "Acme Spa"),
+        ("Per conto di Primaria Azienda Italiana cerchiamo.", "Gi Group", None),
+        ("Per conto di Importante Gruppo Industriale cerchiamo.", "Gi Group", None),
+        ("Per conto di Multinazionale Leader cerchiamo.", "Gi Group", None),
     ],
 )
 def test_a_named_client_is_the_employer_and_a_client_word_is_not_a_name(description, company, employer):
@@ -1007,6 +1013,7 @@ def test_a_named_client_is_the_employer_and_a_client_word_is_not_a_name(descript
         ("We deliver projects on behalf of our clients.", False),
         ("You will work for one of our clients.", False),
         ("We are looking for a Client Success Manager.", False),
+        ("We are hiring engineers who care for our client's success.", False),
     ],
 )
 def test_a_consultancy_serving_clients_is_not_an_agency_one_recruiting_for_them_is(description, agency):
@@ -1017,10 +1024,25 @@ def test_what_an_agency_does_for_its_client_is_a_signal():
     text = "Ali Professional, società di ricerca e selezione. Contratto di somministrazione. Staff leasing."
     found = {signal.value: signal.quote for signal in run(text, company="Ali Professional").agency_signals}
     assert found == {
-        "somministrazione": "somministrazione",
+        "somministrazione": "Contratto di somministrazione",
         "ricerca_selezione": "ricerca e selezione",
         "staff_leasing": "Staff leasing",
     }
+
+
+@pytest.mark.parametrize(
+    ("description", "company"),
+    [
+        ("Svolgiamo attività di ricerca per conto di Ferrari nel settore automotive.", "Bottega Rossi"),
+        ("We build apps on behalf of Enel for the energy market.", "Accenture"),
+        ("You will search for defects on behalf of Airbus.", "Testing Lab Srl"),
+        ("Somministrazione della terapia ai pazienti.", "Clinica Rossi"),
+    ],
+)
+def test_a_named_client_or_a_service_word_alone_is_no_agency_post(description, company):
+    found = run(description, company=company)
+    assert found.agency_name is None and found.employer and found.employer.value == company
+    assert not found.agency_signals
 
 
 def test_a_client_description_is_what_follows_the_cue_without_the_agency_title_and_client_words():
@@ -1032,6 +1054,8 @@ def test_a_client_description_is_what_follows_the_cue_without_the_agency_title_a
     )
     assert words == {"settore", "alimentare", "lodi"}
     assert client_description("Magazziniere", "Cerchiamo un magazziniere.", "Acme") == frozenset()
+    first_cue = "Il nostro cliente: azienda vinicola delle Langhe. Lavorerai per conto di Barolo Spa."
+    assert client_description("Enologo", first_cue, "MCS") == {"vinicola", "langhe"}
 
 
 @pytest.mark.parametrize(
@@ -1040,6 +1064,8 @@ def test_a_client_description_is_what_follows_the_cue_without_the_agency_title_a
         ("Per conto di un'azienda cliente del settore alimentare di Lodi cerchiamo un Magazziniere.", True),
         ("Per conto di un'azienda cliente del settore metalmeccanico di Brescia cerchiamo.", False),
         ("Cerchiamo un magazziniere.", False),
+        ("Per conto di azienda cliente del settore alimentare di Lodi ricerchiamo un Magazziniere.", True),
+        ("Per conto di azienda cliente cerchiamo un magazziniere.", False),
     ],
 )
 def test_two_posts_are_for_the_same_client_when_their_descriptions_overlap(second, same):
