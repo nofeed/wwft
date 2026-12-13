@@ -1375,6 +1375,11 @@ def test_a_weight_a_bonus_and_millions_are_not_pay(text):
     assert run(text).salary is None
 
 
+def test_a_later_ral_is_not_the_pay():
+    pay = run("- RAL iniziale: €32.000\n- RAL a regime dopo 4 anni: €34.000–35.000").salary
+    assert pay and (pay.min, pay.max, pay.ral, pay.pay_basis) == (32000, 32000, True, "employee_gross")
+
+
 def test_a_ral_takes_its_basis_from_its_own_sentence():
     pay = run("Welfare netto 1.000 €. RAL 30.000 €").salary
     assert pay and pay.pay_basis == "employee_gross"
