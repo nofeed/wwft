@@ -3,7 +3,7 @@
 import json
 import re
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
@@ -78,7 +78,18 @@ def city(location: str | None, places: Gazetteer) -> str:
 
 
 def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    rows = conn.execute("SELECT * FROM applications ORDER BY applied_at DESC, id DESC").fetchall()
+    """Each with the day its current status was set (status_since) and of its last event (updated_at)."""
+    rows = conn.execute(
+        "WITH events AS (SELECT application_id, id, date, "
+        "status IS NOT lag(status) OVER (PARTITION BY application_id ORDER BY id) AS starts "
+        "FROM application_events), "
+        "since AS (SELECT application_id, date AS status_since, max(id) FROM events WHERE starts "
+        "GROUP BY application_id), "
+        "updated AS (SELECT application_id, max(date) AS updated_at FROM events GROUP BY application_id) "
+        "SELECT a.*, status_since, updated_at FROM applications a "
+        "LEFT JOIN since s ON s.application_id = a.id LEFT JOIN updated u ON u.application_id = a.id "
+        "ORDER BY a.applied_at DESC, a.id DESC"
+    ).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -91,10 +102,12 @@ class History:
         forms: frozenset[str],
         gender: re.Pattern[str],
         places: Gazetteer,
+        reapply_after_days: int,
     ) -> None:
         self.forms = forms
         self.gender = gender  # title gender forms (jobs.gender_forms)
         self.places = places
+        self.rejected_since = (date.today() - timedelta(days=reapply_after_days)).isoformat()
         self._titles: dict[str, tuple[frozenset[str], frozenset[str]]] = {}  # per search: words, stack
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
         # A listing that moved to another job (its city changed) is still the job you applied to.
@@ -129,8 +142,9 @@ class History:
         """Why a job matches your history, and whether that sets it aside.
 
         The same job (or one of its listings), or the same employer, a close title and the same city (a
-        repost), sets it aside; the same employer and title in another or an unknown city is only a flag. The
-        employer is the resolved one or the posted company (C2). A close title of an application with no
+        repost), sets it aside; a rejection does only for the same job, within applications.reapply_after_days
+        (T17), else it is a flag. The same employer and title in another or an unknown city is only a flag.
+        The employer is the resolved one or the posted company (C2). A close title of an application with no
         company, or of one at the agency that posted a job whose client is unknown, is a possible duplicate.
         """
         employer: Employer = job["employer"]
@@ -140,13 +154,15 @@ class History:
         )
         listed = (self.by_listing.get(key) for key in listing_keys(job))
         if found := self.by_job.get(job["id"]) or next(filter(None, listed), None):
-            return self._already(found), True
+            if found["current_status"] == "rejected" and found["status_since"] > self.rejected_since:
+                return self._rejected(found), True
+            return self._applied(found)
         same_role = [app for company in companies for app in self._same_role(job, company)]
         here = city(job["location"], self.places)
         if found := next(
             (app for app in same_role if here and city(app["location"], self.places) == here), None
         ):
-            return self._already(found), True
+            return self._applied(found)
         if same_role:
             return self._elsewhere(same_role[0]), False
         agency = normalize_company(employer.agency or "", self.forms)
@@ -154,16 +170,23 @@ class History:
         return (self._possible(title_only[0]), False) if title_only else None
 
     @staticmethod
-    def _already(app: dict[str, Any]) -> Message:
-        values = {
+    def _via(app: dict[str, Any]) -> dict[str, str]:
+        return {
             "date": jobs.short_day(app["applied_at"]),
             "via": app["via"] or t("applied.via_history", "your history"),
         }
+
+    def _rejected(self, app: dict[str, Any]) -> Message:
+        message = "already applied on {date} via {via}, then rejected"
+        return Message.of("job.already_rejected", message, **self._via(app))
+
+    def _applied(self, app: dict[str, Any]) -> tuple[Message, bool]:
+        """Already applied sets the job aside; a rejection here is only a flag."""
         if app["current_status"] == "rejected":
-            return Message.of(
-                "job.already_rejected", "already applied on {date} via {via}, then rejected", **values
-            )
-        return Message.of("job.already_applied", "already applied on {date} via {via}", **values)
+            message = "You were rejected for this role on {date}"
+            return Message.of("job.rejected_before", message, date=jobs.short_day(app["status_since"])), False
+        message = "already applied on {date} via {via}"
+        return Message.of("job.already_applied", message, **self._via(app)), True
 
     def _elsewhere(self, app: dict[str, Any]) -> Message:
         where = _locality(app["location"], self.places)[1]
@@ -222,10 +245,12 @@ def _source_name(job: dict[str, Any]) -> str:
     return found.adapter.info.name if found else source
 
 
-def _event(conn: sqlite3.Connection, application_id: int, **fields: str | None) -> None:
-    """One history row: status, and optionally note, date (default today) and source (default user)."""
+def set_status(conn: sqlite3.Connection, application_id: int, **fields: str | None) -> None:
+    """Set the status and add it to the history, with optionally note, date (default today) and source
+    (default user)."""
     row = {"date": date.today().isoformat(), "note": None, "source": "user"}
     row |= {key: value for key, value in fields.items() if value is not None}
+    conn.execute("UPDATE applications SET current_status = ? WHERE id = ?", (row["status"], application_id))
     conn.execute(
         "INSERT INTO application_events (application_id, status, date, note, source) VALUES (?, ?, ?, ?, ?)",
         (application_id, row["status"], row["date"], row["note"], row["source"]),
@@ -300,7 +325,7 @@ def create_application(conn: sqlite3.Connection, row: dict[str, Any], note: str 
     marks = ", ".join("?" * len(row))
     cursor = conn.execute(f"INSERT INTO applications ({', '.join(row)}) VALUES ({marks})", list(row.values()))
     application_id = inserted_id(cursor)
-    _event(conn, application_id, status=row["current_status"], note=note, date=row.get("applied_at"))
+    set_status(conn, application_id, status=row["current_status"], note=note, date=row.get("applied_at"))
     return application_id
 
 
@@ -315,10 +340,8 @@ def _update(
     if row["location"] is None and update.location:
         given["location"] = update.location
     status = update.status or row["current_status"]
-    if status != row["current_status"]:
-        given["current_status"] = status
     if status != row["current_status"] or update.note:
-        _event(conn, application_id, status=status, note=update.note)
+        set_status(conn, application_id, status=status, note=update.note)
     if given:
         assignments = ", ".join(f"{name} = ?" for name in given)
         conn.execute(f"UPDATE applications SET {assignments} WHERE id = ?", (*given.values(), application_id))

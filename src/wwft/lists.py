@@ -14,7 +14,7 @@ from wwft.layers import ACTIVE, GLOBAL, check_layer, layers_for, using
 from wwft.messages import Message, t
 from wwft.packs import NonEmpty, installed_packs
 from wwft.pipeline import Candidate, PipelineContext
-from wwft.settings import SettingError, Store
+from wwft.settings import SettingError, Store, current
 from wwft.sources import SourceInfo
 
 ListName = Literal["blacklist", "whitelist"]
@@ -171,7 +171,8 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
     lists = get_lists(conn)
     forms, places = applications.matchers(conn)
     gender = jobs.gender_forms(installed_packs())
-    history = applications.History(applications.load_applications(conn), forms, gender, places)
+    reapply = current(conn, "applications.reapply_after_days")
+    history = applications.History(applications.load_applications(conn), forms, gender, places, reapply)
     for candidate in candidates:
         if candidate.set_aside:  # an earlier stage's verdict stands
             continue
