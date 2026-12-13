@@ -13,6 +13,7 @@ from typing import NamedTuple
 
 from wwft.languages import LANGUAGES
 from wwft.packs import (
+    AgencyWords,
     LanguageWords,
     ProfileWords,
     RequirementWords,
@@ -62,6 +63,7 @@ class Vocabulary(NamedTuple):
     language: LanguageWords
     profile: ProfileWords
     resume: ResumeWords
+    agency: AgencyWords
     optional_words: str
     optional: re.Pattern[str]
     required_words: str
@@ -96,6 +98,7 @@ def vocabulary() -> Vocabulary:
         language=language,
         profile=union_words(ProfileWords(), *(pack.profile_words for pack in packs)),
         resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
+        agency=union_words(AgencyWords(), *(pack.agency_words for pack in packs)),
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",

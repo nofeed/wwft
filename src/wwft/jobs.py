@@ -11,7 +11,7 @@ from wwft.claims import normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
-from wwft.messages import Message
+from wwft.messages import Message, t
 from wwft.packs import MarketPack, WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode
 
@@ -304,7 +304,7 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
         job["remote_evidence"] = json.loads(job["remote_evidence"] or "[]")
         job["disagree"] = json.loads(job["disagree"] or "[]")
     for row in conn.execute(
-        "SELECT job_id, source, source_id, url, posted_at, fields, first_seen_at, last_seen_at "
+        "SELECT job_id, source, source_id, scope, url, posted_at, fields, first_seen_at, last_seen_at "
         f"FROM job_sources WHERE job_id IN ({marks}) ORDER BY first_seen_at",
         list(ids),
     ):
@@ -312,6 +312,14 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
         listing["fields"] = json.loads(listing["fields"] or "{}")
         jobs[listing.pop("job_id")]["listings"].append(listing)
     return list(jobs.values())
+
+
+def short_day(day: str | None) -> str:
+    """A date (or a time, on its own day) as "3 Nov"."""
+    if day is None:
+        return t("applied.unknown_date", "an unknown date")
+    found = date.fromisoformat(day[:10])
+    return f"{found.day} {found:%b}"
 
 
 def _first_seen_day(job: dict[str, Any]) -> str:

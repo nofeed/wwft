@@ -152,6 +152,26 @@ class PayWords(BaseModel):
     not_pay_before: list[NonEmpty] = Field(default_factory=list)
 
 
+class AgencyWords(BaseModel):
+    """The words employer resolution reads an agency's post by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The line an authorised staffing agency prints ("Aut. Min."): the poster is an agency.
+    authorisation: list[NonEmpty] = Field(default_factory=list)
+    # The client hires the candidate itself; the agency only recruits.
+    direct_hire: list[NonEmpty] = Field(default_factory=list)
+
+
+class PageWords(BaseModel):
+    """The words the page check reads a job page by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    apply: list[NonEmpty] = Field(default_factory=list)
+    closed: list[NonEmpty] = Field(default_factory=list)
+
+
 class RequirementWords(BaseModel):
     """The words extraction reads a requirement's weight and a listing's parts by, matched literally."""
 
@@ -255,6 +275,8 @@ class MarketPack(BaseModel):
     # After an agency's name: a branch ("filiale") or words that name no other company ("gruppo").
     branch_words: list[NonEmpty] = Field(default_factory=list)
     generic_name_words: list[NonEmpty] = Field(default_factory=list)
+    agency_words: AgencyWords = Field(default_factory=AgencyWords)
+    page_words: PageWords = Field(default_factory=PageWords)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
     # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
     remote_search_words: list[NonEmpty] = Field(default_factory=list)
@@ -352,7 +374,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",
-        "resume_words", "area_phrases",
+        "resume_words", "agency_words", "page_words", "area_phrases",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {name: union_words(getattr(base, name), getattr(extra, name)) for name in word_models}

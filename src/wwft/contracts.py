@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from wwft.settings import Remote
+from wwft.settings import Remote, ShownVerification
 
 
 class ReasonCode(StrEnum):
@@ -44,6 +44,7 @@ class ReasonCode(StrEnum):
     REQUIRED_LANGUAGE_UNKNOWN = "required_language_unknown"  # F
     WHITELISTED = "whitelisted"  # C: flag; soft filters and ranking respect it, hard filters do not
     POSSIBLE_DUPLICATE = "possible_duplicate"  # C: a close title of an application with no company
+    POSSIBLE_DUPLICATE_AGENCY = "possible_duplicate_agency"  # C, E: a close title at the posting agency
     SOURCES_DISAGREE = "sources_disagree"
     REGION_UNRECOGNISED = "region_unrecognised"
     HYBRID_OPTION = "hybrid_option"
@@ -79,6 +80,7 @@ class SearchFilters(BaseModel):
     currency: str = "EUR"
     posted_within_days: int | None = Field(default=None, ge=1)
     sources: list[str] | None = None
+    min_verification: ShownVerification | None = None  # default: the min_verification setting
     profile: str | None = None  # the profile layer to search under; default: the active one
     min_match: int | None = Field(default=None, ge=0, le=100)  # lower scores are set aside
     sort: Literal["match", "date"] = "match"

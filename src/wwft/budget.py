@@ -14,8 +14,9 @@ from typing import Any
 
 import httpx
 
+from wwft import __version__
 from wwft.db import inserted_id, now
-from wwft.sources import MAX_BACKOFF_SECONDS, RateLimited, retry_until
+from wwft.sources import MAX_BACKOFF_SECONDS, RateLimited, SourceInfo, retry_until
 
 BLOCKED = "blocked:"
 
@@ -79,6 +80,11 @@ class Budget:
         return recent[len(recent) - allowed] + span
 
 
+def source_budget(conn: sqlite3.Connection, info: SourceInfo, rate_limits: dict[str, float]) -> Budget:
+    """A source's budget: your rate limit for it (sources.rate_limits), or its own."""
+    return Budget(conn, info.id, rate_limits.get(info.id, info.rate_limit_per_minute))
+
+
 def _log(conn: sqlite3.Connection, *row: str) -> int:
     """One row of the log: source, scope, kind, status, time."""
     cursor = conn.execute(
@@ -110,6 +116,12 @@ def latest_fetch(conn: sqlite3.Connection, source: str, scope: str) -> dict[str,
         (source, scope),
     ).fetchone()
     return {"at": row["at"], "status": row["status"]} if row else None
+
+
+def open_http(timeout: float, transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    """The HTTP client every request of a search goes through, wrapped per source by RecordingClient."""
+    headers = {"User-Agent": f"wwft/{__version__}"}
+    return httpx.AsyncClient(timeout=timeout, headers=headers, follow_redirects=True, transport=transport)
 
 
 class RecordingClient:
@@ -162,10 +174,20 @@ class RecordingClient:
             _log(self._budget.conn, self._budget.source, self._scope, "request", until, now())
 
     async def get(self, url: str, params: Mapping[str, Any] | None = None) -> httpx.Response:
+        return await self._send(self._http.build_request("GET", url, params=params))
+
+    async def open(self, url: str) -> httpx.Response:
+        """One request, redirects not followed and the body not read or decoded: the caller reads and
+        closes it."""
+        request = self._http.build_request("GET", url, headers={"Accept-Encoding": "gzip, deflate"})
+        return await self._send(request, stream=True, follow_redirects=False)
+
+    async def _send(self, request: httpx.Request, **options: Any) -> httpx.Response:
+        url = str(request.url)
         request_id = self._claim()
         try:
             async with asyncio.timeout(self._request_seconds):
-                response = await self._http.get(url, params=params)
+                response = await self._http.send(request, **options)
         except (httpx.HTTPError, TimeoutError) as exc:
             self._set_status(request_id, type(exc).__name__)
             if isinstance(exc, httpx.TimeoutException | TimeoutError):

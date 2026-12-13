@@ -12,6 +12,8 @@ from wwft import jobs
 from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.db import inserted_id
+from wwft.employers import Employer
+from wwft.extraction import company_name
 from wwft.messages import Message, t
 from wwft.packs import NonEmpty, installed_packs
 from wwft.packs.localities import Gazetteer
@@ -80,13 +82,6 @@ def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def _day(applied_at: str | None) -> str:
-    if applied_at is None:
-        return t("applied.unknown_date", "an unknown date")
-    day = date.fromisoformat(applied_at)
-    return f"{day.day} {day:%b}"
-
-
 class History:
     """Applications indexed by employer, so each job is compared with its own employer's only."""
 
@@ -108,8 +103,7 @@ class History:
         }
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
         for app in applications:
-            # TODO(lane E): key on the resolved employer when a job has one; until then, the posted name.
-            self.by_employer.setdefault(normalize_company(app["company"] or "", self.forms), []).append(app)
+            self.by_employer.setdefault(normalize_company(company_name(app) or "", forms), []).append(app)
 
     def _read(self, title: str) -> tuple[frozenset[str], frozenset[str]]:
         if title not in self._titles:
@@ -134,15 +128,20 @@ class History:
     def message(self, job: dict[str, Any]) -> tuple[Message, bool] | None:
         """Why a job matches your history, and whether that sets it aside.
 
-        The same job, or the same employer, a close title and the same city (a repost), sets it aside; the
-        same employer and title in another or an unknown city is only a flag, and so is a close title of an
-        application with no company. A job with no company matches only its own application.
+        The same job (or one of its listings), or the same employer, a close title and the same city (a
+        repost), sets it aside; the same employer and title in another or an unknown city is only a flag. The
+        employer is the resolved one or the posted company (C2). A close title of an application with no
+        company, or of one at the agency that posted a job whose client is unknown, is a possible duplicate.
         """
-        company = normalize_company(job["company"] or "", self.forms)
+        employer: Employer = job["employer"]
+        names = (employer.name, company_name(job)) if employer.name else ()
+        companies = dict.fromkeys(
+            key for name in names if name and (key := normalize_company(name, self.forms))
+        )
         listed = (self.by_listing.get(key) for key in listing_keys(job))
         if found := self.by_job.get(job["id"]) or next(filter(None, listed), None):
             return self._already(found), True
-        same_role = self._same_role(job, company) if company else []
+        same_role = [app for company in companies for app in self._same_role(job, company)]
         here = city(job["location"], self.places)
         if found := next(
             (app for app in same_role if here and city(app["location"], self.places) == here), None
@@ -150,13 +149,14 @@ class History:
             return self._already(found), True
         if same_role:
             return self._elsewhere(same_role[0]), False
-        title_only = self._same_role(job, "") if company else []
+        agency = normalize_company(employer.agency or "", self.forms)
+        title_only = self._same_role(job, "" if companies else agency) if companies or agency else []
         return (self._possible(title_only[0]), False) if title_only else None
 
     @staticmethod
     def _already(app: dict[str, Any]) -> Message:
         values = {
-            "date": _day(app["applied_at"]),
+            "date": jobs.short_day(app["applied_at"]),
             "via": app["via"] or t("applied.via_history", "your history"),
         }
         if app["current_status"] == "rejected":
@@ -171,13 +171,18 @@ class History:
             "job.applied_same_role_elsewhere",
             "You applied to the same role{where} on {date}",
             where=t("applied.in_city", " in {city}", city=where) if where else "",
-            date=_day(app["applied_at"]),
+            date=jobs.short_day(app["applied_at"]),
         )
 
     @staticmethod
     def _possible(app: dict[str, Any]) -> Message:
+        """A close title: of an application with no company, or of one at the agency that posted the job."""
+        values = {"date": jobs.short_day(app["applied_at"]), "title": app["title"]}
+        if app["company"]:
+            message = 'Possible duplicate: on {date} you applied to "{title}" at {agency}'
+            return Message.of("job.possible_duplicate_agency", message, agency=app["company"], **values)
         message = 'Possible duplicate: on {date} you applied to "{title}" (no company recorded)'
-        return Message.of("job.possible_duplicate", message, date=_day(app["applied_at"]), title=app["title"])
+        return Message.of("job.possible_duplicate", message, **values)
 
 
 def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
