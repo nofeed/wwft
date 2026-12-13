@@ -90,7 +90,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         salary=pay,
         target_pay=target,
         seniority_stated=seniority_stated(title, text, company),
-        seniority_inferred=seniority_inferred(years),
+        seniority_inferred=seniority_inferred(title, text, company, years),
         min_experience_years=min_experience_years(years),
         ad_language=ad_language(description),
         contract_type=contract_type(text),

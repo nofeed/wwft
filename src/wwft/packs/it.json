@@ -310,6 +310,12 @@
       "sviluppatori",
       "sviluppatrice",
       "sviluppatrici"
+    ],
+    "negations": [
+      "escluso",
+      "esclusa",
+      "esclusi",
+      "escluse"
     ]
   },
   "language_words": {
@@ -369,19 +375,115 @@
     ]
   },
   "profile_words": {
-    "intern": [
-      "stage curriculare",
-      "stage extracurriculare",
-      "stage in",
-      "stage di",
-      "contratto di stage",
-      "in stage",
-      "stagista",
-      "tirocinio",
-      "tirocinante"
+    "levels": {
+      "intern": [
+        "stage curriculare",
+        "stage extracurriculare",
+        "stage in",
+        "stage di",
+        "contratto di stage",
+        "in stage",
+        "stagista",
+        "tirocinio",
+        "tirocinante"
+      ],
+      "entry": [
+        "neolaureato",
+        "neolaureata",
+        "neolaureati",
+        "neolaureate",
+        "prima esperienza"
+      ],
+      "manager": [
+        "quadro"
+      ],
+      "director": [
+        "direttore",
+        "direttrice",
+        "dirigente"
+      ],
+      "executive": [
+        "vicedirettore generale",
+        "direttore generale",
+        "direttrice generale",
+        "amministratore delegato",
+        "amministratrice delegata"
+      ]
+    },
+    "roles": {
+      "lead": [
+        "coordinatore",
+        "coordinatrice",
+        "capo reparto",
+        "capi reparto",
+        "caporeparto",
+        "capo cantiere",
+        "capi cantiere",
+        "capocantiere",
+        "capo turno",
+        "capi turno",
+        "capoturno",
+        "capo-reparto",
+        "capo-cantiere",
+        "capo-turno",
+        "supervisore",
+        "supervisora"
+      ],
+      "manager": [
+        "responsabile",
+        "direttore lavori",
+        "direttrice lavori",
+        "direttore dei lavori",
+        "direttore di cantiere",
+        "direttrice di cantiere",
+        "direttore punto vendita",
+        "direttrice punto vendita",
+        "direttore di sala",
+        "direttrice di sala",
+        "direttore d'orchestra",
+        "direttrice d'orchestra",
+        "vicedirettore",
+        "vicedirettrice",
+        "vice direttore",
+        "vice direttrice"
+      ]
+    },
+    "evidence": {
+      "entry": [
+        "alla prima esperienza",
+        "anche prima esperienza",
+        "neolaureato",
+        "neolaureata",
+        "neolaureati",
+        "neolaureate"
+      ]
+    },
+    "duties": {
+      "lead": [
+        "coordinando una squadra di",
+        "coordinando un team di",
+        "coordinare una squadra di",
+        "coordinare un team di",
+        "gestione di un team",
+        "guidare un team"
+      ]
+    },
+    "reporting": [
+      "riporta a",
+      "a riporto di"
+    ],
+    "not_levels": [
+      "quadro elettrico"
+    ],
+    "assistants": [
+      "assistente",
+      "segretaria",
+      "segretario"
     ],
     "level_labels": [
-      "livello"
+      "livello",
+      "livello di seniority",
+      "livello di esperienza"
     ],
     "years": [
       "anni",
