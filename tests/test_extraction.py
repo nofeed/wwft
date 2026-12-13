@@ -913,6 +913,8 @@ def test_a_title_in_an_it_family_without_a_role_word_is_a_tech_role():
      ("Partita IVA/Prestazione occasionale", ["freelance_vat", "collaboration"]),
      ("Contratto: lavoro a chiamata", ["on_call"]),
      ("Contratto stagionale da aprile a novembre", ["seasonal"]),
+     ("In Partita IVA per una collaborazione a tempo determinato fino al 15 dicembre", ["freelance_vat"]),
+     ("Contratto a tempo determinato o collaborazione a Partita IVA", ["fixed_term", "freelance_vat"]),
      ("Bitpanda's perks do not apply to our internships", [])],
 )  # fmt: skip
 def test_every_contract_type_an_ad_offers_is_a_value(text, kinds):

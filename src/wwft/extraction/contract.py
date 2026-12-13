@@ -154,6 +154,16 @@ def _alternative(text: str, found: _Found) -> bool:
     )
 
 
+def _clause_partners(text: str, mention: _Found, found: list[_Found]) -> set[int]:
+    """The mentions of another type in the mention's clause."""
+    left, right = clause_bounds(text, mention.start, mention.end)
+    return {
+        j
+        for j, other in enumerate(found)
+        if other.kind != mention.kind and left < other.end and other.start < right
+    }
+
+
 def _alternatives(text: str, found: list[_Found]) -> tuple[set[ContractType], set[int]]:
     """(types offered as "or" beside no other type, mentions offered as "or" beside another type).
 
@@ -164,12 +174,7 @@ def _alternatives(text: str, found: list[_Found]) -> tuple[set[ContractType], se
     for i, mention in enumerate(found):
         if not _alternative(text, mention):
             continue
-        left, right = clause_bounds(text, mention.start, mention.end)
-        partners = {
-            j
-            for j, other in enumerate(found)
-            if other.kind != mention.kind and left < other.end and other.start < right
-        }
+        partners = _clause_partners(text, mention, found)
         if partners:
             offered |= {i, *partners}
         else:
@@ -184,7 +189,19 @@ def contract_type(text: str) -> list[Contract]:
     """
     found = _mentions(text)
     dropped, offered = _alternatives(text, found)
-    kept = [(i, mention) for i, mention in enumerate(found) if mention.kind not in dropped]
+    # "Partita IVA per una collaborazione a tempo determinato": the term is the freelance engagement's.
+    freelance_terms = {
+        i
+        for i, mention in enumerate(found)
+        if mention.kind == "fixed_term"
+        and i not in offered
+        and any(found[j].kind == "freelance_vat" for j in _clause_partners(text, mention, found))
+    }
+    kept = [
+        (i, mention)
+        for i, mention in enumerate(found)
+        if mention.kind not in dropped and i not in freelance_terms
+    ]
     kinds = {mention.kind for _, mention in kept}
     direct = any(i in offered for i, mention in kept if mention.kind == "employee")
     if kinds & _TERMS or ("agency_temp" in kinds and not direct):
