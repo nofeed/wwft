@@ -231,7 +231,11 @@ async def _listed(store, job_id):
 
 @pytest.mark.parametrize(
     ("company", "ad"),
-    [(None, "Company: Adecco\nPer azienda cliente."), ("Adecco", "Per azienda cliente.")],
+    [
+        (None, "Company: Adecco\nPer azienda cliente."),
+        ("Adecco", "Per azienda cliente."),
+        ("Adecco S.p.A.", "Per azienda cliente."),
+    ],
 )
 async def test_an_agency_post_with_no_client_is_only_a_possible_duplicate_at_the_agency(
     in_italy, company, ad
@@ -240,7 +244,7 @@ async def test_an_agency_post_with_no_client_is_only_a_possible_duplicate_at_the
     shown = await _listed(
         in_italy, _adzuna(in_italy, "1", title="Magazziniere", company=company, description=ad)
     )
-    assert shown.job["employer"].agency == "Adecco" and shown.set_aside is None
+    assert shown.job["employer"].agency == (company or "Adecco") and shown.set_aside is None
     assert [(flag.code, flag.render()) for flag in shown.flags] == [
         (
             "job.possible_duplicate_agency",
@@ -250,19 +254,35 @@ async def test_an_agency_post_with_no_client_is_only_a_possible_duplicate_at_the
 
 
 async def test_an_agency_post_naming_its_client_matches_on_the_client(in_italy):
-    track(in_italy, TrackApplication(title="Analista Dati", applied_at=date(2026, 11, 3)))
-    track(in_italy, TrackApplication(company="Hays", title="Analista Dati", applied_at=date(2026, 11, 4)))
     ad = "Selezioniamo per conto di Acme un analista."
+    track(in_italy, TrackApplication(title="Analista Dati", applied_at=date(2026, 11, 3)))
     shown = await _listed(
         in_italy, _adzuna(in_italy, "1", title="Analista Dati", company="Hays", description=ad)
     )
-    assert shown.set_aside is None
-    assert [flag.code for flag in shown.flags] == ["job.possible_duplicate"]
+    assert shown.set_aside is None and [flag.code for flag in shown.flags] == ["job.possible_duplicate"]
     track(in_italy, TrackApplication(company="Acme", title="Analista Dati", applied_at=date(2026, 11, 5)))
     shown = await _listed(
         in_italy, _adzuna(in_italy, "2", title="Analista Dati", company="Hays", description=ad)
     )
     assert shown.set_aside.render().startswith("already applied on 5 Nov")
+
+
+@pytest.mark.parametrize(
+    ("company", "ad"),
+    [
+        ("Hays", "Selezioniamo per conto di Acme un analista."),
+        ("Pot-Pourri | Fashion Home Lifestyle", "Negozio in centro."),
+    ],
+)
+async def test_a_repost_of_a_job_tracked_by_id_is_already_applied_under_its_posted_name(
+    in_italy, company, ad
+):
+    first = _adzuna(in_italy, "1", title="Analista Dati", company=company, description=ad)
+    track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
+    repost = _adzuna(in_italy, "2", title="Analista Dati Esperto", company=company, description=ad)
+    assert repost != first
+    shown = await _listed(in_italy, repost)
+    assert shown.set_aside.render() == "already applied on 3 Nov via Adzuna"
 
 
 def test_urls_name_their_ats_and_site():

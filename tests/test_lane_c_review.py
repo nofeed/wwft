@@ -7,11 +7,12 @@ from test_lane_c import _search, refuse_for_pay
 
 from wwft import applications, history, learning, lists, saved
 from wwft.applications import TrackApplication
+from wwft.employers import Resolver, employer_stage
 from wwft.learning import Refusal
 from wwft.lists import ListChange
 from wwft.pipeline import Candidate, PipelineContext, set_aside_counts
 from wwft.search import SearchFilters, _summary
-from wwft.settings import SettingError, current, set_setting, undo_change
+from wwft.settings import SettingError, active_packs, current, set_setting, undo_change
 
 
 def _job(job_id=1, urls=(), **fields):
@@ -27,7 +28,12 @@ def _job(job_id=1, urls=(), **fields):
 
 async def _stage(store, jobs, sources=None):
     ctx = PipelineContext(store, SearchFilters(), set(), None, [], sources or {})  # type: ignore[arg-type]
-    return await lists.apply_lists([Candidate(job) for job in jobs], ctx)
+    return await lists.apply_lists(await employer_stage([Candidate(job) for job in jobs], ctx), ctx)
+
+
+def _resolved(store, job):
+    job["employer"] = Resolver.load(store.conn, active_packs(store.conn), {}).resolve(job)
+    return job
 
 
 def _add(store, kind, value, which="blacklist"):
@@ -434,7 +440,7 @@ def test_the_newest_application_for_a_job_speaks(ready):
         "(1, 'Acme', 'Dev', '2026-01-01', 'rejected'), (1, 'Acme', 'Dev', '2026-06-01', 'applied')"
     )
     history_ = applications.History(applications.load_applications(ready.conn), frozenset())
-    message, aside = history_.message(_job(1, title="Other"))
+    message, aside = history_.message(_resolved(ready, _job(1, title="Other")))
     assert aside and message.code == "job.already_applied"
 
 
@@ -488,7 +494,7 @@ async def test_a_platform_entry_matches_the_sources_display_name(store):
 
     _add(store, "platform", "Toptal Jobs")
     (hit,) = await _stage(
-        store, [_job(1, urls=["https://x.example/1"])], {"x": SimpleNamespace(name="Toptal Jobs")}
+        store, [_job(1, urls=["https://x.example/1"])], {"x": SimpleNamespace(name="Toptal Jobs", ats=None)}
     )
     (miss,) = await _stage(store, [_job(2, urls=["https://x.example/2"])])
     assert hit.set_aside is not None and miss.set_aside is None
@@ -522,7 +528,7 @@ def test_a_repost_of_an_application_tracked_by_job_is_already_applied(ready):
     found = applications.History(
         [app | {"applied_at": "2026-11-03", "current_status": "applied"}], frozenset()
     )
-    message, aside = found.message(_job(2, title="Rails Developer (m/f/d)"))
+    message, aside = found.message(_resolved(ready, _job(2, title="Rails Developer (m/f/d)")))
     assert aside and message.render() == "already applied on 3 Nov via Adzuna"
 
 

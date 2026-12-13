@@ -1,4 +1,6 @@
 import gzip
+import socket
+import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -7,6 +9,7 @@ import pytest
 import respx
 from support.stored_jobs import candidates, context, store_job
 
+from wwft import verify
 from wwft.budget import record_fetch
 from wwft.db import now
 from wwft.employers import employer_stage, set_company
@@ -15,6 +18,7 @@ from wwft.settings import set_setting
 from wwft.verify import PAGE_BYTES, Verification, save, stored, verify_stage
 
 pytestmark = pytest.mark.usefixtures("offline_dns")
+REAL_GETADDRINFO = socket.getaddrinfo  # taken before offline_dns replaces it
 
 PAGES = Path(__file__).parent / "fixtures" / "pages"
 SITE = "https://www.bottegarossi.it"
@@ -123,7 +127,6 @@ async def test_a_redirect_to_a_page_with_the_job_is_read_and_named(in_italy):
     assert f"Page {moved} shows the job" in explained
 
 
-@respx.mock
 @pytest.mark.parametrize("page", ["careers", "open"])
 @respx.mock
 async def test_a_page_on_another_site_neither_closes_nor_verifies_the_job(in_italy, page):
@@ -134,13 +137,49 @@ async def test_a_page_on_another_site_neither_closes_nor_verifies_the_job(in_ita
     assert "Page https://jobs.example.org/x is not the employer's own page." in explained
 
 
+@pytest.mark.parametrize(
+    ("ats", "category"),
+    [
+        ("https://apply.workable.com/bottegarossi/j/1", "verified_page"),
+        ("https://job-boards.eu.greenhouse.io/bottegarossi/jobs/1", "verified_page"),
+        ("https://jobs.lever.co/othercorp/abc", "unverifiable"),
+    ],
+)
 @respx.mock
-async def test_a_page_on_the_employers_ats_elsewhere_counts(in_italy):
-    ats = "https://apply.workable.com/bottegarossi/j/1"
+async def test_only_the_employers_own_ats_board_elsewhere_counts(in_italy, ats, category):
     respx.get(JOB_PAGE).respond(302, headers={"Location": ats})
     respx.get(ats).respond(200, html=_page("open"))
     shown, _ = await _checked(in_italy)
-    assert shown.job["verification"].category == "verified_page"
+    assert shown.job["verification"].category == category
+
+
+@respx.mock
+async def test_a_redirect_from_www_to_the_bare_host_without_the_job_means_closed(in_italy):
+    respx.get(JOB_PAGE).respond(302, headers={"Location": "https://bottegarossi.it/lavora-con-noi"})
+    respx.get("https://bottegarossi.it/lavora-con-noi").respond(200, html=_page("careers"))
+    closed, _ = await _checked(in_italy)
+    assert closed.set_aside.render() == "closed"
+
+
+@respx.mock  # no route: the host name can't even be encoded, so nothing is sent
+async def test_a_host_name_with_an_empty_label_leaves_the_job_unverifiable(in_italy, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", REAL_GETADDRINFO)
+    shown, explained = await _checked(in_italy, "https://www..bottegarossi.it/lavora-con-noi/x")
+    assert (
+        shown.job["verification"].category == "unverifiable"
+        and "couldn't be read (UnicodeError)" in explained
+    )
+
+
+@respx.mock  # no route: the lookup never ends in time
+async def test_a_slow_name_lookup_times_the_check_out(in_italy, monkeypatch):
+    monkeypatch.setattr(verify, "CHECK_SECONDS", 0.1)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: time.sleep(1))
+    shown, explained = await _checked(in_italy)
+    assert (
+        shown.job["verification"].category == "unverifiable"
+        and "couldn't be read (TimeoutError)" in explained
+    )
 
 
 @respx.mock
@@ -163,15 +202,19 @@ async def test_only_an_uncompressed_page_is_read(in_italy):
     )
 
 
+def _spend(store, source, requests):
+    for _ in range(requests):
+        store.conn.execute(
+            "INSERT INTO source_fetches (source, scope, kind, status, at) VALUES (?, ?, 'request', '200', ?)",
+            (source, "verify", now()),
+        )
+    store.conn.commit()
+
+
 @respx.mock
 async def test_the_busy_step_names_the_host_out_of_checks(in_italy):
     careers = "https://careers.bottegarossi.it/x"
-    for _ in range(6):
-        in_italy.conn.execute(
-            "INSERT INTO source_fetches (source, scope, kind, status, at) VALUES (?, ?, 'request', '200', ?)",
-            ("page:careers.bottegarossi.it", "verify", now()),
-        )
-    in_italy.conn.commit()
+    _spend(in_italy, "page:careers.bottegarossi.it", 6)
     respx.get(JOB_PAGE).respond(302, headers={"Location": careers})
     _, explained = await _checked(in_italy)
     assert f"Page {careers} not checked: careers.bottegarossi.it was checked often just now." in explained
@@ -208,7 +251,7 @@ async def test_only_a_login_path_segment_makes_a_page_unreadable(in_italy, path,
 )
 @respx.mock  # only the employer's page has a route: any other request fails the test
 async def test_every_redirect_hop_is_checked_before_it_is_fetched(in_italy, offline_dns, location, said):
-    offline_dns.update({"intranet.bottegarossi.it": "10.0.0.7", "reserved.bottegarossi.it": "240.0.0.1"})
+    offline_dns.update({"intranet.bottegarossi.it": "10.0.0.7", "reserved.bottegarossi.it": "::127.0.0.1"})
     respx.get(JOB_PAGE).respond(302, headers={"Location": location})
     shown, explained = await _checked(in_italy)
     assert shown.job["verification"].category == "unverifiable" and said in explained
@@ -288,12 +331,11 @@ async def test_a_job_in_its_boards_latest_fetch_is_verified_without_a_request(in
     assert "in the open list of Greenhouse board bottegarossi" in _explained(shown)
 
 
-@respx.mock
-async def test_a_job_its_board_no_longer_lists_is_closed(in_italy):
-    set_setting(in_italy, "sources.companies", ["greenhouse:bottegarossi"], "user")
+def _off_the_boards_latest_fetch(store):
+    set_setting(store, "sources.companies", ["greenhouse:bottegarossi"], "user")
     old = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     job_id = store_job(
-        in_italy,
+        store,
         "greenhouse",
         scope="bottegarossi",
         seen_at=old,
@@ -302,11 +344,27 @@ async def test_a_job_its_board_no_longer_lists_is_closed(in_italy):
         url="https://job-boards.greenhouse.io/bottegarossi/jobs/7",
         source_id="7",
     )
-    record_fetch(in_italy.conn, "greenhouse", "bottegarossi", "ok", now())
-    respx.get("https://boards-api.greenhouse.io/v1/boards/bottegarossi/jobs/7").respond(404)
+    record_fetch(store.conn, "greenhouse", "bottegarossi", "ok", now())
+    return job_id, respx.get("https://boards-api.greenhouse.io/v1/boards/bottegarossi/jobs/7").respond(404)
+
+
+@respx.mock
+async def test_a_job_its_board_no_longer_lists_is_closed(in_italy):
+    job_id, _ = _off_the_boards_latest_fetch(in_italy)
     (closed,) = await _verify(in_italy, job_id)
     assert closed.set_aside.render() == "closed"
     assert "Greenhouse board bottegarossi no longer lists it." in _explained(closed)
+
+
+@respx.mock
+async def test_the_ats_check_keeps_to_your_rate_limit_for_the_source(in_italy):
+    job_id, route = _off_the_boards_latest_fetch(in_italy)
+    set_setting(in_italy, "sources.rate_limits", {"greenhouse": 0.001}, "user")
+    _spend(in_italy, "greenhouse", 1)
+    respx.get("https://job-boards.greenhouse.io/bottegarossi/jobs/7").respond(403)  # the page check after
+    (shown,) = await _verify(in_italy, job_id)
+    assert not route.called
+    assert "Greenhouse board bottegarossi couldn't say whether it is open." in _explained(shown)
 
 
 @respx.mock

@@ -35,7 +35,7 @@ class AtsUrl(NamedTuple):
 
 
 ATS_URLS = (
-    AtsUrl("Greenhouse", "greenhouse", re.compile(r"(?:boards|job-boards)\.greenhouse\.io/([\w-]+)")),
+    AtsUrl("Greenhouse", "greenhouse", re.compile(r"(?:job-)?boards\.(?:eu\.)?greenhouse\.io/([\w-]+)")),
     AtsUrl("Lever", "lever", re.compile(r"jobs(?:\.eu)?\.lever\.co/([\w.-]+)")),
     AtsUrl("Workable", "workable", re.compile(r"apply\.workable\.com/([\w-]+)")),
     AtsUrl("inRecruiting", None, re.compile(r"(?:[\w-]+\.)*(?:intervieweb\.it|inrecruiting\.\w+)/")),
@@ -233,7 +233,7 @@ class Resolver:
         found = links(job["description"])
         for url in found:
             known = ats_of(url)
-            if known and known[1] and self._board_is(known[0], known[1], name):
+            if known and known[1] and self.board_is(known[0], known[1], name):
                 how = Message.of(
                     "employer.ats_link",
                     "Employer {name} confirmed: the ad links to its {ats} board {slug}.",
@@ -253,7 +253,7 @@ class Resolver:
                 return Employer(name, "confirmed", how)
         return None
 
-    def _board_is(self, ats: AtsUrl, slug: str, name: str) -> bool:
+    def board_is(self, ats: AtsUrl, slug: str, name: str) -> bool:
         return self.owns(name, slug) or any(
             b.ats == ats.ats and b.slug.lower() == slug and self.key(b.name) == self.key(name)
             for b in self.boards

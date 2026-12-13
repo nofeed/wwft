@@ -11,6 +11,8 @@ from wwft import jobs
 from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.db import inserted_id
+from wwft.employers import Employer
+from wwft.extraction import company_name
 from wwft.messages import Message, t
 from wwft.packs import NonEmpty
 from wwft.pipeline import Candidate
@@ -72,7 +74,7 @@ class History:
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
         for app in applications:
-            self.by_employer.setdefault(normalize_company(app["company"] or "", forms), []).append(app)
+            self.by_employer.setdefault(normalize_company(company_name(app) or "", forms), []).append(app)
 
     def _read(self, title: str) -> tuple[frozenset[str], frozenset[str]]:
         if title not in self._titles:
@@ -94,20 +96,21 @@ class History:
         """Why a job matches your history, and whether that sets it aside.
 
         The same job, or the same employer and a close title (a repost), sets it aside; a close title of an
-        application with no company is only a possible duplicate. The employer is the resolved one (C2): an
-        agency's post whose client is unknown is only a possible duplicate of a close title at that agency.
+        application with no company is only a possible duplicate. The employer is the resolved one or the
+        posted company (C2); an agency's post whose client is unknown is only a possible duplicate of a close
+        title at that agency.
         """
-        employer = job.get("employer")  # absent while the employer stage is a pass-through
-        name, agency = (employer.name, employer.agency) if employer else (job["company"], None)
-        company = normalize_company(name or "", self.forms)
-        found = self.by_job.get(job["id"])
-        if found is None and company:
-            found = self._similar(job, self.by_employer.get(company, []))
+        employer: Employer = job["employer"]
+        names = (employer.name, company_name(job)) if employer.name else ()
+        companies = {key for name in names if name and (key := normalize_company(name, self.forms))}
+        found = self.by_job.get(job["id"]) or next(
+            (app for key in companies if (app := self._similar(job, self.by_employer.get(key, [])))), None
+        )
         if found:
             return self._already(found), True
-        agency = normalize_company(agency or "", self.forms)
-        pool = "" if company else agency
-        title_only = (company or agency) and self._similar(job, self.by_employer.get(pool, []))
+        agency = normalize_company(employer.agency or "", self.forms)
+        pool = "" if companies else agency
+        title_only = (companies or agency) and self._similar(job, self.by_employer.get(pool, []))
         return (self._possible(title_only), False) if title_only else None
 
     @staticmethod

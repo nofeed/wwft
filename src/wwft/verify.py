@@ -45,7 +45,7 @@ RECHECK = timedelta(hours=24)
 CHECK_SECONDS = 10
 PAGE_CHECKS_PER_MINUTE = 6  # per host
 MAX_HOPS = 5
-PAGE_BYTES = 2_000_000  # decoded
+PAGE_BYTES = 2_000_000
 TRANSIENT = frozenset({"verify.page_busy", "verify.page_failed"})  # a check that didn't happen isn't kept
 CORE_PAGE_WORDS = PageWords(
     apply=["apply", "apply now", "apply for this job", "submit your application", "bewerben", "postuler"],
@@ -260,8 +260,12 @@ class Checker:
         return site_name(url) in sites
 
     def _own(self, url: str, name: str | None) -> bool:
-        """An employer's own page: on an ATS, or on a site carrying its name."""
-        return bool(ats_of(url)) or bool(name and self.resolver.owns(name, site_name(url)))
+        """An employer's own page: on its ATS board (any board of an ATS whose URL names none), or on a
+        site carrying its name."""
+        if known := ats_of(url):
+            ats, slug = known
+            return slug is None or bool(name and self.resolver.board_is(ats, slug, name))
+        return bool(name and self.resolver.owns(name, site_name(url)))
 
     def _page_urls(self, job: dict[str, Any]) -> list[str]:
         """The employer's own pages for the job: its ATS posting, or links in the ad to its ATS or site."""
@@ -310,7 +314,8 @@ class Checker:
                 if response.next_request is not None:
                     url, moved = str(response.next_request.url), True
                     continue
-                if response.headers.get("content-encoding", "identity").lower() != "identity":
+                encoding = response.headers.get("content-encoding", "identity").lower()
+                if response.status_code == HTTPStatus.OK and encoding != "identity":
                     compressed = "Page {url} not read: it came compressed."
                     steps.append(Message.of("verify.page_compressed", compressed, url=url))
                     return None
@@ -336,7 +341,7 @@ class Checker:
         try:
             async with asyncio.timeout(2 * CHECK_SECONDS):
                 page = await self._fetch(urls[0], steps)
-        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, socket.gaierror) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, socket.gaierror, UnicodeError) as exc:
             steps.append(
                 Message.of(
                     "verify.page_failed",
@@ -393,7 +398,7 @@ class Checker:
     @staticmethod
     def _no_job(requested: str, page: Page, steps: list[Message]) -> tuple[Category, Message] | None:
         """A page without the job: closed when the employer's own site redirected there."""
-        if page.moved and host(page.url) == host(requested):
+        if page.moved and site_name(page.url) == site_name(requested):
             steps.append(
                 Message.of(
                     "verify.page_redirect",
