@@ -4,6 +4,7 @@ import pytest
 
 import wwft.packs as packs
 from wwft.packs import (
+    ContractWords,
     LanguageWords,
     PackError,
     ProfileWords,
@@ -155,6 +156,7 @@ def test_plugins_add_extraction_words():
             "branch_words": ["sede", "succursale"],
             "language_words": LanguageWords(names={"en": ["inglese", "anglosassone"]}),
             "profile_words": ProfileWords(years=["anni", "annualità"]),
+            "contract_words": ContractWords(on_call=["lavoro a chiamata", "job on call"]),
         }
     )
     merged = packs._merge(pack, extra)
@@ -163,6 +165,7 @@ def test_plugins_add_extraction_words():
     assert merged.language_words.names["en"] == ["inglese", "anglosassone"]
     assert merged.language_words.native == pack.language_words.native
     assert merged.profile_words.years == ["anni", "anno", "annualità"]
+    assert merged.contract_words.on_call[-2:] == ["contratto intermittente", "job on call"]
 
 
 def test_word_models_join_every_pack():

@@ -1,8 +1,11 @@
 import json
 import re
 from pathlib import Path
+from typing import get_args
 
 import pytest
+
+from wwft.extraction.models import ContractType
 
 DIR = Path(__file__).parent / "fixtures" / "labelled"
 PUBLIC = DIR / "listings.jsonl"
@@ -11,12 +14,12 @@ SCALAR = {
     "salary",
     "seniority_stated",
     "ad_language",
-    "contract_type",
     "employer",
     "agency_name",
     "min_experience_years",
 }
-FIELDS = SCALAR | {"seniority_inferred", "skills", "spoken_languages", "sources_disagree"}
+FIELDS = SCALAR | {"seniority_inferred", "contract_type", "skills", "spoken_languages", "sources_disagree"}
+CONTRACT_TYPES = set(get_args(ContractType))
 CEFR = {"A1", "A2", "B1", "B2", "C1", "C2"}
 SALARY = {
     "min", "max", "currency", "period", "ral", "includes_variable", "pay_basis", "pay_basis_assumed",
@@ -46,10 +49,16 @@ def any_records(request: pytest.FixtureRequest) -> list[dict]:
     return load(request.param)
 
 
+def scalars(labels: dict) -> set[str]:
+    """The one-value fields a record labels; working_time is in the public set only."""
+    return SCALAR | ({"working_time"} & set(labels))
+
+
 def quotes(record: dict) -> list[tuple[str, str | None]]:
     labels = record["labels"]
-    found = [(f, labels[f]["quote"]) for f in SCALAR if labels[f]["value"] != "unknown"]
+    found = [(f, labels[f]["quote"]) for f in scalars(labels) if labels[f]["value"] != "unknown"]
     found += [("seniority_inferred", q) for q in labels["seniority_inferred"]["quotes"]]
+    found += [("contract_type", item["quote"]) for item in labels["contract_type"]]
     found += [("skills", item["quote"]) for item in labels["skills"]]
     found += [("spoken_languages", item["quote"]) for item in labels["spoken_languages"]]
     found += [("sources_disagree", q) for item in labels["sources_disagree"] for q in item["quotes"]]
@@ -98,7 +107,12 @@ def test_no_personal_name_in_public_urls(records: list[dict]) -> None:
 def test_schema(any_records: list[dict]) -> None:
     for record in any_records:
         labels = record["labels"]
-        assert set(labels) == FIELDS, record["id"]
+        # working_time is labelled in the public set only: the private files were renamed, not relabelled.
+        assert FIELDS <= set(labels) <= FIELDS | {"working_time"}, record["id"]
+        for contract in labels["contract_type"]:
+            assert set(contract) - {"agency_term"} == {"value", "quote"}, record["id"]
+            assert contract["value"] in CONTRACT_TYPES, record["id"]
+            assert ("agency_term" in contract) == (contract["value"] == "agency_temp"), record["id"]
         for skill in labels["skills"]:
             assert set(skill) == {"name", "quote", "requirement"}, record["id"]
             assert skill["requirement"] in {"required", "desirable", "example", "unknown"}, record["id"]
@@ -118,10 +132,17 @@ def test_schema(any_records: list[dict]) -> None:
             assert bool(salary["payments_quote"]) == bool(salary["value"]["payments_per_year"]), record["id"]
 
 
+def test_the_public_set_labels_working_time(records: list[dict]) -> None:
+    for record in records:
+        assert record["labels"]["working_time"]["value"] in {"full_time", "part_time", "unknown"}, record[
+            "id"
+        ]
+
+
 def test_every_value_has_a_quote_in_the_text(any_records: list[dict]) -> None:
     for record in any_records:
         labels = record["labels"]
-        for field in SCALAR:
+        for field in scalars(labels):
             if labels[field]["value"] == "unknown":
                 assert not labels[field]["quote"], f"{record['id']} {field}"
         inferred = labels["seniority_inferred"]

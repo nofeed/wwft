@@ -903,8 +903,78 @@ def test_a_title_in_an_it_family_without_a_role_word_is_a_tech_role():
     assert [s.id for s in run("Requisiti: Java", title="Sistemista").primary_stack] == ["java"]
 
 
-def test_two_contract_types_without_an_or_state_none():
-    assert run("Contratto a tempo indeterminato. Collaborazione freelance.").contract_type == []
+@pytest.mark.parametrize(
+    ("text", "kinds"),
+    [("Contratto a tempo indeterminato. Collaborazione freelance.", ["permanent", "freelance_vat"]),
+     ("Contratto a tempo determinato o indeterminato", ["fixed_term", "permanent"]),
+     ("Tempo determinato/indeterminato", ["fixed_term", "permanent"]),
+     ("Contratto a tempo indeterminato o di apprendistato.", ["permanent", "apprenticeship"]),
+     ("Contratto da dipendente o P.IVA", ["employee", "freelance_vat"]),
+     ("Partita IVA/Prestazione occasionale", ["freelance_vat", "collaboration"]),
+     ("Contratto: lavoro a chiamata", ["on_call"]),
+     ("Contratto stagionale da aprile a novembre", ["seasonal"]),
+     ("In Partita IVA per una collaborazione a tempo determinato fino al 15 dicembre", ["freelance_vat"]),
+     ("Contratto a tempo determinato o collaborazione a Partita IVA", ["fixed_term", "freelance_vat"]),
+     ("Bitpanda's perks do not apply to our internships", [])],
+)  # fmt: skip
+def test_every_contract_type_an_ad_offers_is_a_value(text, kinds):
+    assert [found.value for found in run(text).contract_type] == kinds
+
+
+@pytest.mark.parametrize(
+    ("text", "kinds"),
+    [("RAL 30.000 €", ["employee"]),
+     ("Assunzione diretta. RAL 30.000 €. Contratto a tempo indeterminato.", ["permanent"]),
+     ("Inserimento iniziale in somministrazione; RAL 25.000 €", ["agency_temp"]),
+     ("Inserimento diretto in azienda o in somministrazione. RAL 23.000 €", ["employee", "agency_temp"]),
+     ("Seguirai le pratiche di assunzione del personale somministrato", []),
+     ("Ali Lavoro, agenzia specializzata nella somministrazione di personale", [])],
+)  # fmt: skip
+def test_employee_stands_only_where_no_term_is_stated(text, kinds):
+    assert [found.value for found in run(text).contract_type] == kinds
+
+
+@pytest.mark.parametrize(
+    ("text", "term"),
+    [("Contratto in somministrazione a tempo indeterminato", "open_ended"), ("Staff leasing", "open_ended"),
+     ("Somministrazione a tempo determinato di 3 mesi", "fixed"), ("Inserimento in somministrazione", None)],
+)  # fmt: skip
+def test_agency_work_keeps_the_term_its_words_state(text, term):
+    (found,) = run(text).contract_type
+    assert (found.value, found.agency_term) == ("agency_temp", term)
+
+
+@pytest.mark.parametrize(
+    ("text", "kinds", "quote"),
+    [("Contratto a tempo determinato finalizzato all'assunzione a tempo indeterminato", ["fixed_term"],
+      "finalizzato all'assunzione"),
+     ("Tempo determinato con possibilità di trasformazione a tempo indeterminato", ["fixed_term"],
+      "possibilità di trasformazione"),
+     ("Stage di 6 mesi finalizzato all’inserimento in apprendistato", ["internship"],
+      "finalizzato all’inserimento in"),
+     ("Contratto a tempo indeterminato", ["permanent"], None)],
+)  # fmt: skip
+def test_a_conversion_is_its_own_field_not_a_second_contract(text, kinds, quote):
+    found = run(text)
+    assert [contract.value for contract in found.contract_type] == kinds
+    assert (found.conversion_prospect.quote if found.conversion_prospect else None) == quote
+
+
+@pytest.mark.parametrize(
+    ("text", "time", "hours"),
+    [("Contratto part time 20 ore settimanali", "part_time", 20),
+     ("Orario: part time verticale", "part_time", None),
+     ("Orario di lavoro: 40h settimanali, full time", "full_time", 40),
+     ("Contratto full time 40 ore settimanali oppure part time 30 ore settimanali", None, None),
+     ("Part-time, RAL full-time equivalent 18.500 €", "part_time", None),
+     ("Da 20 a 30 ore settimanali", None, None),
+     ("Teilzeit, 25 Stunden pro Woche", "part_time", 25),
+     ("Disponibilità 90 ore settimanali", None, None)],
+)  # fmt: skip
+def test_working_time_and_weekly_hours(text, time, hours):
+    found = run(text)
+    assert (found.working_time.value if found.working_time else None) == time
+    assert (found.hours_per_week.value if found.hours_per_week else None) == hours
 
 
 def test_blanking_the_company_keeps_the_offsets_of_the_title():
@@ -1303,6 +1373,11 @@ def test_a_gross_or_net_word_is_no_pay_word(text, amount):
 @pytest.mark.parametrize("text", ["Peso netto 25 kg", "Premio lordo 3.000 € annui", "Compenso 3 milioni"])
 def test_a_weight_a_bonus_and_millions_are_not_pay(text):
     assert run(text).salary is None
+
+
+def test_a_later_ral_is_not_the_pay():
+    pay = run("- RAL iniziale: €32.000\n- RAL a regime dopo 4 anni: €34.000–35.000").salary
+    assert pay and (pay.min, pay.max, pay.ral, pay.pay_basis) == (32000, 32000, True, "employee_gross")
 
 
 def test_a_ral_takes_its_basis_from_its_own_sentence():

@@ -3,19 +3,14 @@
 from collections.abc import Mapping
 from typing import Any
 
-from wwft.extraction import agency, employer, profile, requirements, spoken, vocabulary
+from wwft.extraction import agency, contract, employer, profile, requirements, spoken, vocabulary
 from wwft.extraction import salary as pay
 from wwft.extraction.agency import agency_signals
+from wwft.extraction.contract import contract_type, conversion_prospect, hours_per_week, working_time
 from wwft.extraction.employer import employer_and_agency
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Extraction
-from wwft.extraction.profile import (
-    contract_type,
-    experience,
-    min_experience_years,
-    seniority_inferred,
-    seniority_stated,
-)
+from wwft.extraction.profile import experience, min_experience_years, seniority_inferred, seniority_stated
 from wwft.extraction.region import region_restriction
 from wwft.extraction.requirements import primary_stack, skills
 from wwft.extraction.salary import pay_country, salary
@@ -33,6 +28,7 @@ def clear_caches() -> None:
         requirements._families,
         spoken._patterns,
         profile._patterns,
+        contract._patterns,
         employer._pack_words,
         pay._patterns,
     ):
@@ -96,6 +92,9 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         min_experience_years=min_experience_years(years),
         ad_language=ad_language(description),
         contract_type=contract_type(text),
+        working_time=working_time(text),
+        hours_per_week=hours_per_week(text),
+        conversion_prospect=conversion_prospect(text),
         employer=employer,
         agency_name=agency,
         agency_signals=agency_signals(text),

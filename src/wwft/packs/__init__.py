@@ -260,6 +260,38 @@ class ProfileWords(BaseModel):
     company_history: list[NonEmpty] = Field(default_factory=list)
 
 
+class ContractWords(BaseModel):
+    """The words extraction reads contract type, working time and a conversion prospect by, matched literally.
+
+    One list per contract type, named as its value; internship reads `profile_words.levels.intern`.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    permanent: list[NonEmpty] = Field(default_factory=list)
+    fixed_term: list[NonEmpty] = Field(default_factory=list)
+    apprenticeship: list[NonEmpty] = Field(default_factory=list)
+    agency_temp: list[NonEmpty] = Field(default_factory=list)
+    # Agency work whose term the words state ("somministrazione a tempo determinato", "staff leasing").
+    agency_fixed: list[NonEmpty] = Field(default_factory=list)
+    agency_open_ended: list[NonEmpty] = Field(default_factory=list)
+    freelance_vat: list[NonEmpty] = Field(default_factory=list)
+    collaboration: list[NonEmpty] = Field(default_factory=list)
+    on_call: list[NonEmpty] = Field(default_factory=list)
+    seasonal: list[NonEmpty] = Field(default_factory=list)
+    # Employment with no term stated ("RAL", "assunzione diretta").
+    employee: list[NonEmpty] = Field(default_factory=list)
+    # What joins two contract types an ad offers ("o").
+    alternatives: list[NonEmpty] = Field(default_factory=list)
+    full_time: list[NonEmpty] = Field(default_factory=list)
+    part_time: list[NonEmpty] = Field(default_factory=list)
+    # What follows a number of weekly hours ("ore settimanali").
+    weekly_hours: list[NonEmpty] = Field(default_factory=list)
+    # A later move to a longer or direct contract ("finalità assuntiva"); the contract words after it are not
+    # the one offered now.
+    conversion: list[NonEmpty] = Field(default_factory=list)
+
+
 class ResumeWords(BaseModel):
     """The words the resume prefill reads, matched literally."""
 
@@ -305,6 +337,7 @@ class MarketPack(BaseModel):
     requirement_words: RequirementWords = Field(default_factory=RequirementWords)
     language_words: LanguageWords = Field(default_factory=LanguageWords)
     profile_words: ProfileWords = Field(default_factory=ProfileWords)
+    contract_words: ContractWords = Field(default_factory=ContractWords)
     resume_words: ResumeWords = Field(default_factory=ResumeWords)
     # Words that make a number of years an age limit, not experience (età).
     age_words: list[NonEmpty] = Field(default_factory=list)
@@ -393,7 +426,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",
-        "resume_words", "agency_words", "page_words", "area_phrases",
+        "contract_words", "resume_words", "agency_words", "page_words", "area_phrases",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {name: union_words(getattr(base, name), getattr(extra, name)) for name in word_models}

@@ -1,7 +1,10 @@
+from typing import get_args
+
 import pytest
 from support.labelled import PUBLIC, SCALARS, evaluate, job_of, load, report
 
 from wwft.extraction import extract, listing_text
+from wwft.extraction.models import ContractType
 
 # field: (precision target, recall floor, fewest said, fewest labelled). The floor sits below the measured
 # recall so a field that goes silent fails, not a tuning step.
@@ -9,14 +12,17 @@ TARGETS = {
     "salary": (0.95, 0.9, 70, 70),
     "pay_basis": (0.95, 0.85, 60, 70),
     "seniority_stated": (0.95, 0.9, 40, 40),
+    "contract_type": (0.95, 0.85, 60, 60),
 }
+# A contract value is measured once the set labels this many (R2); below it, filters on it only flag.
+CONTRACT_VALUE_MINIMUM = 5
 MEAN_MILLISECONDS = 250
 REQUIRED_LANGUAGE_PRECISION = 0.9  # the pass bar; measured 92%
 REQUIRED_LANGUAGE_MINIMUM = 30
-# Reported only: contract_type until T3 makes it multi-valued; skills.requirement has no pass bar; payments a
-# year and target pay have too few examples to measure.
+# Reported only: skills.requirement has no pass bar; payments a year and target pay have too few examples to
+# measure.
 REPORTED_ONLY = (
-    "contract_type",
+    "working_time",
     "payments_per_year",
     "target_pay",
     "spoken_languages.marker",
@@ -77,8 +83,24 @@ def test_the_title_only_records_come_from_at_least_ten_listings_not_in_the_set_i
     assert not {r["url"] for r in cuts} & in_full
 
 
-def test_an_empty_contract_list_scores_as_unknown():
+def test_each_measured_contract_value_reaches_the_target(scored, capsys):
+    counts = scored[2]
+    measured = []
+    for value in get_args(ContractType):
+        c = counts[f"contract_type.{value}"]
+        if c.labelled >= CONTRACT_VALUE_MINIMUM:
+            assert c.precision >= TARGETS["contract_type"][0], f"{value} precision {c.precision:.0%}"
+            measured.append(value)
+    with capsys.disabled():
+        print(f"\ncontract values measured: {', '.join(measured)}")
+    assert {"permanent", "fixed_term", "employee"} <= set(measured)
+
+
+def test_contract_values_score_one_by_one():
     labels = {name: {"value": "unknown", "quote": None} for name in SCALARS}
-    record = {"id": "x", "text": "Engineer\nWe build things.", "company": None}
-    counts, _ = evaluate([record | {"labels": labels | {"skills": [], "spoken_languages": []}}])
-    assert (counts["contract_type"].both_unknown, counts["contract_type"].said) == (1, 0)
+    contracts = [{"value": "permanent", "quote": "x"}, {"value": "freelance_vat", "quote": "x"}]
+    record = {"id": "x", "text": "Engineer\nContratto a tempo indeterminato.", "company": None}
+    entries = {"skills": [], "spoken_languages": [], "contract_type": contracts}
+    counts, _ = evaluate([record | {"labels": labels | entries}])
+    assert (counts["contract_type"].right, counts["contract_type"].missed) == (1, 1)
+    assert counts["contract_type.freelance_vat"].recall == 0
