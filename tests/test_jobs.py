@@ -41,6 +41,11 @@ def _job(store):
     return job
 
 
+def test_a_listing_keeps_the_scope_its_search_found_it_in(store):
+    save_job(store, Adzuna.info, _listing("adzuna"))
+    assert [listing["scope"] for listing in _job(store)["listings"]] == ["it"]
+
+
 def test_a_later_source_fills_what_the_first_left_empty(store):
     save_job(store, Adzuna.info, _listing("adzuna", description="short"))
     stated = {"remote": "remote", "hiring_region": "Europe", "salary_min": 50000, "salary_max": 60000,

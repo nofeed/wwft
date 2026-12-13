@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -126,6 +127,7 @@ class WorkModePhrases(BaseModel):
 
 
 SalaryPeriod = Literal["year", "month", "day", "hour"]
+PaymentsPerYear = Literal[12, 13, 14]
 Seniority = Literal["intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive"]
 
 
@@ -147,9 +149,26 @@ class PayWords(BaseModel):
     net: list[NonEmpty] = Field(default_factory=list)
     period_after: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
     period_before: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
+    # A period word that names the period only right after the amount ("40 € ora").
+    period_attached: dict[SalaryPeriod, list[NonEmpty]] = Field(default_factory=dict)
+    # A word after a number that makes it thousands, like "k" ("35 mila").
+    thousands: list[NonEmpty] = Field(default_factory=list)
     # Amounts that are not pay: the words after them ("dipendenti") and before them ("fatturato").
     not_pay_after: list[NonEmpty] = Field(default_factory=list)
     not_pay_before: list[NonEmpty] = Field(default_factory=list)
+    # Before an amount: a target that includes variable pay ("RAL + variabile"), an allowance ("rimborso
+    # spese"). An internship word in the figure's clause makes it a stipend.
+    target: list[NonEmpty] = Field(default_factory=list)
+    stipend: list[NonEmpty] = Field(default_factory=list)
+    internship: list[NonEmpty] = Field(default_factory=list)
+    # Bare words that label only a priced amount ("Fisso 1.200 €", not "Orario fisso 9-18").
+    labels: list[NonEmpty] = Field(default_factory=list)
+    # Anywhere in the ad: the pay is a self-employed fee ("partita IVA").
+    freelance: list[NonEmpty] = Field(default_factory=list)
+    # The stated number of payments a year ("14 mensilità").
+    payments: dict[Annotated[PaymentsPerYear, BeforeValidator(int)], list[NonEmpty]] = Field(
+        default_factory=dict
+    )
 
 
 class AgencyWords(BaseModel):

@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from wwft.packs import SalaryPeriod, Seniority
+from wwft.packs import PaymentsPerYear, SalaryPeriod, Seniority
 
 Requirement = Literal["required", "desirable", "example", "unknown"]
 ContractType = Literal[
@@ -27,21 +27,22 @@ class Quoted(BaseModel):
     confidence: float = Field(ge=0, le=1)
 
 
+class Stated[T](Quoted):
+    value: T
+
+
 class Salary(Quoted):
     min: float | None = None
     max: float | None = None
     currency: str | None = None
     period: SalaryPeriod | None = None
-    gross_net: Literal["gross", "net"] | None = None
     ral: bool = False
     pay_basis: PayBasis | None = None
     pay_basis_assumed: bool = False  # an unstated basis taken from the market's convention
-    payments_per_year: Literal[12, 13, 14] | None = None
+    payments_per_year: Stated[PaymentsPerYear] | None = None
+    includes_variable: bool = False  # a target or OTE figure, not the fixed base
     doubtful: bool = False  # implausible figure, or a unit the ad does not state
-
-
-class Stated[T](Quoted):
-    value: T
+    field_disagrees: str | None = None  # the source's pay field, when the ad's own words say otherwise
 
 
 class Contract(Stated[ContractType]):
@@ -70,6 +71,7 @@ class Extraction(BaseModel):
     """A field the listing does not state with confidence is None (or an empty list): never a guess."""
 
     salary: Salary | None = None
+    target_pay: Salary | None = None  # beside a fixed salary; never compared with a floor
     seniority_stated: Stated[Seniority] | None = None
     seniority_inferred: Inferred | None = None
     min_experience_years: Stated[int] | None = None
@@ -95,11 +97,13 @@ class Extraction(BaseModel):
 
     def quotes(self) -> list[str]:
         """Every quote the extraction rests on; each is an exact substring of the listing text."""
-        single: list[Quoted | None] = [self.salary, self.seniority_stated, self.min_experience_years]
+        single: list[Quoted | None] = [self.salary, self.target_pay, self.seniority_stated]
+        single += [self.min_experience_years, self.salary and self.salary.payments_per_year]
         single += [self.ad_language, self.employer, self.agency_name, self.region_restriction]
         single += [self.working_time, self.hours_per_week, self.conversion_prospect, self.reserved_category]
         single += [self.evergreen, self.ccnl, self.ccnl_level, self.ccnl_category]
         found = [item.quote for item in single if item]
+        found += [self.salary.field_disagrees] if self.salary and self.salary.field_disagrees else []
         found += self.seniority_inferred.quotes if self.seniority_inferred else []
         many: list[Quoted] = [*self.contract_type, *self.skills, *self.spoken_languages, *self.practical]
         many += [*self.certificates, *self.agency_signals]
