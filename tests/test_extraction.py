@@ -863,7 +863,8 @@ def test_a_dollar_with_a_country_letter_is_not_usd(text, currency):
     [
         ("Paga oraria di 6€ netti all'ora", "hourly"),
         ("Collaborazione in P.IVA, tariffa 300 €/giorno", "day_rate"),
-        ("Collaborazione in partita IVA, compenso 40.000 € annui", "freelance_fee"),
+        ("Collaborazione in partita IVA per 40.000 € annui", "freelance_fee"),
+        ("Collaborazione in partita IVA, compenso 40.000 € annui", None),
         ("Tirocinio con rimborso spese di 600 € al mese", "stipend"),
         ("Dipendente o P.IVA: RAL 30.000 €", "employee_gross"),
     ],
@@ -1005,7 +1006,7 @@ def test_a_pay_word_between_a_benefit_and_the_amount_makes_it_pay(text, amount):
 @pytest.mark.parametrize(
     ("title", "text", "basis"),
     [
-        ("Stage Marketing", "Previsto rimborso spese mensile di 800€", "stipend"),
+        ("Stage Marketing", "Previsto rimborso spese mensile di 800€", None),
         ("Marketing", "Tirocinio di 6 mesi. Indennità di tirocinio di 800 € mensili", "stipend"),
         ("Marketing", "Rimborso spese 600 € al mese", None),
         ("Stage Marketing", "Rimborso spese incluso nella RAL di 20.000 €", "employee_gross"),
@@ -1233,15 +1234,15 @@ def test_a_vat_number_in_its_usual_forms_is_no_freelance_word(footer):
     assert pay and pay.pay_basis is None
 
 
-def test_a_freelance_word_reaches_the_amount_only_from_near_it():
-    far = "Collaborazione in partita IVA con un team giovane e dinamico in tutta Italia"
-    pay = run(f"{far} e compenso 2.000 € al mese").salary
-    assert pay and pay.pay_basis is None
-
-
-@pytest.mark.parametrize(("title", "basis"), [("Stage Operations", "stipend"), ("Operations", None)])
-def test_a_bare_stage_marks_an_internship_only_in_the_title(title, basis):
-    pay = run("Startup early stage. Rimborso spese 300 € al mese", title=title).salary
+@pytest.mark.parametrize(
+    ("text", "basis"),
+    [
+        ("Stage con rimborso spese di 300 € al mese", "stipend"),
+        ("Startup early stage. Rimborso spese 300 € al mese", None),
+    ],
+)
+def test_an_internship_word_marks_a_stipend_only_in_the_figures_clause(text, basis):
+    pay = run(text, title="Stage Operations").salary
     assert pay and pay.pay_basis == basis
 
 
@@ -1276,3 +1277,22 @@ def test_a_job_found_in_two_markets_takes_no_market_from_its_scopes(monkeypatch)
 
 def test_a_bonus_named_gross_stays_a_bonus():
     assert run("Premio lordo annuo 3.000 €").salary is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Stipendio netto ca. 22.000 € annui", (22000, "employee_net")),
+        ("Fisso 1.200 € + provvigioni", (1200, None)),
+        ("Netto: 1.500 €", (1500, "employee_net")),
+        ("RAL commisurata all'esperienza, compresa tra 38.000€ - 42.000€", (38000, None)),
+    ],
+)
+def test_a_basis_word_counts_in_the_figures_clause_and_a_bare_label_only_before_a_price(text, expected):
+    pay = run(text).salary
+    assert pay and (pay.min, pay.pay_basis) == expected
+
+
+@pytest.mark.parametrize("text", ["Orario fisso 9-18", "Peso netto 25 kg", "Telefono fisso 02 1234567"])
+def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
+    assert run(text).salary is None

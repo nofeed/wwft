@@ -156,12 +156,12 @@ class PayWords(BaseModel):
     not_pay_after: list[NonEmpty] = Field(default_factory=list)
     not_pay_before: list[NonEmpty] = Field(default_factory=list)
     # Before an amount: a target that includes variable pay ("RAL + variabile"), an allowance ("rimborso
-    # spese"), which is a stipend only in an ad for an internship: its words anywhere ("tirocinio"), or in
-    # its title (a bare "stage" in the text may be a phase).
+    # spese"). An internship word in the figure's clause makes it a stipend.
     target: list[NonEmpty] = Field(default_factory=list)
     stipend: list[NonEmpty] = Field(default_factory=list)
     internship: list[NonEmpty] = Field(default_factory=list)
-    internship_title: list[NonEmpty] = Field(default_factory=list)
+    # Bare words that label only a priced amount ("Fisso 1.200 €", not "Orario fisso 9-18").
+    labels: list[NonEmpty] = Field(default_factory=list)
     # Anywhere in the ad: the pay is a self-employed fee ("partita IVA").
     freelance: list[NonEmpty] = Field(default_factory=list)
     # The stated number of payments a year ("14 mensilità").

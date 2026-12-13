@@ -42,7 +42,7 @@ def _job(store):
 
 
 def test_a_listing_keeps_the_scope_its_search_found_it_in(store):
-    _save(store, Adzuna.info, _listing("adzuna"))
+    save_job(store, Adzuna.info, _listing("adzuna"))
     assert [listing["scope"] for listing in _job(store)["listings"]] == ["it"]
 
 

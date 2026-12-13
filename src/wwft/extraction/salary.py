@@ -82,8 +82,7 @@ _GROSS = r"(?<!\w)gross(?!\w)(?!\s+(?:margin|profit|revenue|sales))"
 _NET = r"(?<![\w.])net(?!\w)"
 _TARGET = r"(?<!\w)ote(?!\w)|on[- ]target earnings|\w*zielgehalt"
 _FREELANCE = r"freelancer?"
-_SENTENCE = r"[.;!?]\s"
-_BREAK = rf"{_SENTENCE}|,\s"
+_BREAK = r"[,;!?\n]|\.\s+(?=[A-ZÀ-Ý])"  # "ca. 22.000" stays in its clause
 # A word before an amount reaches it only within its own clause.
 _CLAUSE = rf"(?:(?!{_BREAK})[^\n])"
 _LABEL = re.compile(r"[^\n.;:]{0,60}:\s*\Z")  # "Range RAL riparametrata al part-time 30 ore: 30k-32k"
@@ -111,15 +110,12 @@ class _Patterns(NamedTuple):
     not_pay_before: re.Pattern[str]
     gross: re.Pattern[str]
     net: re.Pattern[str]
-    gross_term: re.Pattern[str]
-    term: re.Pattern[str]
     term_before: re.Pattern[str]
     term_after: re.Pattern[str]
     target: re.Pattern[str]
-    stipend: re.Pattern[str]
     internship: re.Pattern[str]
     freelance: re.Pattern[str]
-    freelance_before: re.Pattern[str]
+    label: re.Pattern[str]
     payments: dict[PaymentsPerYear, re.Pattern[str]]
     conventions: dict[str, SalaryConvention]  # country: the pay convention its market pack states
     packs: list[MarketPack]
@@ -157,19 +153,18 @@ def _patterns() -> _Patterns:
     """Core's words and the installed packs': the market's language reads through its pack."""
     packs = installed_packs()
     pay = union_words(PayWords(), *(pack.pay_words for pack in packs))
-    terms = [(pack.salary.term, pack.salary.basis) for pack in packs if pack.salary and pack.salary.term]
-    gross_terms = any_of(term for term, basis in terms if basis == "gross")
+    terms = [
+        pack.salary.term
+        for pack in packs
+        if pack.salary and pack.salary.term and pack.salary.basis == "gross"
+    ]
     open_min, open_max = f"{_OPEN_MIN}|{any_of(pay.open_min)}", f"{_OPEN_MAX}|{any_of(pay.open_max)}"
     # The phrases first: "RAL + variabile" is one keyword, not "RAL".
     keywords = rf"{any_of([*pay.target, *pay.stipend, *pay.keywords])}|{_TARGET}|{_KEYWORD}"
     thousands = any_of(pay.thousands)
     one = rf"(?:(?P<open>{open_min}|{open_max})\s+)?{_amount('a', thousands)}"
     join = rf"(?:\s*[-–—]\s*|/|\s+(?:to|bis|and|{any_of(pay.joins)})\s+)"
-    term = rf"(?<![A-Za-z])(?:{any_of(term for term, _ in terms)})(?![A-Za-z])"
-    # "P.IVA (IT) 01234567890" in a footer is a company number, not a freelance contract.
-    freelance = (
-        rf"(?<!\w)(?:{_FREELANCE}|{any_of(pay.freelance)})(?!\w)(?![:\s]*(?:IT|n\.|e\s+C\.\s?F\.)?[:\s]*\d)"
-    )
+    term = rf"(?<![A-Za-z])(?:{any_of(terms)})(?![A-Za-z])"
     count = rf"(?!{any_of(words for counts in pay.payments.values() for words in counts)})\d"
     not_pay_word = rf"{_NOT_PAY_BEFORE}|(?<!\w)(?:{any_of(pay.not_pay_before)})"
     basis_word = rf"{_GROSS}|{_NET}|(?<!\w)(?:{any_of([*pay.gross, *pay.net])})(?!\w)"
@@ -191,18 +186,12 @@ def _patterns() -> _Patterns:
         not_pay_before=_before(not_pay_word, 25, rf"(?<!\w)(?!{basis_word})(?:{keywords})"),
         gross=re.compile(rf"{_GROSS}|(?<!\w)(?:{any_of(pay.gross)})", re.I),
         net=re.compile(rf"{_NET}|(?<!\w)(?:{any_of(pay.net)})", re.I),
-        gross_term=re.compile(rf"(?<![A-Za-z])(?:{gross_terms})(?![A-Za-z])", re.I),
-        term=re.compile(term),
         term_before=_before(term, 40, "(?!)"),
         term_after=re.compile(rf"^\s?\(?{term}"),
         target=_before(rf"{_TARGET}|(?<!\w)(?:{any_of(pay.target)})", 40, "(?!)"),
-        stipend=_before(rf"(?<!\w)(?:{any_of(pay.stipend)})", 40, "(?!)"),
-        internship=re.compile(
-            rf"(?<!\w)(?:{any_of(pay.internship)})(?!\w)|\A[^\n]*?(?<!\w)(?:{any_of(pay.internship_title)})(?!\w)",
-            re.I,
-        ),
-        freelance=re.compile(freelance, re.I),
-        freelance_before=re.compile(rf"(?:{freelance})[^\n.;!?]{{0,40}}$", re.I),  # its sentence
+        internship=re.compile(rf"(?<!\w)(?:{any_of(pay.internship)})(?!\w)", re.I),
+        freelance=re.compile(rf"(?<!\w)(?:{_FREELANCE}|{any_of(pay.freelance)})(?!\w)", re.I),
+        label=re.compile(rf"(?<!\w)(?:{any_of(pay.labels)})(?!\w)", re.I),
         payments={n: re.compile(rf"(?<!\w)(?:{any_of(words)})", re.I) for n, words in pay.payments.items()},
         conventions={pack.country: pack.salary for pack in packs if pack.salary},
         packs=packs,
@@ -263,42 +252,34 @@ def _doubtful(biggest: float, period: str | None, vouched: bool) -> bool:
 
 
 def _basis(patterns: _Patterns, context: str, start: int, end: int) -> Literal["gross", "net"] | None:
-    """The gross or net word nearest the figure, else the gross a market's term (RAL) implies."""
+    """The gross or net word nearest the figure in its clause."""
     bases: dict[Literal["gross", "net"], re.Pattern[str]] = {"gross": patterns.gross, "net": patterns.net}
     found = [
         (max(m.start() - end, start - m.end()), b) for b, p in bases.items() for m in p.finditer(context)
     ]
-    return min(found)[1] if found else "gross" if patterns.gross_term.search(context) else None
-
-
-class _Ad(NamedTuple):
-    """What the whole ad says about its pay: a freelance contract, an internship, its market's convention."""
-
-    freelance: bool
-    internship: bool
-    convention: SalaryConvention | None
+    return min(found)[1] if found else None
 
 
 class _Figure(NamedTuple):
-    """What the words around one figure say about it."""
+    """What the words in one figure's clause say about it."""
 
     period: SalaryPeriod | None
     currency: str | None
-    word: Literal["gross", "net"] | None  # a gross or net word, or the RAL term
-    allowance: bool  # "rimborso spese" in its clause
-    ral: bool
-    freelance: bool  # in its sentence, or anywhere in an ad that labels it with no pay word
+    ral: bool  # the market's gross term labels it
+    internship: bool
+    word: Literal["gross", "net"] | None
+    freelance: bool
 
 
-def _pay_basis(figure: _Figure, ad: _Ad) -> tuple[PayBasis | None, bool]:
-    """The basis the figure's words state, then the ad's contract, then its market's convention (assumed)."""
+def _pay_basis(figure: _Figure, convention: SalaryConvention | None) -> tuple[PayBasis | None, bool]:
+    """The basis the figure's clause states, else its market's convention (assumed)."""
     basis = (
         _ON_PERIOD.get(figure.period)
-        or ("stipend" if figure.allowance and ad.internship and not figure.ral else None)
+        or ("stipend" if figure.internship and not figure.ral else None)
         or (_ON_WORD[figure.word] if figure.word else None)
+        or ("employee_gross" if figure.ral else None)
         or ("freelance_fee" if figure.freelance else None)
     )
-    convention = ad.convention
     if (
         basis
         or convention is None
@@ -308,7 +289,9 @@ def _pay_basis(figure: _Figure, ad: _Ad) -> tuple[PayBasis | None, bool]:
     return _ON_WORD[convention.basis], True
 
 
-def _read(text: str, match: re.Match[str], keyword: bool, ad: _Ad) -> Salary | None:
+def _read(
+    text: str, match: re.Match[str], keyword: bool, convention: SalaryConvention | None
+) -> Salary | None:
     amounts = _amounts_of(match)
     if amounts is None or amounts[0] <= 0:
         return None
@@ -319,22 +302,23 @@ def _read(text: str, match: re.Match[str], keyword: bool, ad: _Ad) -> Salary | N
     if patterns.not_pay_after.match(after) or patterns.not_pay_before.search(before):
         return None
     stated = _stated_period(patterns.period_after, after)
-    if patterns.term_before.search(before) or patterns.term_after.match(after):
+    ral = bool(patterns.term_before.search(before) or patterns.term_after.match(after))
+    if ral:
         stated = "month" if stated == "month" else "year"  # a RAL is yearly ("RAL 2.100 lordi/mese" aside)
     stated = stated or _stated_period(patterns.period_before, before)
     if not (keyword or (currency and stated)):
         return None
     lower, upper = _bounds(match, low, high)
     biggest = max(v for v in (lower, upper) if v is not None)
-    head = re.split(_SENTENCE, before[-70:])[-1]  # the figure's sentence
-    context = head + match.group(0) + re.split(_SENTENCE, after)[0]
-    ral = bool(patterns.term.search(context))
+    head = re.split(_BREAK, before)[-1]
+    clause = head + match.group(0) + re.split(_BREAK, after)[0]
     period = stated or ("year" if (currency or ral) and biggest >= ANNUAL_SIZE else None)
     currency = None if _AMBIGUOUS.match(after) else currency
-    word = _basis(patterns, context, len(head), len(head) + len(match[0]))
-    allowance = bool(patterns.stipend.search(before))
-    freelance = bool(patterns.freelance_before.search(before)) or (ad.freelance and not keyword)
-    basis, assumed = _pay_basis(_Figure(period, currency, word, allowance, ral, freelance), ad)
+    word = _basis(patterns, clause, len(head), len(head) + len(match[0]))
+    found = (patterns.internship.search(clause), patterns.freelance.search(clause))
+    basis, assumed = _pay_basis(
+        _Figure(period, currency, ral, bool(found[0]), word, bool(found[1])), convention
+    )
     return Salary(
         quote=match.group(0),
         confidence=0.9 if keyword and currency else 0.75,
@@ -435,18 +419,19 @@ def salary(text: str, country: str | None) -> tuple[Salary | None, Salary | None
     best source states two different amounts.
     """
     patterns = _patterns()
-    found = (patterns.freelance.search(text), patterns.internship.search(text))
-    ad = _Ad(bool(found[0]), bool(found[1]), patterns.conventions.get(country or ""))
+    convention = patterns.conventions.get(country or "")
     tiers: list[list[Salary]] = [[], [], []]
     ends = [m.end() for m in patterns.keyword.finditer(text)]
+    # "Fisso 1.200 €": a bare gross, net or fixed word labels only a priced amount.
+    labelled = sorted([*ends, *(m.end() for m in patterns.label.finditer(text))])
     for joined in patterns.amounts.finditer(text):
         match = _first_end_alone(text, joined)
         currency = bool(_currency(match))
-        keyword = _beside_keyword(text, match, ends, currency)
+        keyword = _beside_keyword(text, match, labelled if _priced(match) else ends, currency)
         if not (keyword or currency):
             continue
         field = _FIELD_LABEL.search(text, max(0, match.start() - FIELD_REACH), match.start())
-        if read := _read(text, match, keyword, ad):
+        if read := _read(text, match, keyword, convention):
             tiers[_FIELD_TIER if field else 0 if keyword else 1].append(read)
     fixed = _choose([[s for s in tier if not s.includes_variable] for tier in tiers])
     target = _choose([[s for s in tier if s.includes_variable] for tier in tiers])

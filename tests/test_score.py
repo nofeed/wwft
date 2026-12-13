@@ -63,7 +63,7 @@ def _score(job, profile=None, semantic=None, implied=False):
 
 def _pay(low, high, **changes):
     fields = {"quote": "RAL", "confidence": 0.9, "min": low, "max": high, "currency": "EUR"}
-    return Salary(**(fields | {"period": "year", "gross_net": "gross"} | changes))
+    return Salary(**(fields | {"period": "year", "pay_basis": "employee_gross"} | changes))
 
 
 def _required(language, level=None, required="required"):
@@ -182,10 +182,10 @@ def test_nearer_jobs_rank_higher_with_onsite_weights():
         (_pay(40000, None), None),
         (_pay(None, 40000), 0.0),
         (_pay(None, 50000), None),
-        (_pay(50000, 60000, gross_net="net"), None),
-        (_pay(50000, 60000, gross_net=None), None),
-        (_pay(50000, 60000, gross_net=None, ral=True), 1.0),
-        (_pay(50000, 60000, gross_net=None, pay_basis="employee_gross", pay_basis_assumed=True), 1.0),
+        (_pay(50000, 60000, pay_basis="employee_net"), None),
+        (_pay(50000, 60000, pay_basis=None), None),
+        (_pay(50000, 60000, pay_basis=None, ral=True), 1.0),
+        (_pay(50000, 60000, pay_basis="employee_gross", pay_basis_assumed=True), 1.0),
         (_pay(50000, 60000, pay_basis="freelance_fee"), None),
         (_pay(3000, 4000, period="month"), None),
         (_pay(50000, 60000, currency="USD"), None),

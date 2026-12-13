@@ -49,6 +49,7 @@
       "a partire",
       "oraria",
       "pari a",
+      "ca.",
       "d'ingresso",
       "d’ingresso",
       "lordo",
@@ -152,6 +153,7 @@
     ],
     "not_pay_before": [
       "fatturato",
+      "utile",
       "margine",
       "buoni pasto",
       "buono pasto",
@@ -189,10 +191,15 @@
       "tirocinio",
       "tirocini",
       "tirocinante",
-      "stagista"
-    ],
-    "internship_title": [
+      "stagista",
       "stage"
+    ],
+    "labels": [
+      "fisso",
+      "netto",
+      "netta",
+      "lordo",
+      "lorda"
     ],
     "freelance": [
       "P.IVA",
