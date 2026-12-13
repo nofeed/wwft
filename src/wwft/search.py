@@ -676,8 +676,8 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
         set(current(store.conn, "skills") or []),
         date.today(),
         commute(store.conn, filters.locations, packs),
-        current(store.conn, "protected_category"),
-        current(store.conn, "remote.respect_region_restrictions"),
+        protected_category=current(store.conn, "protected_category"),
+        respect_regions=current(store.conn, "remote.respect_region_restrictions"),
     )
 
 

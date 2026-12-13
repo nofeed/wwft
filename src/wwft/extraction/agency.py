@@ -4,7 +4,7 @@ import re
 from functools import cache
 
 from wwft.extraction.models import AgencySignal, Stated
-from wwft.extraction.vocabulary import any_of, vocabulary
+from wwft.extraction.vocabulary import any_spelling, vocabulary
 
 CONFIDENCE = 0.9
 
@@ -12,9 +12,7 @@ CONFIDENCE = 0.9
 @cache
 def _patterns() -> dict[AgencySignal, re.Pattern[str]]:
     words = vocabulary().agency
-    authorisation, direct = (
-        any_of(found).replace("'", "['’]") for found in (words.authorisation, words.direct_hire)
-    )
+    authorisation, direct = (any_spelling(found) for found in (words.authorisation, words.direct_hire))
     return {
         "authorisation_line": re.compile(rf"(?<!\w)(?:{authorisation})", re.IGNORECASE),
         "direct_hire": re.compile(rf"(?<!\w)(?:{direct})(?!\w)", re.IGNORECASE),

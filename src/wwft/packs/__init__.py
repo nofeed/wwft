@@ -189,8 +189,12 @@ class ReservedWords(BaseModel):
 
     # The law or the category it protects ("L. 68/99", "categorie protette").
     subject: list[NonEmpty] = Field(default_factory=list)
-    # Before the subject in its sentence: the post is open to it, not reserved ("rivolta anche").
+    # Just before the subject: the post is open to it, not reserved ("rivolta anche").
     open_also: list[NonEmpty] = Field(default_factory=list)
+    # Word starts that make a sentence naming the subject a restriction ("riservat", "iscritt"), and wording
+    # that makes it a preference or a citation instead ("titolo preferenziale", "903/77").
+    restricts: list[NonEmpty] = Field(default_factory=list)
+    preference: list[NonEmpty] = Field(default_factory=list)
     # What names the law's article before its number ("art.").
     article: list[NonEmpty] = Field(default_factory=list)
 

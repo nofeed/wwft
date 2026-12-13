@@ -1518,6 +1518,42 @@ def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
             "open_also",
             "rivolta anche a candidati appartenenti alle categorie protette",
         ),
+        ("Impiegato L.68/99", "Ruolo.", "l68_art1", "L.68/99"),
+        ("Impiegato", "Ricerca riservata agli iscritti ex L. 68/'99.", "l68_art1", "L. 68/'99"),
+        ("Impiegato", "Iscritti alla Legge 12 marzo 1999, n. 68.", "l68_art1", "Legge 12 marzo 1999, n. 68"),
+        ("Impiegato", "Riservata alle categorie protette, art. 1 e art. 18 L. 68/99.", "l68_art1", "art. 18"),
+        (
+            "Impiegato",
+            "Riservata alle categorie protette art. 18 L. 68/99 (informativa art. 13).",
+            "l68_art18",
+            "",
+        ),
+        (
+            "Impiegato",
+            "Riservata alle categorie protette L. 68/99. L'art. 18 del contratto si applica.",
+            "l68_art1",
+            "Riservata",
+        ),
+        (
+            "Impiegato",
+            "Ricerca riservata alle categorie protette.\nRequisito: iscrizione L. 68/99 art. 1.",
+            "l68_art1",
+            "art. 1",
+        ),
+        ("Impiegato", "Posizione aperta anche part-time, riservata alle categorie protette.", "l68_art1", ""),
+        (
+            "Impiegato",
+            "Rivolta anche a neolaureati, purché iscritti alle categorie protette.",
+            "l68_art1",
+            "",
+        ),
+        (
+            "Impiegato",
+            "La ricerca è rivolta anche\nalle categorie protette.",
+            "open_also",
+            "rivolta anche\nalle",
+        ),
+        ("Impiegato", "Riservata alle categorie protette; rivolta anche a neolaureati.", "l68_art1", ""),
         (
             "Sustainability Manager (incl. prot. categories 68/99)",
             "Role.",
@@ -1537,10 +1573,24 @@ def test_a_post_reserved_for_the_protected_categories(title, description, value,
         "Le selezioni sono aperte a candidati di ogni età, genere, origine, disabilità.",
         "La ricerca è rivolta anche a profili Junior.",
         "Palestra riservata ai dipendenti. Ai sensi dell'art. 13 del Regolamento UE 2016/679.",
+        "Costituisce titolo preferenziale l'appartenenza alle categorie protette (L. 68/99).",
+        "Saranno valutate con interesse anche le candidature di iscritti alle categorie protette.",
+        "Riservato il rispetto delle L. 903/77 e L. 68/99 per entrambi i sessi.",
+        "La posizione non è riservata alle categorie protette.",
+        "Riservata alle sottocategorie protette.",
+        "Riservata alle categorie protettexyz.",
+        "Si richiede la conoscenza della L. 68/99.",
+        "Posizione aperta anche part-time, in categorie protette.",
+        "La ricerca è rivolta anche a persone con lunga esperienza di assistenza alle categorie protette.",
     ],
 )
 def test_equal_opportunity_and_other_reserved_wording_state_no_reserved_category(description):
     assert run(description, "Impiegato").reserved_category is None
+
+
+def test_the_first_open_also_wording_is_the_reserved_category_quote():
+    found = run("La ricerca è rivolta anche alle categorie protette (L. 68/99).").reserved_category
+    assert found.quote == "rivolta anche alle categorie protette"
 
 
 def test_one_reserved_mention_beats_an_open_also_one():

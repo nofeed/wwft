@@ -31,7 +31,7 @@ class ReasonCode(StrEnum):
     PROBABLY_CLOSED = "probably_closed"  # E
     CLOSED = "closed"  # E
     BELOW_MIN_VERIFICATION = "below_min_verification"  # E
-    RESERVED_CATEGORY = "reserved_category"  # F: only when the profile says no
+    RESERVED_CATEGORY = "reserved_category"  # F: only when the profile says no; a flag until measured (R2)
     # Set aside by the core search before the lanes land.
     NO_QUERY_MATCH = "no_query_match"
     OTHER_FAMILY = "other_family"

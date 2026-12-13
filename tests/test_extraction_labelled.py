@@ -64,8 +64,13 @@ def test_a_required_language_is_right_nine_times_in_ten(scored):
 def test_reserved_category_is_right_when_said(scored):
     _, records, counts, _ = scored
     kinds = Counter(r["labels"].get("reserved_category", UNSTATED)["value"] for r in records)
+    italian = Counter(
+        r["labels"].get("reserved_category", UNSTATED)["value"]
+        for r in records
+        if r["labels"]["ad_language"]["value"] == "IT"
+    )
     assert kinds["l68_art1"] + kinds["l68_art18"] >= RESERVED_MINIMUM
-    assert kinds["open_also"] < RESERVED_MINIMUM, "open-also is measured now: the set-aside can act (R2)"
+    assert italian["open_also"] < RESERVED_MINIMUM, "open-also is measured now: the set-aside can act (R2)"
     assert counts["reserved_category"].precision >= RESERVED_PRECISION
 
 

@@ -53,6 +53,11 @@ def any_of(words: Iterable[str]) -> str:
     return "|".join(re.escape(word) for word in words) or r"(?!)"
 
 
+def any_spelling(words: Iterable[str]) -> str:
+    """As any_of, with any spacing where a word has a space and either apostrophe ("L.68/99", "dell’")."""
+    return any_of(words).replace(r"\ ", r"\s*").replace("'", "['’]")
+
+
 def named_groups[K: str](groups: Mapping[K, str]) -> str:
     """One named group per key, so a match's `lastgroup` says which key it found; none matching nothing."""
     return "|".join(f"(?P<{key}>{words})" for key, words in groups.items()) or r"(?!)"
