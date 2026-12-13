@@ -28,6 +28,7 @@ from wwft.onboarding import (
     status,
     work_rights_from_locations,
 )
+from wwft.search import match_job as score_job
 from wwft.search import plan
 from wwft.search import search_jobs as run_search
 from wwft.settings import (
@@ -38,6 +39,7 @@ from wwft.settings import (
     open_store,
     refuse_sensitive,
     set_setting,
+    set_settings,
     setup_complete,
     undo_change,
 )
@@ -81,13 +83,7 @@ def setup(
                 set_setting(store, claim.field, claim.value, "resume", claim.quotes)
             except SettingError:
                 rejected.append(claim.field)
-        rejected_answers = {}
-        for name, value in (answers or {}).items():
-            try:
-                refuse_sensitive(name)
-                set_setting(store, name, value, "user")
-            except SettingError as exc:
-                rejected_answers[name] = str(exc)
+        rejected_answers = set_settings(store, answers or {}, "user")
         derived = derive_markets(store)
         rights, places = work_rights_from_locations(store.conn)
         mark_setup_complete(store.conn)
@@ -206,6 +202,38 @@ def get_config(profile: str | None = None, search: str | None = None) -> dict[st
     return in_store(lambda store: saved.get_config(store.conn, profile, search))
 
 
+def save_profile(fields: dict[str, Any], profile: str | None = None) -> dict[str, Any]:
+    """Save profile fields in one call: the field names and value shapes are those get_profile returns
+    (null marks a field unknown). Without `profile` they are global; with it, overrides of that profile.
+    Fields left out keep their values; each change is logged and undoable. Returns refused fields and why."""
+    try:
+        with open_store() as store:
+            return saved.save_profile(store, fields, profile)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def get_profile(profile: str | None = None) -> dict[str, Any]:
+    """The profile (skills, preferred_stack, locations, remote, spoken_languages, salary_floor and the rest)
+    as the named or active profile sees it: each field's value, its layer, and who set it (resume, user,
+    unknown). protected_category shows only as set or not set."""
+    try:
+        with open_store() as store:
+            return saved.get_profile(store.conn, profile)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
+async def match_job(job_id: int) -> dict[str, Any]:
+    """Score one job against your profile (0 to 100), with matched and missing skills, red flags, and the
+    reason it would be set aside, if any. Write the "why this fits" from these."""
+    try:
+        with open_store() as store:
+            return await score_job(store, job_id)
+    except USER_ERRORS as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def get_job(job_id: int) -> dict[str, Any]:
     """Full detail for one job: description, salary, every source listing with its link, and every date
     labelled for what it is."""
@@ -296,6 +324,9 @@ def build_server() -> MCPServer:
         server.add_tool(tool)
     for tool in (create_profile, list_profiles, set_active_profile, get_config):
         server.add_tool(tool)
+    server.add_tool(save_profile)
+    server.add_tool(get_profile)
+    server.add_tool(match_job)
     server.add_tool(list_sources)
     server.add_tool(update_list)
     server.add_tool(get_list)

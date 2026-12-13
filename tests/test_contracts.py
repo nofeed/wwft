@@ -10,7 +10,7 @@ import pytest
 from mcp import Client
 
 import wwft
-from wwft import db, embeddings, messages, pipeline, search
+from wwft import db, embeddings, messages, pipeline, scoring, search
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.eligibility import hiring_places
 from wwft.extraction.models import ContractType, Seniority
@@ -161,7 +161,9 @@ def test_declared_defaults_are_the_ones_from_before_c0():
             "skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10,
         },
     }  # fmt: skip
-    assert {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT} == before | c0b
+    lane_g = {"preferred_stack": None}  # optional, so setup does not ask for it
+    defaults = {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT}
+    assert defaults == before | c0b | lane_g
     assert "freelance_floor" not in SETTINGS  # R4
     assert SETTINGS["sources.max_wait_seconds"].default == 2.0
     assert SETTINGS["search.page_cache_minutes"].default == 30
@@ -297,15 +299,17 @@ async def test_a_lane_wraps_a_core_stage_and_adds_to_its_result(stub_stages):
 
 def test_a_stage_registers_once_and_only_by_a_known_name(monkeypatch):
     monkeypatch.setattr(pipeline, "STAGES", dict.fromkeys(pipeline.STAGE_ORDER, pipeline.pass_through))
-    pipeline.stage("score")(search._score)
+    pipeline.stage("score")(scoring.score_stage)
     with pytest.raises(ValueError, match="'score' is already registered"):
-        pipeline.stage("score")(search._score)
+        pipeline.stage("score")(scoring.score_stage)
     with pytest.raises(KeyError):
-        pipeline.stage("unknown")(search._score)
+        pipeline.stage("unknown")(scoring.score_stage)
 
 
 def test_the_salary_floor_reason_keeps_its_text_and_gets_its_enum_code():
-    judge = Judge(SearchFilters(salary_min=50000), [], [], hiring_places([], {}), None, set(), date.today())
+    judge = Judge(
+        SearchFilters(salary_min=50000), [], [], hiring_places([], {}), None, set(), date.today(), None
+    )
     job = _row_job(1) | {
         "remote": "onsite", "salary_max": 40000, "currency": "EUR", "disagree": [], "posted_at": None,
     }  # fmt: skip
