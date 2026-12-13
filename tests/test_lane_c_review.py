@@ -23,7 +23,7 @@ from wwft.sources.adzuna import Adzuna
 
 
 def _history(apps):
-    return applications.History(apps, frozenset(), gender_forms([]), Gazetteer([]))
+    return applications.History(apps, frozenset(), gender_forms([]), Gazetteer([]), 180)
 
 
 def _job(job_id=1, urls=(), **fields):
@@ -126,7 +126,7 @@ def test_similar_titles_ignore_seniority_and_not_stack(first, second, same):
 
 def test_similar_titles_drop_gender_forms():
     assert not _history([]).similar_titles("Dottore/essa", "Dottore")
-    history = applications.History([], frozenset(), gender_forms(load_packs(["it"])), Gazetteer([]))
+    history = applications.History([], frozenset(), gender_forms(load_packs(["it"])), Gazetteer([]), 180)
     assert history.similar_titles("Dottore/essa", "Dottore")
 
 
@@ -1163,3 +1163,155 @@ def test_the_migration_gives_job_linked_applications_their_listing_keys(ready, m
     rows = conn.execute("SELECT listings FROM applications ORDER BY id").fetchall()
     assert [json.loads(r["listings"]) if r["listings"] else None for r in rows] == [[["adzuna", "A1"]], None]
     conn.close()
+
+
+def _rejected(store, days_ago):
+    """Job 1 (Acme, Dev, Milano) applied to and rejected days_ago; a later note leaves the rejection date."""
+    from datetime import date, timedelta
+
+    _job_with_listing(store, 1, "Milano")
+    applications.track(store, TrackApplication(job_id=1, applied_at=date(2026, 1, 5)))
+    applications.track(store, TrackApplication(job_id=1, status="rejected"))
+    day = date.today() - timedelta(days=days_ago)
+    store.conn.execute("UPDATE application_events SET date = ? WHERE status = 'rejected'", (day.isoformat(),))
+    applications.track(store, TrackApplication(job_id=1, note="asked for feedback"))
+    store.conn.commit()
+    return jobs.short_day(day.isoformat())
+
+
+async def test_a_rejection_sets_aside_the_same_cluster_within_the_cooldown_and_only_flags_another(ready):
+    day = _rejected(ready, 10)
+    same, other = await _stage(ready, [_job(1, title="Dev"), _job(2, title="Dev")])
+    assert same.set_aside.code == f"job.{ReasonCode.ALREADY_REJECTED}"
+    assert same.set_aside.render() == "already applied on 5 Jan via Adzuna, then rejected"
+    assert other.set_aside is None
+    assert [flag.render() for flag in other.flags] == [f"You were rejected for this role on {day}"]
+    assert other.flags[0].code == f"job.{ReasonCode.REJECTED_BEFORE}"
+
+
+async def test_after_the_cooldown_the_same_cluster_is_shown_as_rejected_before(ready):
+    day = _rejected(ready, 180)
+    (job,) = await _stage(ready, [_job(1, title="Dev")])
+    assert job.set_aside is None
+    assert [flag.render() for flag in job.flags] == [f"You were rejected for this role on {day}"]
+
+
+async def test_the_cooldown_follows_the_reapply_setting(ready):
+    _rejected(ready, 20)
+    set_setting(ready, "applications.reapply_after_days", 21, "user")
+    assert (await _stage(ready, [_job(1, title="Dev")]))[0].set_aside is not None
+    set_setting(ready, "applications.reapply_after_days", 20, "user")
+    assert (await _stage(ready, [_job(1, title="Dev")]))[0].set_aside is None
+
+
+def _quiet(store, days, **fields):
+    from datetime import date, timedelta
+
+    applied = date.today() - timedelta(days=days)
+    return applications.track(store, TrackApplication(applied_at=applied, **fields))["id"]
+
+
+def test_a_quiet_application_gets_a_no_response_proposal_that_confirms_and_undoes_as_new_events(ready):
+    quiet = _quiet(ready, 30, company="Acme", title="Dev")
+    _quiet(ready, 29, company="Beta", title="Dev")
+    _quiet(ready, 90, company="Gamma", title="Dev", status="offer")
+    (item,) = learning.list_learned(ready.conn, None, None)
+    assert learning.list_learned(ready.conn, None, None) == [item]  # proposed once
+    assert item["status"] == "proposed" and item["kind"] == "application_status"
+    assert item["what"] == f'set application {quiet} ("Dev") from applied to no_response'
+    assert applications.get_application(ready.conn, quiet)["current_status"] == "applied"
+    report = learning.confirm_learning(ready, item["id"])
+    assert report["status"] == "active" and report["undo"] == f"revert_learning {item['id']}"
+    assert applications.get_application(ready.conn, quiet)["current_status"] == "no_response"
+    (reverted,) = learning.revert_learning(ready, item["id"])
+    assert reverted["status"] == "reverted"
+    app = applications.get_application(ready.conn, quiet)
+    assert app["current_status"] == "applied"
+    assert [(e["status"], e["source"]) for e in app["history"]] == [
+        ("applied", "user"),
+        ("no_response", "learned"),
+        ("applied", "undo"),
+    ]
+    assert [r["status"] for r in learning.list_learned(ready.conn, None, None)] == ["reverted"]
+
+
+def test_a_no_response_proposal_follows_the_setting_and_goes_stale_when_the_status_changes(ready):
+    quiet = _quiet(ready, 10, company="Acme", title="Dev")
+    assert learning.list_learned(ready.conn, None, None) == []
+    set_setting(ready, "applications.no_response_days", 10, "user")
+    (item,) = learning.list_learned(ready.conn, None, None)
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", status="interviewing"))
+    with pytest.raises(SettingError, match=f"application {quiet} has changed since"):
+        learning.confirm_learning(ready, item["id"])
+    assert applications.get_application(ready.conn, quiet)["current_status"] == "interviewing"
+
+
+def test_a_newer_no_response_item_for_the_same_application_retires_the_older_one(ready):
+    from datetime import date, timedelta
+
+    quiet = _quiet(ready, 40, company="Acme", title="Dev")
+    (first,) = learning.list_learned(ready.conn, None, None)
+    learning.confirm_learning(ready, first["id"])
+    learning.revert_learning(ready, first["id"])
+    old = (date.today() - timedelta(days=40)).isoformat()
+    ready.conn.execute("UPDATE application_events SET date = ? WHERE application_id = ?", (old, quiet))
+    ready.conn.commit()
+    second = learning.list_learned(ready.conn, None, None)[-1]
+    learning.confirm_learning(ready, second["id"])
+    assert [r["status"] for r in learning.list_learned(ready.conn, None, None)] == ["reverted", "active"]
+    assert [r["id"] for r in learning.revert_learning(ready, "all")] == [second["id"]]
+
+
+def _age(store, application_id, days):
+    from datetime import date, timedelta
+
+    day = (date.today() - timedelta(days=days)).isoformat()
+    store.conn.execute(
+        "UPDATE application_events SET date = ? WHERE application_id = ?", (day, application_id)
+    )
+    store.conn.commit()
+
+
+async def test_a_status_other_than_applied_given_at_create_is_dated_today(ready):
+    from datetime import date
+
+    _job_with_listing(ready, 1, "Milano")
+    applications.track(ready, TrackApplication(job_id=1, applied_at=date(2026, 1, 5), status="rejected"))
+    (job,) = await _stage(ready, [_job(1, title="Dev")])
+    assert job.set_aside.code == f"job.{ReasonCode.ALREADY_REJECTED}"
+    _quiet(ready, 90, company="Beta", title="Ops", status="interviewing")
+    assert learning.list_learned(ready.conn, None, None) == []
+    table = "| Company | Role | Date | Status |\n|---|---|---|---|\n| Gamma | Dev | 2026-01-05 | rejected |\n"
+    history.import_history(ready, table)
+    (imported,) = [a for a in applications.load_applications(ready.conn) if a["company"] == "Gamma"]
+    assert imported["applied_at"] == "2026-01-05" and imported["status_since"] == date.today().isoformat()
+
+
+@pytest.mark.parametrize("status", ["screening", "interviewing"])
+def test_a_quiet_application_in_screening_or_interviewing_gets_a_proposal_and_undo_restores_it(ready, status):
+    app_id = _quiet(ready, 0, company="Acme", title="Dev", status=status)
+    _age(ready, app_id, 30)
+    (item,) = learning.list_learned(ready.conn, None, None)
+    assert item["what"] == f'set application {app_id} ("Dev") from {status} to no_response'
+    learning.confirm_learning(ready, item["id"])
+    learning.revert_learning(ready, item["id"])
+    assert applications.get_application(ready.conn, app_id)["current_status"] == status
+
+
+def test_a_recent_note_on_an_old_application_blocks_the_proposal(ready):
+    app_id = _quiet(ready, 60, company="Acme", title="Dev")
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", note="sent a follow-up"))
+    assert applications.get_application(ready.conn, app_id)["history"][-1]["note"] == "sent a follow-up"
+    assert learning.list_learned(ready.conn, None, None) == []
+
+
+def test_a_note_after_the_proposal_makes_it_stale_and_the_next_proposal_replaces_it(ready):
+    app_id = _quiet(ready, 30, company="Acme", title="Dev")
+    (old,) = learning.list_learned(ready.conn, None, None)
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", note="still waiting"))
+    with pytest.raises(SettingError, match=f"application {app_id} has changed since"):
+        learning.confirm_learning(ready, old["id"])
+    _age(ready, app_id, 31)  # the note's day, now a month old
+    (new,) = learning.list_learned(ready.conn, None, None)
+    assert new["evidence"]["last_update"] != old["evidence"]["last_update"] and new["status"] == "proposed"
+    assert learning.confirm_learning(ready, new["id"])["status"] == "active"

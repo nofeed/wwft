@@ -1,19 +1,20 @@
 """R1 and G1: refusal reasons, the changes they propose, and the log of everything learned, with undo.
 
 A proposal changes nothing. Confirming applies it: a setting through the logged settings write with source
-`learned`, a list entry through the list write, owned by its item. An item is active while its change is
-live; reverting writes the setting's previous value back, or deletes the entries the item owns.
+`learned`, a list entry through the list write, owned by its item, an application status as a new event in
+its history. An item is active while its change is live; reverting writes the setting's previous value back,
+deletes the entries the item owns, or adds the previous status as a new event (C20: nothing is deleted).
 """
 
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
 from wwft import lists
-from wwft.applications import require_job
+from wwft.applications import load_applications, require_job, set_status
 from wwft.db import inserted_id, now
 from wwft.layers import field_key, layers_for, split_key, using
 from wwft.messages import t
@@ -33,6 +34,7 @@ class Refusal(BaseModel):
 
 REFUSALS_FOR_A_FLOOR = 3
 FLOOR_WINDOW = timedelta(days=90)
+WAITING = ("applied", "screening", "interviewing")  # statuses where the employer owes an answer
 
 
 def _floor_above(conn: sqlite3.Connection) -> tuple[dict[str, Any], list[int]] | None:
@@ -98,6 +100,16 @@ def _describe(kind: str, payload: dict[str, Any]) -> str:
             value=payload["value"],
             which=payload["which"],
         )
+    if kind == "application_status":
+        message = 'set application {id} ("{title}") from {was} to {status}'
+        return t(
+            "learned.application_status",
+            message,
+            id=payload["application_id"],
+            title=payload["title"],
+            was=payload["was"],
+            status=payload["status"],
+        )
     value = json.dumps(payload["value"])
     if "highest" in payload:
         message = "set {setting} to {value} (the highest of the three refused jobs paid {highest})"
@@ -108,9 +120,8 @@ def _describe(kind: str, payload: dict[str, Any]) -> str:
 
 
 def _propose(
-    conn: sqlite3.Connection, kind: str, payload: dict[str, Any], job_ids: list[int], refusal: Refusal
+    conn: sqlite3.Connection, kind: str, payload: dict[str, Any], evidence: dict[str, Any]
 ) -> dict[str, Any] | None:
-    evidence = {"job_ids": job_ids, "reasons": refusal.reasons, "text": refusal.text}
     body = json.dumps(payload, sort_keys=True)
     if conn.execute(
         "SELECT 1 FROM learned_rules WHERE payload = ? AND status = 'proposed'", (body,)
@@ -133,8 +144,13 @@ def record_refusal(store: Store, refusal: Refusal) -> dict[str, Any]:
             "INSERT INTO feedback (job_id, signal, reasons, text, created_at) VALUES (?, 'refused', ?, ?, ?)",
             (refusal.job_id, json.dumps(refusal.reasons), refusal.text, now()),
         )
-        found = (_proposal(conn, refusal, reason, job) for reason in refusal.reasons)
-        proposals = [p for found_one in found if found_one and (p := _propose(conn, *found_one, refusal))]
+        found = filter(None, (_proposal(conn, refusal, reason, job) for reason in refusal.reasons))
+        evidence = {"reasons": refusal.reasons, "text": refusal.text}
+        proposals = [
+            p
+            for kind, payload, job_ids in found
+            if (p := _propose(conn, kind, payload, {"job_ids": job_ids} | evidence))
+        ]
     return {
         "feedback_id": inserted_id(cursor),
         "proposals": proposals,
@@ -144,6 +160,24 @@ def record_refusal(store: Store, refusal: Refusal) -> dict[str, Any]:
     }
 
 
+def _propose_no_response(conn: sqlite3.Connection) -> None:
+    """Propose "no response" for each application waiting on the employer with no update (a status change
+    or a note) for applications.no_response_days."""
+    days = current(conn, "applications.no_response_days")
+    quiet = (date.today() - timedelta(days=days)).isoformat()
+    for app in load_applications(conn):
+        if app["current_status"] in WAITING and app["updated_at"] <= quiet:
+            payload = {"application_id": app["id"], "title": app["title"], "was": app["current_status"]}
+            evidence = {"last_update": app["updated_at"], "no_response_days": days}
+            conn.execute(  # a pending proposal from before the application's last update is stale
+                "DELETE FROM learned_rules WHERE kind = 'application_status' AND status = 'proposed' "
+                "AND json_extract(payload, '$.application_id') = ? "
+                "AND json_extract(evidence, '$.last_update') != ?",
+                (app["id"], app["updated_at"]),
+            )
+            _propose(conn, "application_status", payload | {"status": "no_response"}, evidence)
+
+
 def _rule(conn: sqlite3.Connection, rule_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM learned_rules WHERE id = ?", (rule_id,)).fetchone()
     if row is None:
@@ -151,9 +185,26 @@ def _rule(conn: sqlite3.Connection, rule_id: int) -> sqlite3.Row:
     return row  # type: ignore[no-any-return]
 
 
+def _replaced(conn: sqlite3.Connection, row: sqlite3.Row, *paths: str) -> bool:
+    """A newer applied item of the same kind has the same payload values at these JSON paths."""
+    same = "".join(f" AND json_extract(payload, '{path}') = json_extract(?1, '{path}')" for path in paths)
+    return (
+        conn.execute(
+            f"SELECT 1 FROM learned_rules WHERE kind = ?3 AND status = 'applied' AND id > ?2{same}",
+            (row["payload"], row["id"], row["kind"]),
+        ).fetchone()
+        is not None
+    )
+
+
+def _application(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
+    return next(app for app in load_applications(conn) if app["id"] == payload["application_id"])
+
+
 def _status(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
     """proposed; once applied, active while its change is live, else reverted. A setting is live while it
-    holds the learned value and no newer item learned that same value; a list item, while it owns an entry."""
+    holds the learned value and no newer item learned that same value; an application status, while the
+    application has it and no newer item changed that application; a list item, while it owns an entry."""
     if row["status"] == "proposed":
         return "proposed"
     payload = json.loads(row["payload"])
@@ -161,14 +212,14 @@ def _status(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
         stored = conn.execute(
             "SELECT value FROM preferences WHERE field = ?", (payload["setting"],)
         ).fetchone()
-        newer = conn.execute(
-            "SELECT 1 FROM learned_rules WHERE kind = 'setting' AND status = 'applied' AND id > ?2 "
-            "AND json_extract(payload, '$.setting') = json_extract(?1, '$.setting') "
-            "AND json_extract(payload, '$.value') = json_extract(?1, '$.value')",
-            (row["payload"], row["id"]),
-        ).fetchone()
         live = (
-            stored is not None and json.loads(stored["value"] or "null") == payload["value"] and newer is None
+            stored is not None
+            and json.loads(stored["value"] or "null") == payload["value"]
+            and not _replaced(conn, row, "$.setting", "$.value")
+        )
+    elif row["kind"] == "application_status":
+        live = _application(conn, payload)["current_status"] == payload["status"] and not _replaced(
+            conn, row, "$.application_id"
         )
     else:
         live = (
@@ -212,6 +263,13 @@ def _apply(store: Store, row: sqlite3.Row) -> None:
     if row["kind"] == "list_entry":
         lists.apply_list_change(store.conn, lists.ListChange.model_validate(payload), "learned", row["id"])
         return
+    if row["kind"] == "application_status":
+        app, evidence = _application(store.conn, payload), json.loads(row["evidence"])
+        if (app["current_status"], app["updated_at"]) != (payload["was"], evidence["last_update"]):
+            message = "application {id} has changed since this was proposed"
+            raise SettingError(t("learned.stale_application", message, id=payload["application_id"]))
+        set_status(store.conn, payload["application_id"], status=payload["status"], source="learned")
+        return
     if current(store.conn, split_key(payload["setting"])[1]) != payload["was"]:
         message = "{setting} has changed since this was proposed: give the feedback again for a new proposal"
         raise SettingError(t("learned.stale", message, setting=payload["setting"]))
@@ -231,6 +289,9 @@ def confirm_learning(store: Store, rule_id: int) -> dict[str, Any]:
 
 
 def list_learned(conn: sqlite3.Connection, since: str | None, kind: str | None) -> list[dict[str, Any]]:
+    """The log, after proposing "no response" for applications gone quiet."""
+    with conn, using(layers_for(conn, None)):
+        _propose_no_response(conn)
     rows = conn.execute(
         "SELECT * FROM learned_rules WHERE created_at >= ? AND (kind = ? OR ? IS NULL) ORDER BY id",
         (since or "", kind, kind),
@@ -245,6 +306,8 @@ def _revert(store: Store, row: sqlite3.Row) -> None:
     payload = json.loads(row["payload"])
     if row["kind"] == "setting":
         apply_setting(store, payload["setting"], payload["was"], "undo")
+    elif row["kind"] == "application_status":
+        set_status(store.conn, payload["application_id"], status=payload["was"], source="undo")
     else:
         store.conn.execute("DELETE FROM list_entries WHERE learned_id = ?", (row["id"],))
 
