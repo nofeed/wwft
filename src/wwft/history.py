@@ -10,13 +10,13 @@ from wwft.applications import (
     Channel,
     application_key,
     create_application,
+    index_roles,
     load_applications,
+    matchers,
+    same_role,
 )
 from wwft.claims import normalize
-from wwft.companies import legal_forms
-from wwft.packs import installed_packs
-from wwft.packs.localities import Gazetteer
-from wwft.settings import Store, active_packs
+from wwft.settings import Store
 
 COLUMNS = {
     "company": ("company", "company name", "employer", "azienda"),
@@ -118,19 +118,17 @@ def parse_history(content: str) -> tuple[list[dict[str, Any]], list[str]]:
 
 
 def import_history(store: Store, content: str) -> dict[str, Any]:
-    """Fill applications from `content`; one already there (same company and title, and city when the row
-    names one) is skipped."""
+    """Fill applications from `content`; a row naming one already there (see same_role) is skipped."""
     entries, unreadable = parse_history(content)
-    forms, places = legal_forms(active_packs(store.conn)), Gazetteer(installed_packs())
-    known = {application_key(app, forms, places) for app in load_applications(store.conn)}
-    roles = {key[:2] for key in known}
+    forms, places = matchers(store.conn)
+    roles = index_roles(load_applications(store.conn), forms, places)
     added = 0
     with store.conn:
         for entry in entries:
-            key = application_key({"location": None} | entry, forms, places)
-            if key not in known if key[2] else key[:2] not in roles:
-                known.add(key)
-                roles.add(key[:2])
-                create_application(store.conn, {"applied_at": None} | entry, None)
+            row = {"applied_at": None, "location": None} | entry
+            key = application_key(row, forms, places)
+            if not same_role(roles, key):
+                roles.setdefault(key[:2], []).append((key[2], row))
+                create_application(store.conn, row, None)
                 added += 1
     return {"imported": added, "skipped": len(entries) - added, "unreadable": unreadable}

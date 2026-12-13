@@ -8,14 +8,13 @@ from pydantic import BaseModel
 
 from wwft import applications, jobs
 from wwft.claims import normalize, phrase_pattern
-from wwft.companies import legal_forms, normalize_company
+from wwft.companies import normalize_company
 from wwft.db import now
 from wwft.layers import ACTIVE, GLOBAL, check_layer, layers_for, using
 from wwft.messages import Message, t
 from wwft.packs import NonEmpty, installed_packs
-from wwft.packs.localities import Gazetteer
 from wwft.pipeline import Candidate, PipelineContext
-from wwft.settings import SettingError, Store, active_packs
+from wwft.settings import SettingError, Store
 from wwft.sources import SourceInfo
 
 ListName = Literal["blacklist", "whitelist"]
@@ -85,7 +84,7 @@ def apply_list_change(
 ) -> None:
     """update_list inside the caller's transaction; an error when there is nothing to add or remove."""
     check_layer(conn, change.layer)
-    forms = legal_forms(active_packs(conn))
+    forms = applications.matchers(conn)[0]
     if (
         change.action == "add"
         and change.kind in ("company", "agency")
@@ -170,11 +169,9 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
     """Set aside blacklisted, already applied and duplicate jobs; flag whitelisted ones."""
     conn = ctx.store.conn
     lists = get_lists(conn)
-    forms = legal_forms(active_packs(conn))
-    packs = installed_packs()
-    history = applications.History(
-        applications.load_applications(conn), forms, jobs.gender_forms(packs), Gazetteer(packs)
-    )
+    forms, places = applications.matchers(conn)
+    gender = jobs.gender_forms(installed_packs())
+    history = applications.History(applications.load_applications(conn), forms, gender, places)
     for candidate in candidates:
         if candidate.set_aside:  # an earlier stage's verdict stands
             continue

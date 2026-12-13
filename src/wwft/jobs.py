@@ -304,8 +304,8 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
         job["remote_evidence"] = json.loads(job["remote_evidence"] or "[]")
         job["disagree"] = json.loads(job["disagree"] or "[]")
     for row in conn.execute(
-        "SELECT job_id, source, url, posted_at, fields, first_seen_at, last_seen_at FROM job_sources "
-        f"WHERE job_id IN ({marks}) ORDER BY first_seen_at",
+        "SELECT job_id, source, source_id, url, posted_at, fields, first_seen_at, last_seen_at "
+        f"FROM job_sources WHERE job_id IN ({marks}) ORDER BY first_seen_at",
         list(ids),
     ):
         listing = dict(row)

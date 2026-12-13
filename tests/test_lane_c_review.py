@@ -3,9 +3,10 @@ from importlib import import_module
 
 import pytest
 from pydantic import ValidationError
+from support.stored import save_job
 from test_lane_c import _search, refuse_for_pay
 
-from wwft import applications, history, learning, lists, saved
+from wwft import applications, history, jobs, learning, lists, saved
 from wwft.applications import TrackApplication
 from wwft.contracts import ReasonCode
 from wwft.jobs import gender_forms
@@ -16,6 +17,8 @@ from wwft.packs.localities import Gazetteer
 from wwft.pipeline import Candidate, PipelineContext, set_aside_counts
 from wwft.search import SearchFilters, _summary
 from wwft.settings import SettingError, current, set_setting, undo_change
+from wwft.sources import Job
+from wwft.sources.adzuna import Adzuna
 
 
 def _history(apps):
@@ -30,7 +33,7 @@ def _job(job_id=1, urls=(), **fields):
         "location": "Milano",
         "description": "text",
     }
-    return job | fields | {"listings": [{"source": "x", "url": url} for url in urls]}
+    return job | fields | {"listings": [{"source": "x", "source_id": url, "url": url} for url in urls]}
 
 
 async def _stage(store, jobs, sources=None):
@@ -545,6 +548,7 @@ def test_a_repost_of_an_application_tracked_by_job_is_already_applied(ready):
         "title": "Rails Developer",
         "via": "Adzuna",
         "location": "Milano",
+        "listings": None,
     }
     found = _history([app | {"applied_at": "2026-11-03", "current_status": "applied"}])
     message, aside = found.message(_job(2, title="Rails Developer (m/f/d)"))
@@ -793,7 +797,9 @@ def test_deleting_a_saved_search_deletes_its_list_entries_after_an_upgrade(ready
     every = db.migrations()
     conn = sqlite3.connect(tmp_path / "old.db")
     conn.row_factory = sqlite3.Row
-    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] not in (14, 200, 201, 202, 251)])
+    monkeypatch.setattr(
+        db, "migrations", lambda: [m for m in every if m[0] not in (14, 200, 201, 202, 203, 251)]
+    )
     db.migrate(conn)
     monkeypatch.setattr(db, "migrations", lambda: every)
     db.migrate(conn)
@@ -1056,3 +1062,98 @@ def test_an_import_row_without_a_city_skips_any_city_and_one_with_a_city_only_it
     applications.track(ready, TrackApplication(company="Beta", title="QA", location="Roma"))
     table = "company,title,city\nBeta,QA,\nBeta,QA,Milano\nBeta,QA,Rome\n"
     assert history.import_history(ready, table) == {"imported": 1, "skipped": 2, "unreadable": []}
+
+
+def test_by_name_without_a_city_refuses_a_linked_and_an_unlinked_match(ready):
+    _job_with_listing(ready, 1, "Milano")
+    applications.track(ready, TrackApplication(job_id=1))
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", location="Roma"))
+    with pytest.raises(SettingError, match="2 jobs titled Dev at Acme"):
+        applications.track(ready, TrackApplication(company="Acme", title="Dev", status="offer"))
+
+
+def test_a_named_city_prefers_its_own_application_to_one_with_no_city(ready):
+    for where in ("Milano", "Roma"):
+        applications.track(ready, TrackApplication(company="Acme", title="Dev", location=where))
+    ready.conn.execute(  # one with no city, left by an import from before cities
+        "INSERT INTO applications (company, title, current_status) VALUES ('Acme', 'Dev', 'applied')"
+    )
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", location="Milan", status="offer"))
+    assert _rows(ready) == [(None, "Milano", "offer"), (None, "Roma", "applied"), (None, None, "applied")]
+
+
+def test_an_imported_city_row_skips_an_application_with_no_city(ready):
+    applications.track(ready, TrackApplication(company="Acme", title="Dev"))
+    table = "company,title,city\nAcme,Dev,Milano\n"
+    assert history.import_history(ready, table) == {"imported": 0, "skipped": 1, "unreadable": []}
+
+
+def test_a_city_given_by_name_fills_the_one_an_application_lacks(ready):
+    applications.track(ready, TrackApplication(company="Acme", title="Dev"))
+    applications.track(
+        ready, TrackApplication(company="Acme", title="Dev", location="Milano", status="offer")
+    )
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", location="Milan", notes="x"))
+    assert _rows(ready) == [(None, "Milano", "offer")]
+
+
+async def test_namesake_comuni_in_other_provinces_are_other_cities(ready):
+    applications.track(ready, TrackApplication(company="Acme", title="Dev", location="Castro (BG)"))
+    (job,) = await _stage(ready, [_job(1, title="Dev", location="Castro (LE)")])
+    assert job.set_aside is None and job.flags[0].code == "job.applied_same_role_elsewhere"
+
+
+async def test_milan_and_milano_listings_are_duplicates(ready):
+    _, second = await _stage(
+        ready, [_job(1, title="Dev", location="Milan"), _job(2, title="Dev", location="Milano (MI)")]
+    )
+    assert second.set_aside is not None and second.set_aside.code == "job.duplicate"
+
+
+async def test_a_location_that_names_no_place_is_not_shown_as_a_city(ready):
+    applications.track(
+        ready, TrackApplication(company="Acme", title="Dev", location="Remote", applied_at="2026-11-03")
+    )
+    (job,) = await _stage(ready, [_job(1, title="Dev", location="Milano")])
+    assert [flag.render() for flag in job.flags] == ["You applied to the same role on 3 Nov"]
+
+
+async def test_a_listing_that_moves_to_a_new_job_in_another_city_is_still_already_applied(ready):
+    posting = {"source": "adzuna", "source_id": "A1", "url": "https://a.example/1", "title": "Dev"}
+    first = save_job(ready, Adzuna.info, Job(**posting, company="Acme", location="Milano"))
+    applications.track(ready, TrackApplication(job_id=first, applied_at="2026-11-03"))
+    moved = save_job(ready, Adzuna.info, Job(**posting, company="Acme", location="Sesto San Giovanni (MI)"))
+    assert moved != first
+    (job,) = await _stage(ready, jobs.load_jobs(ready.conn, {moved}))
+    assert job.set_aside.render() == "already applied on 3 Nov via Adzuna"
+
+
+def test_the_migration_gives_job_linked_applications_their_listing_keys(ready, monkeypatch, tmp_path):
+    import json
+    import sqlite3
+
+    from wwft import db
+
+    every = db.migrations()
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.row_factory = sqlite3.Row
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] != 203])
+    db.migrate(conn)
+    conn.execute(
+        "INSERT INTO jobs (id, dedupe_key, title, company, remote, description, first_seen_at, last_seen_at) "
+        "VALUES (1, 'k', 'Dev', 'Acme', 'onsite', 'd', 'x', 'x')"
+    )
+    conn.execute(
+        "INSERT INTO job_sources (job_id, source, source_id, scope, url, raw, first_seen_at, last_seen_at) "
+        "VALUES (1, 'adzuna', 'A1', 'it', 'https://x.example', '{}', 'x', 'x')"
+    )
+    conn.execute(
+        "INSERT INTO applications (job_id, company, title, current_status) VALUES "
+        "(1, 'Acme', 'Dev', 'applied'), (NULL, 'Acme', 'Dev', 'applied')"
+    )
+    conn.commit()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    db.migrate(conn)
+    rows = conn.execute("SELECT listings FROM applications ORDER BY id").fetchall()
+    assert [json.loads(r["listings"]) if r["listings"] else None for r in rows] == [[["adzuna", "A1"]], None]
+    conn.close()
