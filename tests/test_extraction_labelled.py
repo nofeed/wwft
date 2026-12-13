@@ -5,7 +5,7 @@ from wwft.extraction import extract, listing_text
 
 # field: (precision target, recall floor, fewest said, fewest labelled). The floor sits below the measured
 # recall so a field that goes silent fails, not a tuning step.
-TARGETS = {"salary": (0.95, 0.8, 30, 30)}
+TARGETS = {"salary": (0.95, 0.8, 30, 30), "seniority_stated": (0.95, 0.9, 40, 40)}
 MEAN_MILLISECONDS = 250
 REQUIRED_LANGUAGE_PRECISION = 0.9  # the pass bar; measured 92%
 REQUIRED_LANGUAGE_MINIMUM = 30

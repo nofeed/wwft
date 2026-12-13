@@ -76,11 +76,112 @@ def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
     ("title", "level"),
     [("Senior Java Developer", "senior"), ("Junior Claims Handler", "junior"), ("Frontend Intern", "intern"),
      ("Lead Data Engineer", "lead"), ("Senior Accountant Lead", "senior"), ("Lead Generation Manager", None),
-     ("Junior / Senior Developer", None), ("Director of Sales", None)],
+     ("Junior / Senior Developer", None), ("Director of Sales", "director"),
+     ("Entry-Level Analyst", "entry"), ("Software Engineer, New Grad", "entry"),
+     ("Head of Corporate Legal", "director"), ("Senior Director, Global HR Operations", "director"),
+     ("VP, Global Head of Trust & Safety", "executive"), ("Chief Technology Officer", "executive"),
+     ("Senior Sales Executive", "senior"), ("Account Executive", None), ("Operations Team Lead", None),
+     ("Sales Development Representative - Stage", "intern"), ("Neolaureato in Ingegneria", "entry"),
+     ("Prima Esperienza | Sala", "entry"), ("Quadro amministrativo", "manager"),
+     ("Direttore Vendite Estero", "director"), ("Dirigente medico", "director"),
+     ("CEO - Direttore Generale", "executive"), ("Vicedirettore ristorante", None),
+     ("Junior Sales Neolaureato/a", None), ("New Graduate Program Analyst", "entry"),
+     ("Vice-President, Finance", "executive"), ("Direttrice Generale", "executive"),
+     ("Chief Executive Officer", "executive"), ("Chief Information Security Officer", "executive"),
+     ("Chief Engineer", None), ("Chief Mate", None), ("Chief of Staff", None),
+     ("Junior Account Director", None), ("Direttore Lavori Junior", "junior"),
+     ("Intern, Office of the VP", None), ("Assistant to the VP of Sales", None),
+     ("Executive Assistant to the Chief Executive Officer", None), ("Director's Assistant", None),
+     ("Assistente del Direttore Generale", None), ("Segretaria del Direttore", None),
+     ("Cablatore Quadro Elettrico", None), ("Stage Manager", None), ("Stage Technician", None),
+     ("Stage (6 mesi) Marketing", "intern"), ("Stage - Marketing", "intern"), ("Stage | Marketing", "intern"),
+     ("Pipeline Stage - Analyst", None), ("Shift Lead", None), ("Team Leader Customer Care", None),
+     ("Vice Direttore", None), ("Direttore di cantiere", None), ("Offerta di Stage", "intern"),
+     ("Posizione di Senior Developer", "senior"), ("Path to Senior Engineer", "senior"),
+     ("Chief Executive", "executive"),
+     ("New Grad Director", None), ("Stage – Marketing", "intern"), (" Stage - Marketing", "intern"),
+     ("Director’s Assistant", None), ("PA to the Chief Operating Officer", None),
+     ("Vice Direttore Generale", "executive"), ("Vicedirettore Generale", "executive"),
+     ("Direttore Punto Vendita", None), ("Direttore di sala", None), ("Secretary to the Director", None),
+     ("Senior Executive Assistant", None), ("Assistente dell'Amministratore Delegato", None),
+     ("Segretario Junior", None), ("EA to CEO", None), ("Neolaureati in Economia", "entry"),
+     ("Reporting to Head of Engineering - Senior Developer", "senior"),
+     ("Senior Developer to the Director", "director"), ("Contabile Senior a riporto di Direttore", "senior"),
+     ("Impiegato Junior, riporta a Dirigente", "junior")],
 )  # fmt: skip
 def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     found = run("", title).seniority_stated
     assert (found.value if found else None) == level
+
+
+@pytest.mark.parametrize(
+    ("text", "level"),
+    [("You will report at C-level: senior executives are your audience.", None),
+     ("You will report at C level: senior executives are your audience.", None),
+     ("Communicate at a high level - senior stakeholders", None), ("Level: Senior", "senior"),
+     ("Profile\n- Level: Junior", "junior"), ("Livello: quadro", "manager"),
+     ("Seniority level: Director", "director"), ("1. Level: Senior", "senior"),
+     ("Job Level: Senior", "senior"), ("Career level: Junior", "junior"),
+     ("Experience level: Senior", "senior"),
+     ("2) Level: Senior", "senior"), ("Livello di seniority: Senior", "senior"),
+     ("Livello di esperienza: Junior", "junior")],
+)  # fmt: skip
+def test_a_level_label_opens_a_line(text, level):
+    found = run(text).seniority_stated
+    assert (found.value if found else None) == level
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "level"),
+    [("Capo Turno Pressofusione", "", "lead"), ("Coordinatrice di sala", "", "lead"),
+     ("Responsabile di Filiale", "", "manager"), ("Responsabile / Coordinatore", "", "manager"),
+     ("Operations Team Lead", "", "lead"),
+     ("Electrical Supervisor", "5+ years of experience in the field", "lead"),
+     ("Addetto vendite", "Sarai responsabile di gestire il punto vendita.", None),
+     ("Engineer", "Responsibilities\n- Mentor more junior engineers.", "senior"),
+     ("Engineer", "Access to learning resources and mentorship.", None),
+     ("Commerciale", "Valutiamo anche candidati alla prima esperienza.", "entry"),
+     ("Trade Marketing Manager", "Una prima esperienza di gestione di un team.", None),
+     ("Team Leader Customer Care", "", "lead"), ("Team-Lead Support", "", "lead"), ("Shift Lead", "", "lead"),
+     ("Capi Reparto Montaggio", "", "lead"), ("Capo-reparto", "", "lead"),
+     ("Supervisore di produzione", "", "lead"), ("Vice Direttore", "", "manager"),
+     ("Vicedirettore", "", "manager"), ("Direttore Lavori", "", "manager"),
+     ("Direttore Punto Vendita", "", "manager"), ("Direttore di sala", "", "manager"),
+     ("Supervisora di reparto", "", "lead"),
+     ("Commerciale", "Escluso chi è alla prima esperienza.", None),
+     ("Commerciale", "Ricerca in esclusiva per profili alla prima esperienza.", "entry"),
+     ("Consultant", "Stiamo cercando neolaureati in Economia.", "entry"),
+     ("Consultant", "Cerchiamo un neolaureato in Economia.", "entry"),
+     ("Commerciale", "Esclusi candidati alla prima esperienza.", None),
+     ("Commerciale", "Non valutiamo chi è alla prima esperienza: richiesti 5 anni di esperienza.", "senior"),
+     ("Engineer", "Our senior engineers mentor junior developers like you.", None),
+     ("Engineer", "Responsibilities\n- Lead a team of 5 engineers", "lead"),
+     ("Engineer", "Requirements\n- Experience as you manage a team of analysts", "lead"),
+     ("Tecnico", "Il ruolo\n- Coordinando una squadra di 6 operatori", "lead"),
+     ("Tecnico", "Il ruolo\n- Coordinare un team di tecnici", "lead"),
+     ("Tecnico", "Requisiti\n- Capacità di guidare un team", "lead"),
+     ("Tecnico", "Gestione di un team di 4 persone.", None),
+     ("Engineer", "Benefits\n- Mentoring junior colleagues is part of our culture.", None)],
+)  # fmt: skip
+def test_role_words_and_duties_only_suggest_a_level(title, description, level):
+    found = run(description, title)
+    assert found.seniority_stated is None
+    assert (found.seniority_inferred.value if found.seniority_inferred else None) == level
+
+
+def test_wording_for_an_early_and_a_later_level_states_none_and_falls_back_to_years():
+    text = "Requirements\n- 3+ years of experience\n- Mentor junior engineers\nAperto anche a neolaureati."
+    found = run(text, "Senior Engineer")
+    assert found.seniority_stated is None
+    assert found.seniority_inferred and found.seniority_inferred.value == "mid"
+
+
+def test_inferred_seniority_quotes_every_evidence_that_agrees():
+    found = run("Requirements\n- 5+ years of experience in backend work\n- Mentor others").seniority_inferred
+    assert found and found.value == "senior"
+    assert found.quotes == ["Mentor others", "- 5+ years of experience in backend work"]
+    in_title = run("", "Impiegato anche prima esperienza").seniority_inferred
+    assert in_title and in_title.value == "entry"
 
 
 @pytest.mark.parametrize(
@@ -502,7 +603,7 @@ def test_each_italian_word_group_reads(group, description, title, company, reads
     [
         ("Chi siamo\nUn'azienda.", "other"),
         ("Cosa offriamo\nBuoni pasto.", "other"),
-        ("Il ruolo\nSviluppo.", "other"),
+        ("Il ruolo\nSviluppo.", "duties"),
         ("Requisiti\nPython.", "required"),
     ],
 )
@@ -525,6 +626,31 @@ def test_parse_number_tells_thousands_from_decimals():
 )
 def test_each_restriction_form_reads(text):
     assert run(text).region_restriction
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Non EU citizens must be based in Italy.",
+        "Remote (non-US): must be located in Europe",
+        "Non-negotiable: you must be based in Germany.",
+    ],
+)
+def test_a_negator_naming_a_bloc_or_a_hyphenated_non_keeps_the_restriction(text):
+    assert run(text).region_restriction
+
+
+def test_the_nearest_negator_decides_the_restriction():
+    assert run("Non EU applicants: no need to be based in Italy.").region_restriction is None
+
+
+def test_a_stage_opening_the_title_is_quoted_without_the_space_before_it():
+    found = run("", "Acme Stage - Marketing", "Acme").seniority_stated
+    assert found and (found.value, found.quote) == ("intern", "Stage")
+
+
+def test_years_in_the_duties_part_are_not_experience_asked():
+    assert run("Il ruolo\n- Gestirai clienti con 10 anni di esperienza").min_experience_years is None
 
 
 def test_the_pack_phrases_flag_an_agency_post(monkeypatch):

@@ -6,7 +6,7 @@ from typing import Literal, NamedTuple
 
 from wwft.extraction.models import SpokenLanguage
 from wwft.extraction.requirements import headings, section_at
-from wwft.extraction.vocabulary import CEFR, any_of, vocabulary
+from wwft.extraction.vocabulary import CEFR, any_of, named_groups, vocabulary
 
 _PROFICIENCY = (
     r"fluen|proficien|command|knowledge|skills?|speaker|speaking|spoken|written|kenntnisse|sprech|"
@@ -39,11 +39,7 @@ def _patterns() -> _Patterns:
     found = vocabulary()
     words = found.language
     names = {name: any_of(spelled) for name, spelled in found.languages.values()}
-    language = (
-        r"(?<![\w-])("
-        + "|".join(f"(?P<{name}>{words})" for name, words in names.items())
-        + r")(?:kenntnisse\w*|sprachig\w*)?(?![\w-])"
-    )
+    language = r"(?<![\w-])(" + named_groups(names) + r")(?:kenntnisse\w*|sprachig\w*)?(?![\w-])"
     return _Patterns(
         names=list(names),
         language=re.compile(language, re.IGNORECASE),
