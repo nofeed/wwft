@@ -26,7 +26,7 @@ PLUGIN = {
     "companies": [{"name": "Prima again", "ats": "lever", "slug": "prima"}],
     "region_names": {"de": ["Tyskland"], "europe": ["Europa"]},
     "municipalities": [{"name": "Nuova Rho", "province": "MI", "lat": 45.5, "lon": 9.0}],
-    "provinces": {"MI": {"name": "Not Milano", "capital": "Nuova Rho"}},
+    "provinces": {"MI": {"name": "Not Milano", "capitals": ["Nuova Rho"]}},
     "areas": [{"name": "Lomellina", "provinces": ["PV"]}],
     "area_phrases": {"around": ["dintorni di {place}"]},
     "title_gender_forms": ["/trice"],
@@ -188,12 +188,12 @@ def broken_pack():
     }
 
 
-def seatless_pack():
-    return PLUGIN | {"provinces": {"XX": {"name": "Nowhere", "capital": "Atlantide"}}}
+def capitalless_pack():
+    return PLUGIN | {"provinces": {"XX": {"name": "Nowhere", "capitals": ["Atlantide"]}}}
 
 
-def test_a_province_seat_must_be_one_of_the_packs_municipalities(monkeypatch):
-    _entry_points(monkeypatch, EntryPoint("it", "test_packs:seatless_pack", packs.GROUP))
+def test_a_province_capital_must_be_one_of_the_packs_municipalities(monkeypatch):
+    _entry_points(monkeypatch, EntryPoint("it", "test_packs:capitalless_pack", packs.GROUP))
     with pytest.raises(PackError, match="capital is not among the municipalities: XX"):
         load_pack("it")
 

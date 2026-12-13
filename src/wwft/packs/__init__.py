@@ -100,7 +100,7 @@ class Municipality(Named):
 
 class Province(BaseModel):
     name: str
-    capital: str  # the seat: the municipality standing for the province's coordinates
+    capitals: list[str] = Field(min_length=1)  # the province stands at their mean coordinates
 
 
 class Area(Named):
@@ -286,10 +286,12 @@ class MarketPack(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _seats_are_municipalities(self) -> "MarketPack":
+    def _capitals_are_municipalities(self) -> "MarketPack":
         municipalities = {(m.name, m.province) for m in self.municipalities}
         missing = sorted(
-            code for code, p in self.provinces.items() if (p.capital, code) not in municipalities
+            code
+            for code, p in self.provinces.items()
+            if any((capital, code) not in municipalities for capital in p.capitals)
         )
         if missing:
             raise ValueError(f"provinces whose capital is not among the municipalities: {', '.join(missing)}")
