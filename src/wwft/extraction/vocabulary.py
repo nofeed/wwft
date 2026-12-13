@@ -1,9 +1,9 @@
 """The words that make something optional or required, and the language names, shared by the extractors.
 
 Each installed market pack adds its language's words. Core keeps English, German, French and Spanish, and
-Italian only where it is not a word list: regex structure (agency client phrases, which T5 moves; "ha N
-anni"), contract words (T3 moves them), the "ad es" abbreviation core masks, spellings another core language
-shares (italiano, nativo, e, o, a, un, solo, non) and the ad-language stopwords.
+Italian only where it is not a word list: regex structure (agency client phrases; "ha N anni"), contract
+words (T3 moves them), the "ad es" abbreviation core masks, spellings another core language shares
+(italiano, nativo, e, o, a, un, solo, non) and the ad-language stopwords.
 """
 
 import re

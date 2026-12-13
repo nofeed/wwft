@@ -555,6 +555,7 @@ def test_a_repost_of_an_application_tracked_by_job_is_already_applied(ready):
         "via": "Adzuna",
         "location": "Milano",
         "listings": None,
+        "description": None,
     }
     found = _history([app | {"applied_at": "2026-11-03", "current_status": "applied"}])
     message, aside = found.message(_resolved(ready, _job(2, title="Rails Developer (m/f/d)")))

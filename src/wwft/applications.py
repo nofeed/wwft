@@ -14,6 +14,7 @@ from wwft.companies import legal_forms, normalize_company
 from wwft.db import inserted_id
 from wwft.employers import Employer
 from wwft.extraction import company_name
+from wwft.extraction.employer import client_description, employer_and_agency, same_client
 from wwft.messages import Message, t
 from wwft.packs import NonEmpty, installed_packs
 from wwft.packs.localities import Gazetteer
@@ -78,7 +79,11 @@ def city(location: str | None, places: Gazetteer) -> str:
 
 
 def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    rows = conn.execute("SELECT * FROM applications ORDER BY applied_at DESC, id DESC").fetchall()
+    """Applications, newest first, each with its job's description (None without a job)."""
+    rows = conn.execute(
+        "SELECT applications.*, jobs.description FROM applications LEFT JOIN jobs ON jobs.id = job_id "
+        "ORDER BY applied_at DESC, applications.id DESC"
+    ).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -104,6 +109,10 @@ class History:
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
         for app in applications:
             self.by_employer.setdefault(normalize_company(company_name(app) or "", forms), []).append(app)
+        # Agency posts you applied to whose client is unnamed, by the words that describe it.
+        self.unnamed_clients = [
+            (app, words) for app in applications if app["description"] and (words := _unnamed_client(app))
+        ]
 
     def _read(self, title: str) -> tuple[frozenset[str], frozenset[str]]:
         if title not in self._titles:
@@ -151,7 +160,22 @@ class History:
             return self._elsewhere(same_role[0]), False
         agency = normalize_company(employer.agency or "", self.forms)
         title_only = self._same_role(job, "" if companies else agency) if companies or agency else []
+        if not title_only and employer.agency and not companies:
+            title_only = self._same_client(job, employer.agency)
         return (self._possible(title_only[0]), False) if title_only else None
+
+    def _same_client(self, job: dict[str, Any], agency: str) -> list[dict[str, Any]]:
+        """Applications to a post by any agency for a client described alike, with a close title, here."""
+        here = city(job["location"], self.places)
+        words = client_description(job["title"], job["description"], agency)
+        return [
+            app
+            for app, theirs in self.unnamed_clients
+            if here
+            and city(app["location"], self.places) == here
+            and self.similar_titles(job["title"], app["title"])
+            and same_client(words, theirs)
+        ]
 
     @staticmethod
     def _already(app: dict[str, Any]) -> Message:
@@ -202,6 +226,16 @@ def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
             )
         else:
             group.append(job)
+
+
+def _unnamed_client(app: dict[str, Any]) -> frozenset[str]:
+    """How an application's agency post describes its client, when the post names none."""
+    employer, agency = employer_and_agency(f"{app['title']}\n{app['description']}", app["company"])
+    return (
+        client_description(app["title"], app["description"], agency.value)
+        if agency and not employer
+        else frozenset()
+    )
 
 
 def listing_keys(job: dict[str, Any]) -> list[tuple[str, str]]:

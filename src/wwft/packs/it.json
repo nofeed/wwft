@@ -409,7 +409,8 @@
     "per nostro cliente",
     "il nostro cliente è",
     "il nostro cliente cerca",
-    "il nostro cliente ricerca"
+    "il nostro cliente ricerca",
+    "il nostro cliente:"
   ],
   "agency_name_words": [
     "agenzia per il lavoro"
@@ -456,7 +457,20 @@
       "iscrizione all'Albo delle Agenzie",
       "iscritta all'Albo delle Agenzie"
     ],
-    "direct_hire": ["inserimento diretto in azienda", "assunzione diretta da parte dell'azienda cliente"]
+    "direct_hire": ["inserimento diretto in azienda", "assunzione diretta da parte dell'azienda cliente"],
+    "somministrazione": ["somministrazione", "lavoro somministrato"],
+    "ricerca_selezione": ["ricerca e selezione", "ricerca & selezione", "head hunting", "headhunting"],
+    "staff_leasing": ["staff leasing", "somministrazione a tempo indeterminato"],
+    "client_words": [
+      "il", "lo", "la", "l", "i", "gli", "le", "un", "uno", "una", "nostro", "nostra", "nostri", "nostre",
+      "cliente", "clienti", "azienda", "aziende", "società", "realtà", "impresa", "imprese",
+      "importante", "importanti", "primario", "primaria", "primari", "primarie", "leader", "storica",
+      "storico", "solida", "solido", "affermata", "affermato", "prestigiosa", "prestigioso", "nota", "noto"
+    ],
+    "recruiting": [
+      "ricerca", "ricerchiamo", "cerca", "cerchiamo", "seleziona", "selezioniamo", "sta ricercando",
+      "stiamo ricercando", "stiamo cercando", "stiamo selezionando", "assume", "assumiamo"
+    ]
   },
   "page_words": {
     "apply": ["candidati", "candidatura", "invia il cv", "invia il tuo cv", "candidati ora"],
