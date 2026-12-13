@@ -260,9 +260,13 @@ async def test_an_agency_post_naming_its_client_matches_on_the_client(in_italy):
         in_italy, _adzuna(in_italy, "1", title="Analista Dati", company="Hays", description=ad)
     )
     assert shown.set_aside is None and [flag.code for flag in shown.flags] == ["job.possible_duplicate"]
-    track(in_italy, TrackApplication(company="Acme", title="Analista Dati", applied_at=date(2026, 11, 5)))
+    acme = TrackApplication(
+        company="Acme", title="Analista Dati", location="Milano", applied_at=date(2026, 11, 5)
+    )
+    track(in_italy, acme)
     shown = await _listed(
-        in_italy, _adzuna(in_italy, "2", title="Analista Dati", company="Hays", description=ad)
+        in_italy,
+        _adzuna(in_italy, "2", title="Analista Dati", company="Hays", description=ad, location="Milano"),
     )
     assert shown.set_aside.render().startswith("already applied on 5 Nov")
 
@@ -277,9 +281,11 @@ async def test_an_agency_post_naming_its_client_matches_on_the_client(in_italy):
 async def test_a_repost_of_a_job_tracked_by_id_is_already_applied_under_its_posted_name(
     in_italy, company, ad
 ):
-    first = _adzuna(in_italy, "1", title="Analista Dati", company=company, description=ad)
+    first = _adzuna(in_italy, "1", title="Analista Dati", company=company, description=ad, location="Milano")
     track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
-    repost = _adzuna(in_italy, "2", title="Analista Dati Esperto", company=company, description=ad)
+    repost = _adzuna(
+        in_italy, "2", title="Analista Dati Esperto", company=company, description=ad, location="Milano"
+    )
     assert repost != first
     shown = await _listed(in_italy, repost)
     assert shown.set_aside.render() == "already applied on 3 Nov via Adzuna"

@@ -159,8 +159,12 @@ def rekey(
     return merged
 
 
+def city_name(location: str | None) -> str:
+    return _SPLIT.split(location or "", maxsplit=1)[0].strip()
+
+
 def city(location: str | None) -> str:
-    return normalize(_SPLIT.split(location or "", maxsplit=1)[0])
+    return normalize(city_name(location))
 
 
 def _fields(job: Job) -> dict[str, Any]:
@@ -301,8 +305,7 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
         job["disagree"] = json.loads(job["disagree"] or "[]")
     for row in conn.execute(
         "SELECT job_id, source, source_id, scope, url, posted_at, fields, first_seen_at, last_seen_at "
-        "FROM job_sources "
-        f"WHERE job_id IN ({marks}) ORDER BY first_seen_at",
+        f"FROM job_sources WHERE job_id IN ({marks}) ORDER BY first_seen_at",
         list(ids),
     ):
         listing = dict(row)

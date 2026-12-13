@@ -84,7 +84,7 @@ def apply_list_change(
 ) -> None:
     """update_list inside the caller's transaction; an error when there is nothing to add or remove."""
     check_layer(conn, change.layer)
-    forms = applications.employer_forms(conn)
+    forms = applications.matchers(conn)[0]
     if (
         change.action == "add"
         and change.kind in ("company", "agency")
@@ -168,10 +168,10 @@ def _blacklisted(entry: dict[str, Any]) -> Message:
 async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
     """Set aside blacklisted, already applied and duplicate jobs; flag whitelisted ones."""
     conn = ctx.store.conn
-    forms = applications.employer_forms(conn)
     lists = get_lists(conn)
+    forms, places = applications.matchers(conn)
     gender = jobs.gender_forms(installed_packs())
-    history = applications.History(applications.load_applications(conn), forms, gender)
+    history = applications.History(applications.load_applications(conn), forms, gender, places)
     for candidate in candidates:
         if candidate.set_aside:  # an earlier stage's verdict stands
             continue

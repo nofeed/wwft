@@ -37,7 +37,7 @@ _ABOUT = (
     r"about us|about the company|who we are|our story|company overview|über uns|wer wir sind|qui sommes-nous"
 )
 _HEADING_CHARS = 70
-_BULLETS = " \t-•*#·●○▪"
+BULLETS = " \t-•*#·●○▪"
 _REQUIRED_HEADING = (
     rf"what we(?:{_APOSTROPHE}re| are) looking for|who we look for|what we look for|what you will need|"
     r"lo que estamos buscando|^[\W_]*skills?\b|you(?:['’]ll)? have\b|you bring|must[- ]have"
@@ -83,7 +83,7 @@ def _patterns() -> _Patterns:
                 re.compile(rf"{found.required_start.pattern}|{_REQUIRED_HEADING}", re.IGNORECASE),
             ),
             ("desirable", found.optional),
-            ("other", re.compile(rf"{_DUTIES}|{any_of(words.duties_headings)}", re.IGNORECASE)),
+            ("duties", re.compile(rf"{_DUTIES}|{any_of(words.duties_headings)}", re.IGNORECASE)),
             ("other", found.required_end),
             ("other", re.compile(rf"{_ABOUT}|{any_of(words.about_headings)}", re.IGNORECASE)),
         ),
@@ -109,7 +109,7 @@ def headings(text: str) -> list[tuple[int, str]]:
     marks: list[tuple[int, str]] = []
     offset = 0
     for line in text.split("\n"):
-        indent = len(line) - len(line.lstrip(_BULLETS))
+        indent = len(line) - len(line.lstrip(BULLETS))
         found: dict[int, str] = {}
         for kind, pattern in _patterns().heading_kinds:
             for match in pattern.finditer(line):
@@ -122,7 +122,9 @@ def headings(text: str) -> list[tuple[int, str]]:
     return sorted(marks)
 
 
-def section_at(marks: list[tuple[int, str]], position: int) -> Requirement | Literal["other"] | None:
+def section_at(
+    marks: list[tuple[int, str]], position: int
+) -> Requirement | Literal["duties", "other"] | None:
     """The part of the listing a position falls in: the last heading at or before it, None before any."""
     index = bisect_right(marks, (position, "\U0010ffff"))
     return marks[index - 1][1] if index else None  # type: ignore[return-value]

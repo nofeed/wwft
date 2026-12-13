@@ -52,6 +52,7 @@ class _PackPlaces:
         self.work_modes = {
             normalize(w) for w in [*phrases.remote, *phrases.hybrid, *pack.remote_search_words]
         }
+        self.countries = {normalize(name) for name in pack.country_names}
         # Parts that are the pack's own words but no municipality: its places, province codes, region words.
         self.known = self.spelling.keys() | {
             normalize(name) for names in pack.region_names.values() for name in names
@@ -133,3 +134,8 @@ class Gazetteer:
         hint = _PROVINCE_CODE.search(location)
         code = hint[1].upper() if hint else None
         return next((found for places in self._packs if (found := places.locate(location, code))), None)
+
+    def names_no_place(self, part: str) -> bool:
+        """A work-mode or country word ("Remote", "Italia"), which a location may hold instead of a place."""
+        wanted = normalize(part)
+        return any(wanted in places.work_modes | places.countries for places in self._packs)

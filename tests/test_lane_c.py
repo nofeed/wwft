@@ -74,13 +74,18 @@ async def test_a_repost_of_an_applied_job_is_set_aside_as_already_applied(ready)
     first = await _search(ready)
     prima = next(j for j in first["jobs"] if j["company"] == "Prima Assicurazioni")
     applications.track(ready, TrackApplication(job_id=prima["id"]))
-    retitled = TrackApplication(company="Epsilon Srl", title="Software Engineer (m/f/d)", status="applied")
+    retitled = TrackApplication(
+        company="Epsilon Srl", title="Software Engineer (m/f/d)", location="Milano (MI)", status="applied"
+    )
     applications.track(ready, retitled)
     result = await _search(ready)
     assert not any(j["company"] in ("Prima Assicurazioni", "Epsilon") for j in result["jobs"])
     assert any(k.startswith("already applied") and "via Adzuna" in k for k in result["set_aside"])
     applications.track(
-        ready, TrackApplication(company="Epsilon Srl", title="Software Engineer", status="rejected")
+        ready,
+        TrackApplication(
+            company="Epsilon Srl", title="Software Engineer", location="Milano", status="rejected"
+        ),
     )
     assert any(k.endswith("then rejected") for k in (await _search(ready))["set_aside"])
 
@@ -103,8 +108,8 @@ def test_tracking_keeps_a_status_history_and_filters(ready):
 
 async def test_an_imported_history_sets_past_applications_aside(ready):
     table = (
-        "| Company | Role | Date | Status |\n|---|---|---|---|\n"
-        "| Epsilon | Software Engineer | 2026-11-03 | applied |\n"
+        "| Company | Role | Date | Status | Città |\n|---|---|---|---|---|\n"
+        "| Epsilon | Software Engineer | 2026-11-03 | applied | Milano |\n"
     )
     text = "- Backend Developer at Berlin GmbH\nnot a job line\nAcme - Dev 2026-13-45"
     assert history.import_history(ready, table) == {"imported": 1, "skipped": 0, "unreadable": []}
@@ -114,8 +119,10 @@ async def test_an_imported_history_sets_past_applications_aside(ready):
     csv_rows = "company,title,status\nOther,Thing,bogus\n"
     assert history.import_history(ready, csv_rows)["unreadable"] == ["Other,Thing,bogus"]
     result = await _search(ready)
-    assert not any(j["company"] in ("Epsilon", "Berlin GmbH") for j in result["jobs"])
+    assert not any(j["company"] == "Epsilon" for j in result["jobs"])
     assert any("3 Nov via your history" in k for k in result["set_aside"])
+    (berlin,) = [j for j in result["jobs"] if j["company"] == "Berlin GmbH"]
+    assert any(f.startswith("You applied to the same role on ") for f in berlin["flags"])
 
 
 async def test_a_refusal_proposes_confirmed_changes_that_appear_in_list_learned_and_undo_in_one_step(ready):
@@ -221,7 +228,10 @@ async def test_an_application_matches_a_listing_written_with_another_gender_form
     posting = fixture("lever_prima.json")[0]  # type: ignore[index]
     routes["lever_prima_eu"].respond(json=[posting | {"id": "a", "text": "Dottore/essa"}])
     applications.track(
-        ready, TrackApplication(company="Prima Assicurazioni", title="Dottore (m/f)", status="applied")
+        ready,
+        TrackApplication(
+            company="Prima Assicurazioni", title="Dottore (m/f)", location="Milano", status="applied"
+        ),
     )
     result = await search_jobs(ready, SearchFilters(sources=["lever"]))
     assert not result["jobs"]

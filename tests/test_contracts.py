@@ -13,8 +13,9 @@ import wwft
 from wwft import db, embeddings, messages, pipeline, scoring, search
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.eligibility import hiring_places
-from wwft.extraction.models import ContractType, Seniority
+from wwft.extraction.models import ContractType
 from wwft.messages import Message, t
+from wwft.packs import Seniority
 from wwft.paths import resolve_paths
 from wwft.search import Judge
 from wwft.server import ALWAYS_ALLOWED, SETUP_REQUIRED, build_server
