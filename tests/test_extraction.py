@@ -1783,6 +1783,10 @@ def test_one_reserved_mention_beats_an_open_also_one():
         ("Impiegato", "Accettiamo candidature spontanee.", "candidature spontanee"),
         ("Talent Pool – Sales", "Inviaci la tua autocandidatura.", "Talent Pool"),
         ("Candidatura  spontanea", "Unisciti a noi.", "Candidatura  spontanea"),
+        ("Candidatura spontanea - Talent Pool", "x", "Candidatura spontanea"),
+        ("Open Applications 2027", "x", "Open Applications"),
+        ("Talent Pools - Engineering", "x", "Talent Pools"),
+        ("Join our Talent Communities", "x", "Talent Communities"),
     ],
 )
 def test_an_open_application_is_evergreen(title, description, quote):
@@ -1805,3 +1809,8 @@ def test_an_open_application_is_evergreen(title, description, quote):
 )
 def test_a_specific_vacancy_is_not_evergreen(description):
     assert run(description, "Backend Developer").evergreen is None
+
+
+@pytest.mark.parametrize("title", ["Reopen Application", "Talent Pooling Lead"])
+def test_a_phrase_inside_a_longer_word_in_the_title_is_not_evergreen(title):
+    assert run("x", title).evergreen is None
