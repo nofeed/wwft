@@ -1770,3 +1770,39 @@ def test_one_reserved_mention_beats_an_open_also_one():
         "Posizione aperta anche alle categorie protette.\nRequisiti: iscrizione alle categorie protette."
     )
     assert run(description).reserved_category.value == "l68"
+
+
+def test_practical_requirements_are_flags_with_their_quote_never_skills():
+    description = (
+        "Requisiti:\n- Patente B, automunito/a\n"
+        "- Disponibilità a lavorare su turni, anche notturni nei weekend\n"
+        "- Disponibilità a trasferte\n- Reperibilità a rotazione\n"
+        "- Attestato HACCP, patentino muletto e PLE\n- Conoscenza di SAP"
+    )
+    found = run(description, "Magazziniere")
+    assert [(item.value, item.quote) for item in found.practical] == [
+        ("driving_licence", "Patente B"), ("own_car", "automunito/a"), ("shifts", "su turni"),
+        ("nights_weekends", "nei weekend"), ("travel", "Disponibilità a trasferte"),
+        ("on_call_duty", "Reperibilità"),
+    ]  # fmt: skip
+    assert [(item.value, item.quote) for item in found.certificates] == [
+        ("HACCP", "HACCP"), ("muletto", "muletto"), ("PLE", "PLE"),
+    ]  # fmt: skip
+    assert [skill.id for skill in found.skills] == ["sap"]
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Orario di giornata, senza turni notturni.",
+        "Non è richiesta la patente B.",
+        "Turni unici, servizio in turno unico.",
+        "Capo Turno di reparto.",
+        "Rimborso spese per le trasferte.",
+        "Le informazioni sono reperibili sul sito.",
+        "We are looking for people who like simple tools.",
+    ],
+)
+def test_negated_or_other_wording_states_no_practical_requirement(description):
+    found = run(description, "Operaio")
+    assert (found.practical, found.certificates) == ([], [])

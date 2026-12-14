@@ -62,6 +62,7 @@ class ReasonCode(StrEnum):
     ASKS_CANDIDATE_TO_PAY = "asks_candidate_to_pay"  # F
     APPLIED_SAME_ROLE_ELSEWHERE = "applied_same_role_elsewhere"  # C
     REJECTED_BEFORE = "rejected_before"  # C: after already_rejected expires
+    PRACTICAL_REQUIREMENT = "practical_requirement"  # F: a driving licence, shifts, a certificate (T15)
 
 
 class SetAside(BaseModel):

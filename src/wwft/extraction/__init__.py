@@ -3,7 +3,17 @@
 from collections.abc import Mapping
 from typing import Any
 
-from wwft.extraction import agency, contract, employer, profile, requirements, reserved, spoken, vocabulary
+from wwft.extraction import (
+    agency,
+    contract,
+    employer,
+    practical,
+    profile,
+    requirements,
+    reserved,
+    spoken,
+    vocabulary,
+)
 from wwft.extraction import salary as pay
 from wwft.extraction.agency import agency_signals
 from wwft.extraction.contract import contract_type, conversion_prospect, hours_per_week, working_time
@@ -36,6 +46,7 @@ def clear_caches() -> None:
         employer._pack_words,
         pay._patterns,
         reserved._patterns,
+        practical._patterns,
     ):
         cached.cache_clear()
 
@@ -101,6 +112,8 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         hours_per_week=hours_per_week(text),
         conversion_prospect=conversion_prospect(text),
         reserved_category=reserved_category(text),
+        practical=practical.practical(text),
+        certificates=practical.certificates(text),
         employer=employer,
         agency_name=agency,
         agency_signals=agency_signals(text),

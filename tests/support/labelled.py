@@ -24,6 +24,7 @@ SCALARS = (
 SALARY_PARTS = ("min", "max", "currency", "period", "ral", "includes_variable")
 # Scored apart from the amount, from the salary label: its basis, payments a year and the target beside it.
 PAY_DETAILS = ("pay_basis", "payments_per_year", "target_pay")
+VALUE_LISTS = ("contract_type", "practical", "certificates")
 # reserved_category is labelled only on the records that state it: a record without the label states none.
 UNSTATED = {"value": "unknown", "quote": None}
 
@@ -146,15 +147,19 @@ def _entries(found: Extraction, labels: dict[str, Any], name: str) -> tuple[dict
     )
 
 
-def _score_contracts(
+def _score_values(
     counts: dict[str, Counts], record_id: str, found: Extraction, labels: dict[str, Any]
 ) -> None:
-    """Per contract value: found or not, overall and for each value alone."""
-    said = {contract.value for contract in found.contract_type}
-    label = {entry["value"] for entry in labels["contract_type"]}
-    for value in sorted(said | label):
-        for name in ("contract_type", f"contract_type.{value}"):
-            counts[name].add(record_id, value if value in said else None, value if value in label else None)
+    """Per value of a list field: found or not, overall and for each value alone. Practical requirements and
+    certificates are labelled only on the records that state them."""
+    for listed in VALUE_LISTS:
+        said = {item.value for item in getattr(found, listed)}
+        label = {entry["value"] for entry in labels.get(listed, [])}
+        for value in sorted(said | label):
+            for name in (listed, f"{listed}.{value}"):
+                counts[name].add(
+                    record_id, value if value in said else None, value if value in label else None
+                )
 
 
 def _score_entries(
@@ -183,7 +188,7 @@ def evaluate(records: list[dict[str, Any]]) -> tuple[dict[str, Counts], float]:
     for record, result in zip(records, found, strict=True):
         for name in SCALARS:
             counts[name].add(record["id"], _said(name, result), _labelled(name, record["labels"]))
-        _score_contracts(counts, record["id"], result, record["labels"])
+        _score_values(counts, record["id"], result, record["labels"])
         for name in PAY_DETAILS:
             said, label = _said_detail(name, result), _labelled_detail(name, record["labels"]["salary"])
             counts[name].add(record["id"], said, label)

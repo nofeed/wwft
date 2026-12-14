@@ -16,6 +16,7 @@ from wwft.packs import (
     AgencyWords,
     ContractWords,
     LanguageWords,
+    PracticalWords,
     ProfileWords,
     RequirementWords,
     ReservedWords,
@@ -29,7 +30,7 @@ _OPTIONAL_WORDS = (
     r"preferably|ideally|desirable|optional|would be great|deseable|von vorteil|w[üu]nschenswert"
 )
 _REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
-_NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
+_NEGATION = r"\bnot\b|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
 NEGATION_REACH = 40
 # Native-speaker wording, which counts as C2, and a CEFR level.
 _NATIVE = r"native(?: speaker)?|mother tongue|muttersprach\w*|langue maternelle|lengua materna|nativo"
@@ -73,6 +74,7 @@ class Vocabulary(NamedTuple):
     resume: ResumeWords
     agency: AgencyWords
     reserved: ReservedWords
+    practical: PracticalWords
     optional_words: str
     optional: re.Pattern[str]
     required_words: str
@@ -110,6 +112,7 @@ def vocabulary() -> Vocabulary:
         resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
         agency=union_words(AgencyWords(), *(pack.agency_words for pack in packs)),
         reserved=union_words(ReservedWords(), *(pack.reserved_words for pack in packs)),
+        practical=union_words(PracticalWords(), *(pack.practical_words for pack in packs)),
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",

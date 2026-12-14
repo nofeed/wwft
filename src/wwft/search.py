@@ -305,6 +305,14 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
 
 
 _RESERVED = frozenset({"l68", "l68_art1", "l68_art18"})  # "open_also" never restricts
+_PRACTICAL = {
+    "driving_licence": "a driving licence",
+    "own_car": "your own car",
+    "shifts": "shift work",
+    "nights_weekends": "nights or weekends",
+    "travel": "work travel",
+    "on_call_duty": "on-call duty",
+}
 AD_TEXT_UNAVAILABLE = (
     "Not checked: {source} shares only a summary of this ad, so spoken languages, experience, stack and "
     "seniority were not checked. Open the ad to check."
@@ -340,6 +348,7 @@ class Judge:
             self._salary,
             self._age,
             self._reserved,
+            self._practical,
         )
         for check in checks:
             reason = check(job, flags)
@@ -460,6 +469,19 @@ class Judge:
                     "job.reserved_category_unknown",
                     "reserved for the protected categories (L. 68/99)",
                     found.quote,
+                )
+            )
+        return None
+
+    def _practical(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """Flag only: the spec gives these no filter or score effect."""
+        found = job["extraction"]
+        named = [(_PRACTICAL[item.value], item.quote) for item in found.practical]
+        named += [(item.value, item.quote) for item in found.certificates]
+        for requirement, quote in named:
+            flags.append(
+                Message.of(
+                    "job.practical_requirement", "asks for {requirement}", quote, requirement=requirement
                 )
             )
         return None

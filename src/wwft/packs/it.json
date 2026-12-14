@@ -316,7 +316,8 @@
       "escluso",
       "esclusa",
       "esclusi",
-      "escluse"
+      "escluse",
+      "senza"
     ]
   },
   "language_words": {
@@ -741,6 +742,37 @@
     "restricts": ["riservat", "esclusivamente", "iscritt", "iscrizione", "appartenen"],
     "preference": ["preferenziale", "valutate con interesse", "valutati con interesse", "903/77", "903/1977"],
     "article": ["art.", "art", "articolo"]
+  },
+  "practical_words": {
+    "driving_licence": [
+      "patente B", "patente C", "patente CE", "patente D", "patente di guida", "patente di tipo B",
+      "patente cat. B", "patente categoria B"
+    ],
+    "own_car": [
+      "automunito/a", "automunita/o", "automunito", "automunita", "automuniti", "auto propria", "propria auto",
+      "mezzo proprio", "mezzo di trasporto proprio"
+    ],
+    "shifts": [
+      "su turni", "a turni", "turni a rotazione", "turni avvicendati", "turni di lavoro",
+      "turni da", "turni nella fascia", "due turni", "tre turni", "2 turni", "3 turni", "turno 1", "primo turno", "ciclo continuo"
+    ],
+    "nights_weekends": [
+      "turni notturni", "turno notturno", "turni di notte", "turno di notte", "lavoro notturno",
+      "orario notturno", "i weekend", "nei weekend", "nel weekend", "weekend e festivi", "nel fine settimana",
+      "nei fine settimana", "domenica e festivi", "domeniche e festivi", "nei festivi"
+    ],
+    "travel": [
+      "disponibilità a trasferte", "disponibilità alle trasferte", "disponibilità per trasferte",
+      "disponibilità a frequenti trasferte", "disponibilità a brevi trasferte", "frequenti trasferte",
+      "trasferte frequenti", "disponibilità a viaggiare", "disponibile a viaggiare",
+      "disponibile a trasferte"
+    ],
+    "on_call_duty": ["reperibilità", "essere reperibile", "essere reperibili"],
+    "certificates": {
+      "HACCP": ["HACCP"],
+      "muletto": ["muletto", "carrello elevatore", "carrelli elevatori", "carelli elevatori"],
+      "PLE": ["PLE", "piattaforme di lavoro elevabili", "piattaforma di lavoro elevabile"]
+    }
   },
   "page_words": {
     "apply": ["candidati", "candidatura", "invia il cv", "invia il tuo cv", "candidati ora"],
