@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict, get_args
 
 from pydantic import (
     AfterValidator,
@@ -23,6 +23,7 @@ from wwft import config, embeddings, jobs, skills
 from wwft.db import get_meta, inserted_id, now, open_db, set_meta
 from wwft.eligibility import country_code, region_id, work_right
 from wwft.extract import cefr_level
+from wwft.extraction.models import ContractType
 from wwft.extraction.vocabulary import vocabulary
 from wwft.layers import ACTIVE, GLOBAL, LayerError, check_layer, field_key, split_key
 from wwft.messages import t
@@ -31,6 +32,7 @@ from wwft.packs import (
     MarketPack,
     NonEmpty,
     PackError,
+    Seniority,
     WorkModePhrases,
     all_families,
     installed_packs,
@@ -61,6 +63,7 @@ SourceRef = Annotated[
 WorkRight = Annotated[str, AfterValidator(work_right)]
 RegionId = Annotated[str, AfterValidator(region_id)]
 CountryCode = Annotated[str, AfterValidator(country_code)]
+LanguageCode = Annotated[str, StringConstraints(pattern=r"^[a-z]{2}$")]
 
 
 class SettingError(Exception):
@@ -84,7 +87,7 @@ def open_store() -> Iterator[Store]:
 
 
 class SpokenLanguage(BaseModel):
-    language: Annotated[str, StringConstraints(pattern=r"^[a-z]{2}$")]
+    language: LanguageCode
     level: Cefr
 
 
@@ -115,6 +118,10 @@ def _language_code(name: str) -> str:
     if code is None:
         raise SettingError(f"unknown language {name!r}: use a two-letter code such as it or en")
     return code
+
+
+def _language_codes(text: str) -> list[str]:
+    return [_language_code(item) for item in _items(text)]
 
 
 def _languages(text: str) -> list[dict[str, str]]:
@@ -331,6 +338,49 @@ DECLARED: tuple[Setting, ...] = (
         default=None,
     ),
     Setting(
+        "day_rate_floor",
+        "the lowest P.IVA day rate you accept, e.g. 300 EUR",
+        TypeAdapter(SalaryFloor),
+        _salary,
+        default=None,
+    ),
+    Setting(
+        "excluded_seniority",
+        "stated levels to set aside, comma separated: " + ", ".join(get_args(Seniority)),
+        TypeAdapter(list[Seniority]),
+        _items,
+        default=[],
+    ),
+    Setting(
+        "excluded_contract_type",
+        "contract types to set aside when a job offers no other, comma separated: "
+        + ", ".join(get_args(ContractType)),
+        TypeAdapter(list[ContractType]),
+        _items,
+        default=[],
+    ),
+    Setting(
+        "excluded_primary_stack",
+        "languages or platforms you won't work in as a job's main stack, comma separated",
+        TypeAdapter(list[NonEmpty]),
+        _items,
+        default=[],
+    ),
+    Setting(
+        "excluded_families",
+        "role family ids to set aside, comma separated",
+        TypeAdapter(list[NonEmpty]),
+        _items,
+        default=[],
+    ),
+    Setting(
+        "filters.hide_ad_languages",
+        "set aside ads written in these languages even when they don't require them, e.g. de",
+        TypeAdapter(list[LanguageCode]),
+        _language_codes,
+        default=[],
+    ),
+    Setting(
         "driving_licence", "you hold a driving licence: yes or no", TypeAdapter(bool), str.strip, default=None
     ),
     Setting(
@@ -446,8 +496,8 @@ PREFERENCES = [s for s in SETTINGS.values() if not s.secret]
 # The profile (02): what save_profile and get_profile carry; the rest are search and app settings.
 PROFILE_FIELDS = (
     "role_families", "skills", "preferred_stack", "locations", "remote", "work_rights", "salary_floor",
-    "part_time_floor", "spoken_languages", "protected_category", "driving_licence",
-    "own_car", "shifts_ok", "travel_ok",
+    "part_time_floor", "day_rate_floor", "excluded_primary_stack", "excluded_families", "spoken_languages",
+    "protected_category", "driving_licence", "own_car", "shifts_ok", "travel_ok",
 )  # fmt: skip
 
 
@@ -498,7 +548,11 @@ def _preferred_stack(values: list[str]) -> list[str]:
     return ids
 
 
-SKILL_LISTS = {"skills": _skill_ids, "preferred_stack": _preferred_stack}
+SKILL_LISTS = {
+    "skills": _skill_ids,
+    "preferred_stack": _preferred_stack,
+    "excluded_primary_stack": _skill_ids,
+}
 
 
 def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
@@ -542,7 +596,7 @@ def _check_scopes(refs: list[str]) -> None:
 
 
 def _known_values(name: str, conn: sqlite3.Connection) -> set[str] | None:
-    if name == "role_families":
+    if name in ("role_families", "excluded_families"):
         return {family.id for family in all_families(taxonomy_packs(conn))}
     if name in ("sources.enabled", "sources.disabled", "sources.rate_limits"):
         return set(discover_sources())

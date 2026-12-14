@@ -8,16 +8,16 @@ from typing import get_args
 
 import pytest
 from mcp import Client
+from support.rules import floors, rules
+from support.rules import judge as make_judge
 
 import wwft
 from wwft import db, embeddings, messages, pipeline, scoring, search
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
-from wwft.eligibility import hiring_places
-from wwft.extraction.models import ContractType
+from wwft.extraction.models import ContractType, Extraction, Salary
 from wwft.messages import Message, t
 from wwft.packs import Seniority
 from wwft.paths import resolve_paths
-from wwft.search import Judge
 from wwft.server import ALWAYS_ALLOWED, SETUP_REQUIRED, build_server
 from wwft.settings import ALIASES, DECLARED, NO_DEFAULT, SETTINGS
 
@@ -164,8 +164,12 @@ def test_declared_defaults_are_the_ones_from_before_c0():
     }  # fmt: skip
     lane_e = {"verify.top_n": 20, "min_verification": "unverifiable", "verify.max_age_days": 60}
     lane_g = {"preferred_stack": None}  # optional, so setup does not ask for it
+    lane_f = {
+        "day_rate_floor": None, "excluded_seniority": [], "excluded_contract_type": [],
+        "excluded_primary_stack": [], "excluded_families": [], "filters.hide_ad_languages": [],
+    }  # fmt: skip
     defaults = {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT}
-    assert defaults == before | c0b | lane_e | lane_g
+    assert defaults == before | c0b | lane_e | lane_g | lane_f
     assert "freelance_floor" not in SETTINGS  # R4
     assert SETTINGS["sources.max_wait_seconds"].default == 2.0
     assert SETTINGS["search.page_cache_minutes"].default == 30
@@ -309,14 +313,14 @@ def test_a_stage_registers_once_and_only_by_a_known_name(monkeypatch):
 
 
 def test_the_salary_floor_reason_keeps_its_text_and_gets_its_enum_code():
-    judge = Judge(
-        SearchFilters(salary_min=50000), [], [], hiring_places([], {}), None, set(), date.today(), None
-    )
+    floor = rules(floors=floors(salary={"amount": 50000, "currency": "EUR"}))
+    judge = make_judge(SearchFilters(), rules=floor)
+    pay = Salary(quote="RAL 40.000", confidence=0.9, max=40000, currency="EUR", period="year", ral=True)
     job = _row_job(1) | {
-        "remote": "onsite", "salary_max": 40000, "currency": "EUR", "disagree": [], "posted_at": None,
+        "remote": "onsite", "disagree": [], "posted_at": None, "extraction": Extraction(salary=pay),
     }  # fmt: skip
     reason, _ = judge.verdict(job)
-    assert (reason.code, reason.render()) == ("job.below_salary_floor", "below your salary floor")
+    assert (reason.code, reason.general()) == ("job.below_salary_floor", "below your salary floor")
     assert ReasonCode.BELOW_SALARY_FLOOR.value == reason.code.removeprefix("job.")
 
 

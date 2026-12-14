@@ -1,3 +1,4 @@
+from collections import Counter
 from typing import get_args
 
 import pytest
@@ -5,6 +6,8 @@ from support.labelled import PUBLIC, SCALARS, evaluate, job_of, load, report
 
 from wwft.extraction import extract, listing_text
 from wwft.extraction.models import ContractType
+from wwft.hard_filters import MEASURED_CONTRACT_TYPES, MEASURED_SENIORITY
+from wwft.packs import Seniority
 
 # field: (precision target, recall floor, fewest said, fewest labelled). The floor sits below the measured
 # recall so a field that goes silent fails, not a tuning step.
@@ -94,6 +97,16 @@ def test_each_measured_contract_value_reaches_the_target(scored, capsys):
     with capsys.disabled():
         print(f"\ncontract values measured: {', '.join(measured)}")
     assert {"permanent", "fixed_term", "employee"} <= set(measured)
+    assert set(MEASURED_CONTRACT_TYPES) <= set(measured), "a contract filter would act on an unmeasured value"
+
+
+def test_the_seniority_filter_acts_only_on_measured_levels(scored):
+    """A level is measured with 5 labels (T10, 13 Dec); the field's precision target holds overall."""
+    _, records, counts, _ = scored
+    labels = Counter(record["labels"]["seniority_stated"]["value"] for record in records)
+    measured = {level for level in get_args(Seniority) if labels[level] >= CONTRACT_VALUE_MINIMUM}
+    assert counts["seniority_stated"].precision >= TARGETS["seniority_stated"][0]
+    assert set(MEASURED_SENIORITY) <= measured, "the seniority filter would act on an unmeasured level"
 
 
 def test_contract_values_score_one_by_one():

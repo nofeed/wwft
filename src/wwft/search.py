@@ -21,6 +21,7 @@ from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
 from wwft.employers import Employer, ats_listings, employer_stage
 from wwft.extraction.stage import extract_stage
+from wwft.hard_filters import Rules
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
 from wwft.onboarding import prefill_skills
@@ -320,6 +321,7 @@ class Judge:
     skills: set[str]
     today: date
     commute: Commute | None  # with it, a job within your commute is not outside your locations
+    rules: Rules
     respect_regions: bool = True  # off: a restricted region is shown, still flagged when unrecognised
 
     def verdict(self, job: dict[str, Any]) -> tuple[Message | None, list[Message]]:
@@ -336,7 +338,7 @@ class Judge:
             self._stack,
             self._work_mode,
             self._location,
-            self._salary,
+            *self.rules.checks(),
             self._age,
         )
         for check in checks:
@@ -386,9 +388,11 @@ class Judge:
         return Message.of("job.no_query_match", "does not match the query")
 
     def _family(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        hits = {family_id for _, family_id, _ in family_hits(job["title"], self.families)}
+        if hits and hits <= with_subfamilies(self.rules.excluded_families, self.families):
+            return Message.of("job.excluded_role_family", "a role family you excluded")
         if not self.filters.role_families:
             return None
-        hits = {family_id for _, family_id, _ in family_hits(job["title"], self.families)}
         wanted = with_subfamilies(self.filters.role_families, self.families)
         if hits & wanted:
             return None
@@ -428,19 +432,6 @@ class Judge:
         )
         near = self.commute is not None and self.commute.reaches(job["location"])
         return None if named or near else Message.of("job.outside_locations", "outside your locations")
-
-    def _salary(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
-        top = job["salary_max"] or job["salary_min"]
-        # Pay with no ad text around it has no stated unit: shown raw, never compared.
-        if (
-            not job["description"]
-            or self.filters.salary_min is None
-            or top is None
-            or job["currency"] != self.filters.currency
-        ):
-            return None
-        below = top < self.filters.salary_min
-        return Message.of("job.below_salary_floor", "below your salary floor") if below else None
 
     def _age(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         days = self.filters.posted_within_days
@@ -651,6 +642,7 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
         set(current(store.conn, "skills") or []),
         date.today(),
         commute(store.conn, filters.locations, packs),
+        Rules.load(store.conn, filters),
         current(store.conn, "remote.respect_region_restrictions"),
     )
 
