@@ -207,6 +207,19 @@ class ReservedWords(BaseModel):
     article: list[NonEmpty] = Field(default_factory=list)
 
 
+class ComplianceWords(BaseModel):
+    """The words extraction reads wording an ad may not lawfully use by, matched literally (finding 19)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Before an age in years: the ad sets an age limit ("età massima").
+    age_limit: list[NonEmpty] = Field(default_factory=list)
+    appearance: list[NonEmpty] = Field(default_factory=list)
+    photo: list[NonEmpty] = Field(default_factory=list)
+    current_salary: list[NonEmpty] = Field(default_factory=list)
+    asks_candidate_to_pay: list[NonEmpty] = Field(default_factory=list)
+
+
 class PageWords(BaseModel):
     """The words the page check reads a job page by, matched literally."""
 
@@ -353,6 +366,7 @@ class MarketPack(BaseModel):
     generic_name_words: list[NonEmpty] = Field(default_factory=list)
     agency_words: AgencyWords = Field(default_factory=AgencyWords)
     reserved_words: ReservedWords = Field(default_factory=ReservedWords)
+    compliance_words: ComplianceWords = Field(default_factory=ComplianceWords)
     page_words: PageWords = Field(default_factory=PageWords)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
     # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
@@ -452,7 +466,8 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",
-        "contract_words", "resume_words", "agency_words", "reserved_words", "page_words", "area_phrases",
+        "contract_words", "resume_words", "agency_words", "reserved_words", "compliance_words", "page_words",
+        "area_phrases",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {name: union_words(getattr(base, name), getattr(extra, name)) for name in word_models}

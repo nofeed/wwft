@@ -742,6 +742,31 @@
     "preference": ["preferenziale", "valutate con interesse", "valutati con interesse", "903/77", "903/1977"],
     "article": ["art.", "art", "articolo"]
   },
+  "compliance_words": {
+    "age_limit": [
+      "età", "eta'", "under", "max", "max.", "massimo", "massima", "non oltre i", "non superiore ai",
+      "inferiore ai"
+    ],
+    "appearance": ["bella presenza", "gradevole presenza", "presenza gradevole", "bell'aspetto", "aspetto gradevole"],
+    "photo": [
+      "cv con foto", "cv con fotografia", "curriculum con foto", "curriculum con fotografia",
+      "curriculum vitae con foto", "curriculum vitae con fotografia", "cv corredato di foto",
+      "cv corredato da foto", "cv corredato di fotografia", "cv completo di foto", "cv munito di foto",
+      "allegare foto", "allegare una foto", "allegando foto", "foto allegata", "foto in allegato",
+      "fotografia allegata", "foto a figura intera"
+    ],
+    "current_salary": [
+      "ral attuale", "attuale ral", "retribuzione attuale", "attuale retribuzione", "stipendio attuale",
+      "attuale stipendio", "compenso attuale", "pacchetto retributivo attuale", "retribuzione percepita",
+      "ral percepita", "current salary", "current compensation", "salary history"
+    ],
+    "asks_candidate_to_pay": [
+      "quota di iscrizione", "quota d'iscrizione", "quota di adesione", "quota di partecipazione",
+      "costo di iscrizione", "contributo di iscrizione", "a carico del candidato", "a carico della candidata",
+      "a carico dei candidati", "versamento iniziale", "investimento iniziale", "registration fee",
+      "application fee"
+    ]
+  },
   "page_words": {
     "apply": ["candidati", "candidatura", "invia il cv", "invia il tuo cv", "candidati ora"],
     "closed": [

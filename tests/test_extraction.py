@@ -1770,3 +1770,46 @@ def test_one_reserved_mention_beats_an_open_also_one():
         "Posizione aperta anche alle categorie protette.\nRequisiti: iscrizione alle categorie protette."
     )
     assert run(description).reserved_category.value == "l68"
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("Requisiti: età massima 29 anni.", [("age_limit", "Requisiti: età massima 29 anni")]),
+        ("Età compresa tra i 20 e i 35 anni", [("age_limit", "Età compresa tra i 20 e i 35 anni")]),
+        ("Si richiede: max 35 anni, patente B", [("age_limit", "Si richiede: max 35 anni, patente B")]),
+        ("Cerchiamo persone di bella presenza", [("appearance", "Cerchiamo persone di bella presenza")]),
+        (
+            "E' espressamente richiesto l'invio del CV con fotografia allegata.",
+            [("photo", "E' espressamente richiesto l'invio del CV con fotografia allegata")],
+        ),
+        (
+            "Indicare la RAL attuale e desiderata.",
+            [("current_salary", "Indicare la RAL attuale e desiderata")],
+        ),
+        (
+            "Bella presenza; è prevista una quota di iscrizione al corso.",
+            [
+                ("appearance", "Bella presenza"),
+                ("asks_candidate_to_pay", "è prevista una quota di iscrizione al corso"),
+            ],
+        ),
+    ],
+)
+def test_wording_that_may_not_comply_is_quoted(description, expected):
+    assert [(issue.value, issue.quote) for issue in run(description, "Barista").compliance] == expected
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Contratto di apprendistato. Età massima 29 anni.",
+        "Esperienza di massimo 10 anni di esperienza nel ruolo.",
+        "Età minima 18 anni.",
+        "L'annuncio è rivolto a persone di tutte le età e nazionalità (ex L. 903/77).",
+        "Non è richiesto il CV con foto.",
+        "Una forte presenza sul territorio nazionale.",
+    ],
+)
+def test_apprenticeship_ages_experience_and_equal_opportunity_lines_are_no_compliance_issue(description):
+    assert run(description, "Barista").compliance == []

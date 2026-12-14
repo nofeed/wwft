@@ -146,15 +146,16 @@ def _entries(found: Extraction, labels: dict[str, Any], name: str) -> tuple[dict
     )
 
 
-def _score_contracts(
-    counts: dict[str, Counts], record_id: str, found: Extraction, labels: dict[str, Any]
+def _score_values(
+    counts: dict[str, Counts], name: str, record_id: str, found: Extraction, labels: dict[str, Any]
 ) -> None:
-    """Per contract value: found or not, overall and for each value alone."""
-    said = {contract.value for contract in found.contract_type}
-    label = {entry["value"] for entry in labels["contract_type"]}
+    """Per value of a list field: found or not, overall and for each value alone. A record without the
+    label (compliance, T19) states none."""
+    said = {item.value for item in getattr(found, name)}
+    label = {entry["value"] for entry in labels.get(name, [])}
     for value in sorted(said | label):
-        for name in ("contract_type", f"contract_type.{value}"):
-            counts[name].add(record_id, value if value in said else None, value if value in label else None)
+        for key in (name, f"{name}.{value}"):
+            counts[key].add(record_id, value if value in said else None, value if value in label else None)
 
 
 def _score_entries(
@@ -183,7 +184,8 @@ def evaluate(records: list[dict[str, Any]]) -> tuple[dict[str, Counts], float]:
     for record, result in zip(records, found, strict=True):
         for name in SCALARS:
             counts[name].add(record["id"], _said(name, result), _labelled(name, record["labels"]))
-        _score_contracts(counts, record["id"], result, record["labels"])
+        for name in ("contract_type", "compliance"):
+            _score_values(counts, name, record["id"], result, record["labels"])
         for name in PAY_DETAILS:
             said, label = _said_detail(name, result), _labelled_detail(name, record["labels"]["salary"])
             counts[name].add(record["id"], said, label)

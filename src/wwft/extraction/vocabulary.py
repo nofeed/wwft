@@ -14,6 +14,7 @@ from typing import NamedTuple
 from wwft.languages import LANGUAGES
 from wwft.packs import (
     AgencyWords,
+    ComplianceWords,
     ContractWords,
     LanguageWords,
     ProfileWords,
@@ -73,6 +74,7 @@ class Vocabulary(NamedTuple):
     resume: ResumeWords
     agency: AgencyWords
     reserved: ReservedWords
+    compliance: ComplianceWords
     optional_words: str
     optional: re.Pattern[str]
     required_words: str
@@ -110,6 +112,7 @@ def vocabulary() -> Vocabulary:
         resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
         agency=union_words(AgencyWords(), *(pack.agency_words for pack in packs)),
         reserved=union_words(ReservedWords(), *(pack.reserved_words for pack in packs)),
+        compliance=union_words(ComplianceWords(), *(pack.compliance_words for pack in packs)),
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",

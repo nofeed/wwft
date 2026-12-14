@@ -467,6 +467,20 @@ def test_a_reserved_post_is_flagged_never_set_aside(value, flags):
     assert _judged(_judge(SearchFilters()), job) == (None, flags)
 
 
+@pytest.mark.parametrize(
+    ("value", "flag"),
+    [
+        ("photo", 'may not comply with Italian employment law: "CV con foto"'),
+        ("asks_candidate_to_pay", 'asks the candidate to pay, a common sign of a scam: "CV con foto"'),
+    ],
+)
+def test_a_compliance_issue_is_flagged_never_set_aside(value, flag):
+    issue = Extraction(compliance=[Stated(value=value, quote="CV con foto", confidence=0.9)])
+    job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "disagree": [], "listings": [],
+           "salary_min": None, "salary_max": None, "description": "x", "extraction": issue}  # fmt: skip
+    assert _judged(_judge(SearchFilters()), job) == (None, [flag])
+
+
 def test_age_and_work_mode_checks():
     judge = _judge(SearchFilters(posted_within_days=7, remote="hybrid"))
     today = date.today().isoformat()

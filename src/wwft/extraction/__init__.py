@@ -3,9 +3,20 @@
 from collections.abc import Mapping
 from typing import Any
 
-from wwft.extraction import agency, contract, employer, profile, requirements, reserved, spoken, vocabulary
+from wwft.extraction import (
+    agency,
+    compliance,
+    contract,
+    employer,
+    profile,
+    requirements,
+    reserved,
+    spoken,
+    vocabulary,
+)
 from wwft.extraction import salary as pay
 from wwft.extraction.agency import agency_signals
+from wwft.extraction.compliance import compliance_issues
 from wwft.extraction.contract import contract_type, conversion_prospect, hours_per_week, working_time
 from wwft.extraction.employer import employer_and_agency
 from wwft.extraction.language import ad_language
@@ -36,6 +47,7 @@ def clear_caches() -> None:
         employer._pack_words,
         pay._patterns,
         reserved._patterns,
+        compliance._patterns,
     ):
         cached.cache_clear()
 
@@ -89,6 +101,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
     years = experience(text)
     found = skills(title, description, company)
     pay, target = salary(_with(text, _pay_line(job)), pay_country(job))
+    contracts = contract_type(text)
     return Extraction(
         salary=pay,
         target_pay=target,
@@ -96,7 +109,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         seniority_inferred=seniority_inferred(title, text, company, years),
         min_experience_years=min_experience_years(years),
         ad_language=ad_language(description),
-        contract_type=contract_type(text),
+        contract_type=contracts,
         working_time=working_time(text),
         hours_per_week=hours_per_week(text),
         conversion_prospect=conversion_prospect(text),
@@ -108,4 +121,5 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         spoken_languages=spoken_languages(text),
         primary_stack=primary_stack(found, title, company),
         region_restriction=region_restriction(text),
+        compliance=compliance_issues(text, contracts),
     )

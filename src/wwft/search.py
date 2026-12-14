@@ -340,6 +340,7 @@ class Judge:
             self._salary,
             self._age,
             self._reserved,
+            self._compliance,
         )
         for check in checks:
             reason = check(job, flags)
@@ -460,6 +461,23 @@ class Judge:
                     "job.reserved_category_unknown",
                     "reserved for the protected categories (L. 68/99)",
                     found.quote,
+                )
+            )
+        return None
+
+    def _compliance(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """Flags only (finding 19)."""
+        for issue in job["extraction"].compliance:
+            pays = issue.value == "asks_candidate_to_pay"
+            flags.append(
+                Message.of(
+                    "job.asks_candidate_to_pay",
+                    "asks the candidate to pay, a common sign of a scam",
+                    issue.quote,
+                )
+                if pays
+                else Message.of(
+                    "job.may_not_comply", "may not comply with Italian employment law", issue.quote
                 )
             )
         return None

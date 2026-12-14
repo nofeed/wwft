@@ -5,7 +5,7 @@ from typing import get_args
 
 import pytest
 
-from wwft.extraction.models import ContractType, ReservedCategory
+from wwft.extraction.models import Compliance, ContractType, ReservedCategory
 
 DIR = Path(__file__).parent / "fixtures" / "labelled"
 PUBLIC = DIR / "listings.jsonl"
@@ -24,6 +24,8 @@ CONTRACT_TYPES = set(get_args(ContractType))
 # ad states it.
 OPTIONAL = {"working_time", "reserved_category"}
 RESERVED = set(get_args(ReservedCategory))
+# A list only the records with a compliance issue label (T19).
+COMPLIANCE = set(get_args(Compliance))
 CEFR = {"A1", "A2", "B1", "B2", "C1", "C2"}
 SALARY = {
     "min", "max", "currency", "period", "ral", "includes_variable", "pay_basis", "pay_basis_assumed",
@@ -63,6 +65,7 @@ def quotes(record: dict) -> list[tuple[str, str | None]]:
     found = [(f, labels[f]["quote"]) for f in scalars(labels) if labels[f]["value"] != "unknown"]
     found += [("seniority_inferred", q) for q in labels["seniority_inferred"]["quotes"]]
     found += [("contract_type", item["quote"]) for item in labels["contract_type"]]
+    found += [("compliance", item["quote"]) for item in labels.get("compliance", [])]
     found += [("skills", item["quote"]) for item in labels["skills"]]
     found += [("spoken_languages", item["quote"]) for item in labels["spoken_languages"]]
     found += [("sources_disagree", q) for item in labels["sources_disagree"] for q in item["quotes"]]
@@ -111,7 +114,9 @@ def test_no_personal_name_in_public_urls(records: list[dict]) -> None:
 def test_schema(any_records: list[dict]) -> None:
     for record in any_records:
         labels = record["labels"]
-        assert FIELDS <= set(labels) <= FIELDS | OPTIONAL, record["id"]
+        assert FIELDS <= set(labels) <= FIELDS | OPTIONAL | {"compliance"}, record["id"]
+        for issue in labels.get("compliance", []):
+            assert set(issue) == {"value", "quote"} and issue["value"] in COMPLIANCE, record["id"]
         if "reserved_category" in labels:
             assert labels["reserved_category"]["value"] in RESERVED, record["id"]
         for contract in labels["contract_type"]:
