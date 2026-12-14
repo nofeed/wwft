@@ -194,7 +194,7 @@ def _patterns() -> _Patterns:
         freelance=re.compile(rf"(?<!\w)(?:{_FREELANCE}|{any_of(pay.freelance)})(?!\w)", re.I),
         label=re.compile(rf"(?<!\w)(?:{any_of(pay.labels)})(?!\w)", re.I),
         payments={n: re.compile(rf"(?<!\w)(?:{any_of(words)})", re.I) for n, words in pay.payments.items()},
-        part_time_pay=re.compile(rf"(?<!\w)(?:{any_of(pay.part_time_pay)})(?!\w)", re.I),
+        part_time_pay=re.compile(rf"(?<!\w)(?:{_part_time_words(pay.part_time_pay)})(?!\w)", re.I),
         conventions={pack.country: pack.salary for pack in packs if pack.salary},
         packs=packs,
     )
@@ -412,6 +412,10 @@ def pay_country(job: Mapping[str, Any]) -> str | None:
         named = markets_for([place for place in (job.get("location") or "").split(" · ") if place], packs)
         countries = {pack.country for pack in packs if pack.id in named}
     return countries.pop() if len(countries) == 1 else None
+
+
+def _part_time_words(words: list[str]) -> str:
+    return any_of(words).replace(r"\ ", r"[\s-]+").replace(re.escape("{hours}"), r"\d+")
 
 
 def _part_time_pay(text: str) -> Quoted | None:

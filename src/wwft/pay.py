@@ -31,7 +31,7 @@ class Compared:
     floor: float
     day_rate: bool
     notes: tuple[str, ...]  # how the figure was read: assumed gross, annualised, pro-rated
-    derived: bool  # read through payments, hours or part-time wording: below the floor only flags (R2)
+    derived: bool  # scaled by payments, hours or part-time wording: below the floor only flags (R2)
 
     @property
     def below_top(self) -> bool:
@@ -78,9 +78,9 @@ def compare(extraction: "Extraction", floors: Floors) -> Compared | NotCompared 
     if isinstance(reading, NotCompared):
         return reading
     worded = extraction.working_time is not None and extraction.working_time.value == "part_time"
-    if not worded and (hours is None or hours >= FULL_TIME_HOURS):
+    if not worded and (hours is None or hours >= FULL_TIME_HOURS):  # else part time, worded or by its hours
         return _against(pay, floors.salary, floors, reading)
-    if worded and pay.period == "year" and pay.part_time_pay is None:
+    if pay.period == "year" and pay.part_time_pay is None:
         # A part-time ad's RAL is its full-time equivalent unless it says it is the part-time pay.
         note = t("pay.full_time_equivalent", "a part-time ad's RAL, read as full time")
         return _against(pay, floors.salary, floors, reading._replace(notes=(*reading.notes, note)))
@@ -118,8 +118,7 @@ def _yearly(pay: "Salary", hours: float | None) -> Reading | NotCompared:
         note = t("pay.annual_hours", "annualised from {hours:g} hours a week", hours=hours)
         return Reading(hours * WEEKS_A_YEAR, (note,), True)
     if pay.period == "year" and hours is not None and hours > FULL_TIME_HOURS:
-        note = t("pay.long_week", "for {hours:g} hours a week", hours=hours)
-        return Reading(1.0, (*assumed, note), True)
+        assumed = (*assumed, t("pay.long_week", "for {hours:g} hours a week", hours=hours))
     if pay.period == "year":
         return Reading(1.0, assumed, False)
     payments = pay.payments_per_year
