@@ -125,8 +125,11 @@ applies those locally; the response lists them as approximate).
 
 Jobs are tagged on-site, hybrid or remote from the source's own field, or else from explicit wording
 in the ad ("full remote", "da remoto", "smart working", "ibrido"...), kept with every matched phrase as
-evidence; otherwise `unknown`. When an ad says both, hybrid wins ("ibrida, 2 giorni da remoto"), unless
-the hybrid words are part of a remote phrase ("full smart working"). Changing `work_mode.phrases`
+evidence; otherwise `unknown`. A remote word ("smart working", "da remoto") is hybrid when a share
+sits within 5 words of it in its sentence ("2 giorni", "3 su 5", "parziale", "50%"), else remote;
+after a negation ("non è previsto lo smart working") it says nothing. When an ad says both, hybrid wins
+("ibrida, 2 giorni da remoto"), unless the hybrid words are part of a remote phrase ("5 giorni su 5").
+Changing `work_mode.phrases`
 re-tags the jobs already stored and says how many changed. Salaries are only ever the ones the ad
 states, yearly: Adzuna's own salary estimates and hourly or monthly ranges are dropped.
 
@@ -139,6 +142,8 @@ Lombardia" are one place.
 Ads that may not comply with employment law (an age limit outside apprenticeship, "bella presenza",
 "CV con foto", a request for your current pay) and ads that ask you to pay are flagged, never set aside.
 Known limit: like the protected-category flag, these flags show only on jobs a filter has not set aside.
+A negation reaches at most four words and stops at punctuation (. , ; : ? ! •), so "You will not,
+however, need to be based in the EU" is read as a region restriction (known limit).
 
 Not covered in 0.1.0: public-sector jobs. Public competitions (concorsi pubblici on inPA or in the
 Gazzetta Ufficiale) are not searched; an inPA source may follow after a check of its terms.

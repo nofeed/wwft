@@ -32,6 +32,7 @@ _OPTIONAL_WORDS = (
 _REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
 _NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
 CLAUSE_END = re.compile(r"[.;\n•?!]|\s-\s")
+_NEGATION_END = re.compile(rf"{CLAUSE_END.pattern}|[,:]")  # a negator's reach also ends at a comma or colon
 NEGATION_REACH = 80
 NEGATION_WORDS = 4  # a negator reaches this many words ahead, within its clause
 _WORD = r"[\w'’]+"
@@ -144,7 +145,7 @@ def vocabulary() -> Vocabulary:
 
 def negator_before(text: str, start: int) -> re.Match[str] | None:
     """The nearest negator ("not", "non", "escluso") at most NEGATION_WORDS words before a position, or one
-    that negates only the next word ("senza") right before it, past an article; in its clause (CLAUSE_END).
+    that negates only the next word ("senza") right before it, past an article; in its clause (_NEGATION_END).
     The window starts at a word boundary, so a word cut by it is no negator."""
     found = vocabulary().negation.search(text, max(0, start - NEGATION_REACH), start)
-    return None if found is None or CLAUSE_END.search(found["rest"]) else found
+    return None if found is None or _NEGATION_END.search(found["rest"]) else found

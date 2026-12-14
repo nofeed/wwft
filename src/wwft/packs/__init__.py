@@ -124,6 +124,14 @@ class WorkModePhrases(BaseModel):
 
     remote: list[NonEmpty] = Field(default_factory=list)
     hybrid: list[NonEmpty] = Field(default_factory=list)
+    # Remote words: hybrid when a share sits a few words away in their sentence, else remote. A share is a
+    # count ("2", count_words) before day_words or out_of ("3 su 5"), a share word ("parziale") or a
+    # percentage under 100.
+    partial_remote: list[NonEmpty] = Field(default_factory=list)
+    count_words: list[NonEmpty] = Field(default_factory=list)
+    day_words: list[NonEmpty] = Field(default_factory=list)
+    out_of: list[NonEmpty] = Field(default_factory=list)
+    share_words: list[NonEmpty] = Field(default_factory=list)
 
 
 SalaryPeriod = Literal["year", "month", "day", "hour"]
@@ -295,8 +303,10 @@ class ProfileWords(BaseModel):
     evidence: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     # Duty wording, read only in the duties and requirements parts ("coordinando una squadra di").
     duties: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
-    # What comes before the level of whom the job reports to ("a riporto di").
+    # Reporting phrases and prepositions before a boss's level, not the job's ("a riporto di", "alla").
     reporting: list[NonEmpty] = Field(default_factory=list)
+    # What comes up to two words before an entry phrase when first-timers are only welcome too ("anche").
+    welcome_too: list[NonEmpty] = Field(default_factory=list)
     # Title phrases holding a level word that names no level ("quadro elettrico"), and assistant nouns: an
     # assistant's title states no level.
     not_levels: list[NonEmpty] = Field(default_factory=list)

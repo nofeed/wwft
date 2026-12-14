@@ -88,6 +88,7 @@ def test_a_job_in_sesto_san_giovanni_is_in_the_milan_area(italy_places, location
         ("Remote, Milano", ("Milano", "municipality", ["MI"])),
         ("Milano (Ibrido)", ("Milano", "municipality", ["MI"])),
         ("Da remoto / Sesto San Giovanni", ("Sesto San Giovanni", "municipality", ["MI"])),
+        ("Smart working - Milano", ("Milano", "municipality", ["MI"])),
     ],
 )
 def test_names_areas_and_provinces(italy_places, location, expected):

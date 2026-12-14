@@ -114,11 +114,20 @@ def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
      ("Director’s Assistant", None), ("PA to the Chief Operating Officer", None),
      ("Vice Direttore Generale", "executive"), ("Vicedirettore Generale", "executive"),
      ("Direttore Punto Vendita", None), ("Direttore di sala", None), ("Secretary to the Director", None),
-     ("Senior Executive Assistant", None), ("Assistente dell'Amministratore Delegato", None),
-     ("Segretario Junior", None), ("EA to CEO", None), ("Neolaureati in Economia", "entry"),
+     ("Senior Executive Assistant", "senior"), ("Assistente dell'Amministratore Delegato", None),
+     ("Segretario Junior", "junior"), ("EA to CEO", None), ("Neolaureati in Economia", "entry"),
      ("Reporting to Head of Engineering - Senior Developer", "senior"),
-     ("Senior Developer to the Director", "director"), ("Contabile Senior a riporto di Direttore", "senior"),
-     ("Impiegato Junior, riporta a Dirigente", "junior")],
+     ("Senior Developer to the Director", "senior"), ("Contabile Senior a riporto di Direttore", "senior"),
+     ("Impiegato Junior, riporta a Dirigente", "junior"), ("Junior Analyst for the Head of Sales", "junior"),
+     ("Contabile Senior al Direttore", "senior"), ("Impiegata Senior alla Direttrice", "senior"),
+     ("Analista Senior del Direttore", "senior"), ("Contabile Junior della Direttrice", "junior"),
+     ("Head of Sales", "director"), ("Direttore del personale", "director"),
+     ("Impiegato alla Prima Esperienza", "entry"), ("Junior Customer Operations Assistant", "junior"),
+     ("Executive Assistant", None), ("Assistant to the CEO", None),
+     ("Impiegato anche prima esperienza", "junior"),
+     ("Contabile Senior dell'Amministratore Delegato", "senior"),
+     ("Impiegata Senior all'Amministratore Delegato", "senior"), ("Lead Assistant", None),
+     ("Analyst to the Senior Partner", None), ("Developer for the Junior Team", "junior")],
 )  # fmt: skip
 def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     found = run("", title).seniority_stated
@@ -142,6 +151,12 @@ def test_a_level_label_opens_a_line(text, level):
     assert (found.value if found else None) == level
 
 
+@pytest.mark.parametrize(("text", "level"), [("Level: Director", None), ("Livello: Senior", "senior")])
+def test_an_assistants_level_label_states_only_its_own_grade(text, level):
+    found = run(text, "Executive Assistant").seniority_stated
+    assert (found.value if found else None) == level
+
+
 @pytest.mark.parametrize(
     ("title", "description", "level"),
     [("Capo Turno Pressofusione", "", "lead"), ("Coordinatrice di sala", "", "lead"),
@@ -151,7 +166,7 @@ def test_a_level_label_opens_a_line(text, level):
      ("Addetto vendite", "Sarai responsabile di gestire il punto vendita.", None),
      ("Engineer", "Responsibilities\n- Mentor more junior engineers.", "senior"),
      ("Engineer", "Access to learning resources and mentorship.", None),
-     ("Commerciale", "Valutiamo anche candidati alla prima esperienza.", "entry"),
+     ("Commerciale", "Valutiamo anche candidati alla prima esperienza.", "junior"),
      ("Trade Marketing Manager", "Una prima esperienza di gestione di un team.", None),
      ("Team Leader Customer Care", "", "lead"), ("Team-Lead Support", "", "lead"), ("Shift Lead", "", "lead"),
      ("Capi Reparto Montaggio", "", "lead"), ("Capo-reparto", "", "lead"),
@@ -192,7 +207,29 @@ def test_inferred_seniority_quotes_every_evidence_that_agrees():
     assert found and found.value == "senior"
     assert found.quotes == ["Mentor others", "- 5+ years of experience in backend work"]
     in_title = run("", "Impiegato anche prima esperienza").seniority_inferred
-    assert in_title and in_title.value == "entry"
+    assert in_title and in_title.value == "junior"
+
+
+@pytest.mark.parametrize(
+    ("description", "level", "quote"),
+    [("Il ruolo è aperto anche alla prima esperienza.", "junior", "anche alla prima esperienza"),
+     ("Valutiamo anche neolaureati in Economia.", "junior", "anche neolaureati"),
+     ("Aperto anche senza esperienza precedente.", "junior", "anche senza esperienza"),
+     ("Aperto anche a neolaureati.", "junior", "anche a neolaureati"),
+     ("Valutiamo anche candidati senza esperienza.", "junior", "anche candidati senza esperienza"),
+     ("Cerchiamo candidati senza esperienza.", "entry", "senza esperienza"),
+     ("Valutiamo anche due candidati alla prima esperienza.", "junior",
+      "anche due candidati alla prima esperienza"),
+     ("Valutiamo anche tre bravi candidati alla prima esperienza.", "entry", "alla prima esperienza"),
+     ("Cerchiamo neolaureati, anche alla prima esperienza.", "entry", "neolaureati"),
+     ("Aperto anche alla prima esperienza; ideale per neolaureati.", "entry", "neolaureati"),
+     ("Valutiamo anche candidati senza esperienza. Cerchiamo neolaureati.", "entry", "neolaureati"),
+     ("Cerchiamo un neolaureato in Economia.", "entry", "neolaureato"),
+     ("Il ruolo è per chi è alla prima esperienza.", "entry", "alla prima esperienza")],
+)  # fmt: skip
+def test_first_timers_welcome_too_suggests_junior_not_entry(description, level, quote):
+    found = run(description, "Commerciale").seniority_inferred
+    assert found and (found.value, found.quotes) == (level, [quote])
 
 
 @pytest.mark.parametrize(
@@ -1911,12 +1948,15 @@ def test_a_negator_cut_by_the_window_start_is_no_negator():
 @pytest.mark.parametrize(
     "text",
     [
+        # Known limit: the comma ends the negator's reach.
         "You will not, however, need to be based in the EU.",
         "Zero esperienza richiesta - must be based in the EU.",
+        "No relocation help: you must be based in the EU.",
+        "No visa sponsorship? You must be based in the EU.",
     ],
 )
-def test_a_negator_reaches_through_commas_not_past_its_clause(text):
-    assert (run(text).region_restriction is None) == text.startswith("You")
+def test_a_negator_stops_at_clause_punctuation(text):
+    assert run(text).region_restriction
 
 
 def test_a_next_word_negator_cancels_only_the_next_word():
