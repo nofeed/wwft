@@ -450,17 +450,9 @@
       ]
     },
     "evidence": {
-      "junior": [
-        "anche alla prima esperienza",
-        "anche prima esperienza",
-        "anche neolaureato",
-        "anche neolaureata",
-        "anche neolaureati",
-        "anche neolaureate",
-        "anche senza esperienza"
-      ],
       "entry": [
         "alla prima esperienza",
+        "senza esperienza",
         "neolaureato",
         "neolaureata",
         "neolaureati",
@@ -484,6 +476,9 @@
       "alla",
       "del",
       "della"
+    ],
+    "welcome_too": [
+      "anche"
     ],
     "not_levels": [
       "quadro elettrico"

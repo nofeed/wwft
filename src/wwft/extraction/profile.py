@@ -95,13 +95,16 @@ def _patterns() -> _Patterns:
     found = vocabulary()
     words = found.profile
     ages = any_of(word for pack in installed_packs() for word in pack.age_words)
-    levels = _by_level(_LEVEL_WORDS, words.levels)
+    entry = f"{_by_level(_LEVEL_WORDS, words.levels)['entry']}|{any_of(words.evidence.get('entry', []))}"
+    # "Anche alla prima esperienza": first-timers are welcome too, so the job is junior (ruling, 14 Dec).
+    welcome = rf"(?:{any_of(words.welcome_too)})\s+(?:[\w']+\s+){{0,2}}?(?:{entry})"
+    levels = _by_level({**_LEVEL_WORDS, "junior": f"{_LEVEL_WORDS['junior']}|{welcome}"}, words.levels)
     roles = _by_level(_ROLE_WORDS, words.roles)
     bosses = "|".join(words for level, words in levels.items() if level not in _EARLY)
     return _Patterns(
         levels=_word(named_groups(levels)),
         roles=_word(named_groups(roles)),
-        evidence=_word(named_groups(_by_level({}, words.evidence))),
+        evidence=_word(named_groups(_by_level({"junior": welcome}, words.evidence))),
         duties=_word(named_groups(_by_level(_DUTY_WORDS, words.duties))),
         not_levels=_word(
             f"{'|'.join(roles.values())}|{any_of(words.not_levels)}|"

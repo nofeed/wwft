@@ -273,6 +273,8 @@ class ProfileWords(BaseModel):
     duties: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     # What comes before the level of whom the job reports to ("a riporto di", "alla").
     reporting: list[NonEmpty] = Field(default_factory=list)
+    # What comes up to two words before an entry phrase when first-timers are only welcome too ("anche").
+    welcome_too: list[NonEmpty] = Field(default_factory=list)
     # Title phrases holding a level word that names no level ("quadro elettrico"), and assistant nouns: an
     # assistant's title states no level.
     not_levels: list[NonEmpty] = Field(default_factory=list)

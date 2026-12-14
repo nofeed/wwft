@@ -122,7 +122,8 @@ def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
      ("Analista Senior del Direttore", "senior"), ("Contabile Junior della Direttrice", "junior"),
      ("Head of Sales", "director"), ("Direttore del personale", "director"),
      ("Impiegato alla Prima Esperienza", "entry"), ("Junior Customer Operations Assistant", "junior"),
-     ("Executive Assistant", None), ("Assistant to the CEO", None)],
+     ("Executive Assistant", None), ("Assistant to the CEO", None),
+     ("Impiegato anche prima esperienza", "junior")],
 )  # fmt: skip
 def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     found = run("", title).seniority_stated
@@ -155,7 +156,7 @@ def test_a_level_label_opens_a_line(text, level):
      ("Addetto vendite", "Sarai responsabile di gestire il punto vendita.", None),
      ("Engineer", "Responsibilities\n- Mentor more junior engineers.", "senior"),
      ("Engineer", "Access to learning resources and mentorship.", None),
-     ("Commerciale", "Valutiamo anche candidati alla prima esperienza.", "entry"),
+     ("Commerciale", "Valutiamo anche candidati alla prima esperienza.", "junior"),
      ("Trade Marketing Manager", "Una prima esperienza di gestione di un team.", None),
      ("Team Leader Customer Care", "", "lead"), ("Team-Lead Support", "", "lead"), ("Shift Lead", "", "lead"),
      ("Capi Reparto Montaggio", "", "lead"), ("Capo-reparto", "", "lead"),
@@ -204,6 +205,9 @@ def test_inferred_seniority_quotes_every_evidence_that_agrees():
     [("Il ruolo è aperto anche alla prima esperienza.", "junior", "anche alla prima esperienza"),
      ("Valutiamo anche neolaureati in Economia.", "junior", "anche neolaureati"),
      ("Aperto anche senza esperienza precedente.", "junior", "anche senza esperienza"),
+     ("Aperto anche a neolaureati.", "junior", "anche a neolaureati"),
+     ("Valutiamo anche candidati senza esperienza.", "junior", "anche candidati senza esperienza"),
+     ("Cerchiamo candidati senza esperienza.", "entry", "senza esperienza"),
      ("Cerchiamo un neolaureato in Economia.", "entry", "neolaureato"),
      ("Il ruolo è per chi è alla prima esperienza.", "entry", "alla prima esperienza")],
 )  # fmt: skip
