@@ -869,8 +869,9 @@
   },
   "title_gender_forms": ["/a", "/essa", "(m/f)", "(m/f/x)", "(m/w/d)", "(h/f)"],
   "generic_titles": [
-    "Impiegato/a amministrativo/a", "Addetto/a vendite", "Magazziniere", "Commesso/a",
-    "Operaio/a generico/a", "Addetto/a alle pulizie"
+    "Impiegato/a amministrativo/a", "Impiegata amministrativa", "Addetto/a vendite", "Addetta vendite",
+    "Addetto/a alle vendite", "Magazziniere", "Magazziniera", "Commesso/a", "Commessa",
+    "Operaio/a generico/a", "Operaia generica", "Addetto/a alle pulizie", "Addetta alle pulizie"
   ],
   "places": [
     {

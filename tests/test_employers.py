@@ -343,6 +343,26 @@ async def test_an_application_at_another_agency_for_a_client_described_alike_is_
     assert [(flag.code, flag.render()) for flag in shown.flags] == (expected if flagged else [])
 
 
+async def test_a_client_described_alike_here_is_a_possible_duplicate_past_one_at_the_agency_elsewhere(
+    in_italy,
+):
+    gi = TrackApplication(
+        company="Gi Group", title="Carrellista", location="Bergamo", applied_at=date(2026, 11, 2)
+    )
+    track(in_italy, gi)
+    first = _adzuna(
+        in_italy, "1", title="Carrellista", company="Adecco", description=CLIENT, location="Milano"
+    )
+    track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
+    other = _adzuna(
+        in_italy, "2", title="Carrellista", company="Gi Group", description=CLIENT, location="Milano"
+    )
+    shown = await _listed(in_italy, other)
+    assert [flag.render() for flag in shown.flags] == [
+        'Possible duplicate: on 3 Nov you applied to "Carrellista" at Adecco'
+    ]
+
+
 @pytest.mark.parametrize(
     ("first_ad", "first_location", "title", "location"),
     [

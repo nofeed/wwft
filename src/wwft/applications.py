@@ -6,7 +6,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Iterator
 from datetime import date, timedelta
-from typing import Any, Literal, get_args
+from typing import Any, Literal, NamedTuple, get_args
 
 from pydantic import BaseModel
 
@@ -19,7 +19,7 @@ from wwft.extraction import company_name
 from wwft.extraction.employer import client_description, employer_and_agency, same_client
 from wwft.messages import Message, t
 from wwft.packs import NonEmpty, installed_packs
-from wwft.packs.localities import Gazetteer
+from wwft.packs.localities import Gazetteer, Locality
 from wwft.pipeline import Candidate
 from wwft.settings import SettingError, Store, active_packs, current
 from wwft.skills import find_skills, taxonomy
@@ -62,22 +62,38 @@ def _stack(title: str) -> frozenset[str]:
     return frozenset(skill for skill in find_skills(title) if taxonomy()[skill].stack)
 
 
-def matchers(conn: sqlite3.Connection) -> tuple[frozenset[str], Gazetteer]:
-    """The legal forms an employer's name drops, and the places a location names."""
-    return legal_forms(active_packs(conn)), Gazetteer(installed_packs())
+class Matchers(NamedTuple):
+    forms: frozenset[str]  # legal forms an employer's name drops
+    places: Gazetteer
+    common: frozenset[frozenset[str]]  # title words too common for a possible-duplicate note (T20)
+
+
+def matchers(conn: sqlite3.Connection) -> Matchers:
+    common = common_titles(conn, jobs.gender_forms(installed_packs()))
+    return Matchers(legal_forms(active_packs(conn)), Gazetteer(installed_packs()), common)
+
+
+def _key(found: Locality) -> str:
+    return f"{normalize(found.name)} ({' '.join(found.provinces)})"  # Castro (BG) is not Castro (LE)
 
 
 def _locality(location: str | None, places: Gazetteer) -> tuple[str, str]:
-    """A location's city key (with its province: Castro (BG) is not Castro (LE)) and its name to show: the
-    municipality the gazetteer finds, else the first part as written, not shown when it names no place."""
+    """A location's city key and its name to show: the place the gazetteer finds, else the first part as
+    written, not shown when it names no place."""
     if found := places.locate(location) if location else None:
-        return f"{normalize(found.name)} ({' '.join(found.provinces)})", found.name
+        return _key(found), found.name
     part = jobs.city_name(location)
     return normalize(part), "" if places.names_no_place(part) else part
 
 
 def city(location: str | None, places: Gazetteer) -> str:
     return _locality(location, places)[0]
+
+
+def _comune(location: str | None, places: Gazetteer) -> str:
+    """The key of the municipality a location names; empty for a region, a country or a work mode."""
+    found = places.locate(location) if location else None
+    return _key(found) if found and found.kind == "municipality" else ""
 
 
 def common_titles(conn: sqlite3.Connection, gender: re.Pattern[str]) -> frozenset[frozenset[str]]:
@@ -115,15 +131,13 @@ class History:
     def __init__(
         self,
         applications: list[dict[str, Any]],
-        matchers: tuple[frozenset[str], Gazetteer],
+        matchers: Matchers,
         gender: re.Pattern[str],
-        common: frozenset[frozenset[str]],
         reapply_after_days: int,
     ) -> None:
-        forms, self.places = matchers
+        forms, self.places, self.common = matchers
         self.forms = forms
         self.gender = gender  # title gender forms (jobs.gender_forms)
-        self.common = common  # common_titles
         self.rejected_since = (date.today() - timedelta(days=reapply_after_days)).isoformat()
         self._titles: dict[str, tuple[frozenset[str], frozenset[str]]] = {}  # per search: words, stack
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
@@ -162,13 +176,13 @@ class History:
     def message(self, job: dict[str, Any]) -> tuple[Message, bool] | None:
         """Why a job matches your history, and whether that sets it aside.
 
-        The same job (or one of its listings), or the same employer, a close title and the same city (a
-        repost), sets it aside; a rejection does only for the same job, within applications.reapply_after_days
-        (T17), else it is a flag. The same employer and title in another or an unknown city is only a flag.
-        The employer is the resolved one or the posted company (C2). A close title of an application with no
-        company, at the agency that posted a job whose client is unknown, or at any agency for a client
-        described alike (T5), in the same known city (T20), is a possible duplicate, unless the job's title is
-        too common (common_titles).
+        The same job (or one of its listings), or the same employer, a close title and the same municipality
+        (a repost), sets it aside; a rejection does only for the same job, within
+        applications.reapply_after_days (T17), else it is a flag. The same employer and title in another or an
+        unknown municipality is only a flag. The employer is the resolved one or the posted company (C2). A
+        close title of an application with no company, at the agency that posted a job whose client is
+        unknown, or at any agency for a client described alike (T5), in the same municipality (T20), is a
+        possible duplicate, unless the job's title is too common (common_titles).
         """
         employer: Employer = job["employer"]
         names = (employer.name, company_name(job)) if employer.name else ()
@@ -181,7 +195,7 @@ class History:
                 return self._rejected(found), True
             return self._applied(found)
         same_role = [app for company in companies for app in self._same_role(job, company)]
-        here = city(job["location"], self.places)
+        here = _comune(job["location"], self.places)
         if found := next(self._in(same_role, here), None):
             return self._applied(found)
         if same_role:
@@ -196,8 +210,8 @@ class History:
         return (self._possible(found), False) if found else None
 
     def _in(self, apps: list[dict[str, Any]], here: str) -> Iterator[dict[str, Any]]:
-        """The applications in city here; none when it is unknown."""
-        return (app for app in apps if here and city(app["location"], self.places) == here)
+        """The applications in municipality here; none when it is unknown."""
+        return (app for app in apps if here and _comune(app["location"], self.places) == here)
 
     def _same_client(self, job: dict[str, Any], agency: str) -> list[dict[str, Any]]:
         """Applications to a post by any agency for a client described alike, with a close title."""
@@ -345,7 +359,7 @@ def find_application(conn: sqlite3.Connection, job_id: int | None, named: dict[s
         row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
         if row:
             return int(row["id"])
-    forms, places = matchers(conn)
+    forms, places, _ = matchers(conn)
     roles = index_roles(load_applications(conn), forms, places)
     found = same_role(roles, application_key(named, forms, places))
     if job_id is not None:

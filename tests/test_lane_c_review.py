@@ -1,4 +1,5 @@
 import time
+from datetime import date, timedelta
 from importlib import import_module
 
 import pytest
@@ -21,9 +22,11 @@ from wwft.settings import SettingError, active_packs, current, set_setting, undo
 from wwft.sources import Job
 from wwft.sources.adzuna import Adzuna
 
+MATCHERS = applications.Matchers(frozenset(), Gazetteer(load_packs(["it"])), frozenset())
+
 
 def _history(apps):
-    return applications.History(apps, (frozenset(), Gazetteer([])), gender_forms([]), frozenset(), 180)
+    return applications.History(apps, MATCHERS, gender_forms([]), 180)
 
 
 def _job(job_id=1, urls=(), **fields):
@@ -126,9 +129,7 @@ def test_similar_titles_ignore_seniority_and_not_stack(first, second, same):
 
 def test_similar_titles_drop_gender_forms():
     assert not _history([]).similar_titles("Dottore/essa", "Dottore")
-    history = applications.History(
-        [], (frozenset(), Gazetteer([])), gender_forms(load_packs(["it"])), frozenset(), 180
-    )
+    history = applications.History([], MATCHERS, gender_forms(load_packs(["it"])), 180)
     assert history.similar_titles("Dottore/essa", "Dottore")
 
 
@@ -284,11 +285,44 @@ async def test_a_title_only_match_in_another_or_an_unknown_city_is_no_possible_d
     assert await _possible(ready, "Rails Developer", location) == []
 
 
-@pytest.mark.parametrize("title", ["Impiegato amministrativo", "Addetto/a vendite", "Magazziniere (m/f)"])
+@pytest.mark.parametrize("location", ["Italia", "Remoto", "Lombardia"])
+async def test_a_place_that_is_no_municipality_on_both_sides_is_no_possible_duplicate(ready, location):
+    rails = TrackApplication(title="Rails Developer", location=location, applied_at="2026-11-03")
+    applications.track(ready, rails)
+    assert await _possible(ready, "Rails Developer", location) == []
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Impiegato amministrativo", "Impiegata amministrativa", "Addetto/a vendite", "Addetta vendite",
+        "Addetto/a alle vendite", "Magazziniere (m/f)", "Magazziniera", "Commessa", "Operaia generica",
+        "Addetta alle pulizie",
+    ],
+)  # fmt: skip
 async def test_a_generic_title_is_no_possible_duplicate(ready, title):
     track = TrackApplication(title=title, location="Milano", applied_at="2026-11-03")
     applications.track(ready, track)
     assert await _possible(ready, title) == []
+
+
+async def test_a_generic_job_title_is_no_possible_duplicate_of_a_close_specific_one(ready):
+    track = TrackApplication(
+        title="Impiegato amministrativo contabile", location="Milano", applied_at="2026-11-03"
+    )
+    applications.track(ready, track)
+    assert await _possible(ready, "Impiegato amministrativo") == []
+    assert await _possible(ready, "Impiegato contabile amministrativo") == ["job.possible_duplicate"]
+
+
+async def test_a_generic_title_at_the_same_employer_is_still_already_applied(ready):
+    acme = TrackApplication(company="Acme", title="Magazziniere", location="Milano", applied_at="2026-11-03")
+    applications.track(ready, acme)
+    here, there = await _stage(
+        ready, [_job(1, title="Magazziniere"), _job(2, title="Magazziniere", location="Roma")]
+    )
+    assert here.set_aside.code == "job.already_applied"
+    assert [flag.code for flag in there.flags] == ["job.applied_same_role_elsewhere"]
 
 
 def _seen(store, title, times, seen_at):
@@ -306,7 +340,7 @@ def _seen(store, title, times, seen_at):
         (10, None, FETCHED, ["job.possible_duplicate"]),
         (11, 11, FETCHED, ["job.possible_duplicate"]),
         (3, 2, FETCHED, []),
-        (11, None, "2026-01-01T00:00:00+00:00", ["job.possible_duplicate"]),
+        (11, None, f"{date.today() - timedelta(days=8)}T00:00:00+00:00", ["job.possible_duplicate"]),
     ],
 )
 async def test_a_title_seen_more_than_generic_title_per_week_times_this_week_is_no_possible_duplicate(
