@@ -8,7 +8,7 @@ from wwft.messages import t
 if TYPE_CHECKING:
     from wwft.extraction.models import Extraction, Salary
 
-FULL_TIME_HOURS = 40  # the week part-time pay is pro-rated to
+FULL_TIME_HOURS = 40  # the week part-time pay is pro-rated to; a stated week this long is full time
 WEEKS_A_YEAR = 52
 SELF_EMPLOYED = frozenset({"freelance_vat", "collaboration"})  # contracts a day rate is quoted for
 
@@ -78,7 +78,7 @@ def compare(extraction: "Extraction", floors: Floors) -> Compared | NotCompared 
     if isinstance(reading, NotCompared):
         return reading
     worded = extraction.working_time is not None and extraction.working_time.value == "part_time"
-    if not worded and (hours is None or hours >= FULL_TIME_HOURS):  # else part time, worded or by its hours
+    if not (worded if hours is None else hours < FULL_TIME_HOURS):  # stated hours outrank the words
         return _against(pay, floors.salary, floors, reading)
     if pay.period == "year" and pay.part_time_pay is None:
         # A part-time ad's RAL is its full-time equivalent unless it says it is the part-time pay.
@@ -164,5 +164,5 @@ def _against(
             )
         )
     low, high = (None if amount is None else amount * reading.scale for amount in (pay.min, pay.max))
-    amount = floor["amount"] * (1 - floors.tolerance_pct / 100)
+    amount = floor["amount"] * (100 - floors.tolerance_pct) / 100
     return Compared(low, high, amount, pay.pay_basis == "day_rate", reading.notes, reading.derived)

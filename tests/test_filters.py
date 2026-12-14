@@ -63,6 +63,11 @@ def test_the_floor_allows_its_tolerance():
     assert _check(tolerant.pay, near) == (None, [])
 
 
+def test_a_top_exactly_at_the_floor_after_its_tolerance_passes():
+    tolerant = rules(floors=floors(salary={"amount": 30000, "currency": "EUR"}, tolerance_pct=18))
+    assert _check(tolerant.pay, _job(salary=_pay(24600, 24600))) == (None, [])
+
+
 def test_the_reason_quotes_the_pay_as_the_ad_states_it():
     reason = SALARY_FLOOR.pay(_job(salary=_pay(30000, 40000, quote="RAL 30-40k")), [])
     assert reason.render() == 'below your salary floor: "RAL 30-40k"'
@@ -224,6 +229,18 @@ def test_weekly_hours_under_full_time_make_an_ad_part_time_even_without_the_word
     marked = _job(salary=_pay(25000, 28000, **MARKED), hours_per_week=_stated(30.0, "30 ore"))
     pro_rated = "below your salary floor (pro-rated to full time from 30 hours a week)"
     assert _check(SALARY_FLOOR.pay, marked) == (None, [pro_rated])  # 28000 x 40/30 = 37,333
+
+
+def test_a_ral_scaled_to_a_full_time_week_is_compared_as_it_is():
+    ad = "Contratto part time 20 ore settimanali. RAL 30.000 € lordi{}."
+    for text in (ad.format(", riparametrata sulle 40 ore"), ad.format("")):
+        job = {"title": "Impiegato", "company": "Acme", "description": text}
+        assert _check(SALARY_FLOOR.pay, job | {"extraction": extract(job)})[0], text
+
+
+def test_forty_or_more_stated_hours_are_full_time_even_when_the_ad_says_part_time():
+    job = _job(salary=_pay(40000, 40000), working_time=PART_TIME, hours_per_week=_stated(50.0, "50 ore"))
+    assert _check(SALARY_FLOOR.pay, job) == ("below your salary floor (for 50 hours a week)", [])
 
 
 def test_a_yearly_ral_for_a_week_over_full_time_is_compared_as_stated():

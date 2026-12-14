@@ -408,7 +408,7 @@ DECLARED: tuple[Setting, ...] = (
     ),
     Setting(
         "salary.floor_tolerance_pct",
-        "how far below your floor, in percent, pay may be and still pass",
+        "how far below your floor, in percent, pay may be and still pass; also for the day rate floor",
         TypeAdapter(Annotated[float, Field(ge=0, le=100)]),
         _number("salary.floor_tolerance_pct", float),
         default=0.0,

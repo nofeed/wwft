@@ -18,6 +18,7 @@ from wwft.packs import (
     markets_for,
     union_words,
 )
+from wwft.pay import FULL_TIME_HOURS
 from wwft.sources import market_of
 
 _CODES = {
@@ -414,14 +415,21 @@ def pay_country(job: Mapping[str, Any]) -> str | None:
     return countries.pop() if len(countries) == 1 else None
 
 
+_HOURS = r"\d+(?:[.,]\d+)?"
+
+
 def _part_time_words(words: list[str]) -> str:
-    return any_of(words).replace(r"\ ", r"[\s-]+").replace(re.escape("{hours}"), r"\d+")
+    return any_of(words).replace(r"\ ", r"[\s-]+").replace(re.escape("{hours}"), _HOURS)
 
 
 def _part_time_pay(text: str) -> Quoted | None:
-    found = (m for m in _patterns().part_time_pay.finditer(text) if not negator_before(text, m.start()))
-    first = next(found, None)
-    return Quoted(quote=first[0], confidence=0.85) if first else None
+    """Pay scaled to a full-time week ("sulle 40 ore") is the full-time figure, not part-time pay."""
+    for found in _patterns().part_time_pay.finditer(text):
+        hours = re.search(_HOURS, found[0])
+        full_time = hours is not None and parse_number(hours[0]) >= FULL_TIME_HOURS
+        if not full_time and not negator_before(text, found.start()):
+            return Quoted(quote=found[0], confidence=0.85)
+    return None
 
 
 def salary(text: str, country: str | None) -> tuple[Salary | None, Salary | None]:

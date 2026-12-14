@@ -21,7 +21,9 @@ class ReasonCode(StrEnum):
     NOT_ELIGIBLE = "not_eligible"  # later
     REQUIRED_LANGUAGE = "required_language"  # F
     AD_LANGUAGE = "ad_language"  # F: only the explicit "hide this language" override
-    BELOW_SALARY_FLOOR = "below_salary_floor"  # F: a flag when the figure was annualised or pro-rated
+    # F: a flag when the figure was annualised or pro-rated, read through part-time pay wording, or compared
+    # with part_time_floor
+    BELOW_SALARY_FLOOR = "below_salary_floor"
     BELOW_DAY_RATE_FLOOR = "below_day_rate_floor"  # F
     EXCLUDED_SENIORITY = "excluded_seniority"  # F: a flag on an unmeasured level
     EXCLUDED_CONTRACT_TYPE = "excluded_contract_type"  # F: a flag on an unmeasured contract value
