@@ -42,7 +42,7 @@ _REQUIRED_HEADING = (
     rf"what we(?:{_APOSTROPHE}re| are) looking for|who we look for|what we look for|what you will need|"
     r"lo que estamos buscando|^[\W_]*skills?\b|you(?:['’]ll)? have\b|you bring|must[- ]have"
 )
-_CLAUSE_END = re.compile(r"[.;\n•]|\s-\s")
+CLAUSE_END = re.compile(r"[.;\n•]|\s-\s")
 CLAUSE_REACH = 250
 MENTIONS_PER_SKILL = 20
 _LIST_GAP = 70
@@ -130,11 +130,12 @@ def section_at(
     return marks[index - 1][1] if index else None  # type: ignore[return-value]
 
 
-def clause_bounds(text: str, start: int, end: int) -> tuple[int, int]:
-    """Where the clause around a span begins and ends, looking at most CLAUSE_REACH characters each way."""
+def clause_bounds(text: str, start: int, end: int, ends: re.Pattern[str]) -> tuple[int, int]:
+    """Where the clause around a span begins and ends (at `ends`), looking at most CLAUSE_REACH characters
+    each way."""
     low = max(0, start - CLAUSE_REACH)
-    left = max((m.end() for m in _CLAUSE_END.finditer(text, low, start)), default=low)
-    right = _CLAUSE_END.search(text, end, end + CLAUSE_REACH)
+    left = max((m.end() for m in ends.finditer(text, low, start)), default=low)
+    right = ends.search(text, end, end + CLAUSE_REACH)
     return left, right.start() if right else min(len(text), end + CLAUSE_REACH)
 
 
@@ -151,7 +152,7 @@ def _is_example(text: str, left: int, start: int) -> bool:
 
 
 def _mention(text: str, masked: str, marks: list[tuple[int, str]], start: int, end: int) -> Requirement:
-    left, right = clause_bounds(masked, start, end)
+    left, right = clause_bounds(masked, start, end, CLAUSE_END)
     if _is_example(masked, left, start):
         return "example"
     patterns = _patterns()

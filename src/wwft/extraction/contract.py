@@ -7,7 +7,7 @@ from typing import Literal, NamedTuple, get_args
 
 from wwft.extraction.models import Contract, ContractType, Stated, WorkingTime
 from wwft.extraction.profile import CONFIDENCE
-from wwft.extraction.requirements import clause_bounds
+from wwft.extraction.requirements import CLAUSE_END, clause_bounds
 from wwft.extraction.vocabulary import any_of, vocabulary
 
 type AgencyTerm = Literal["fixed", "open_ended"]
@@ -125,7 +125,7 @@ class _Found(NamedTuple):
 def _without_conversions(text: str) -> str:
     """The text with each conversion clause blanked: "finalizzato all'assunzione a tempo indeterminato"."""
     for match in islice(_patterns().conversion.finditer(text), MENTIONS_PER_PATTERN):
-        right = clause_bounds(text, match.start(), match.end())[1]
+        right = clause_bounds(text, match.start(), match.end(), CLAUSE_END)[1]
         text = text[: match.start()] + " " * (right - match.start()) + text[right:]
     return text
 
@@ -156,7 +156,7 @@ def _alternative(text: str, found: _Found) -> bool:
 
 def _clause_partners(text: str, mention: _Found, found: list[_Found]) -> set[int]:
     """The mentions of another type in the mention's clause."""
-    left, right = clause_bounds(text, mention.start, mention.end)
+    left, right = clause_bounds(text, mention.start, mention.end, CLAUSE_END)
     return {
         j
         for j, other in enumerate(found)
