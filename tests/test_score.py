@@ -484,8 +484,13 @@ async def test_search_sorts_by_match_or_date_and_sets_aside_below_min_match(read
     assert next(job["score"] for job in by_match["jobs"] if job["id"] == old_id) == max(scores)
     by_date = await search_jobs(ready, SearchFilters(sort="date"))
     ages = {job["id"]: age_day(job) for job in load_jobs(ready.conn, {row["id"] for row in by_date["jobs"]})}
-    shown = [ages[row["id"]] for row in by_date["jobs"]]
-    assert shown == sorted(shown, reverse=True) and by_date["total"] == by_match["total"]
+    categories = [job["verification_category"] for job in by_date["jobs"]]
+    assert categories == [job["verification_category"] for job in by_match["jobs"]]  # still grouped (Q2)
+    assert len(set(categories)) > 1
+    for category in set(categories):  # newest first within each group
+        group = [ages[job["id"]] for job in by_date["jobs"] if job["verification_category"] == category]
+        assert group == sorted(group, reverse=True)
+    assert by_date["total"] == by_match["total"]
     assert old_id in ages  # an ATS-verified job from 2025 is older still
     strict = await search_jobs(ready, SearchFilters(min_match=max(scores)))
     below = sum(score < max(scores) for score in scores)

@@ -553,10 +553,12 @@ async def verify_stage(candidates: list[Candidate], ctx: PipelineContext) -> lis
     for c in shown:
         c.job["verification"] = found.get(c.job["id"])
         c.set_aside = _verdict(c.job["verification"], minimum)
+    if ctx.filters.sort == "date":
+        shown.sort(key=lambda c: jobs.age_day(c.job), reverse=True)
     return sorted(shown, key=_group) + earlier
 
 
 def _group(candidate: Candidate) -> int:
-    """Results are grouped by category, strongest first, then those not checked; score order within."""
+    """Results are grouped by category, strongest first, then those not checked; sort order within."""
     found: Verification | None = candidate.job["verification"]
     return ORDER.index(found.category) if found else len(ORDER)

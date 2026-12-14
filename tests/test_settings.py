@@ -3,12 +3,13 @@ import json
 import pytest
 
 from wwft import config
-from wwft.jobs import save_listings
+from wwft.jobs import phrase_work_mode, save_listings
 from wwft.settings import (
     NOT_SET,
     REDACTED,
     SET,
     SettingError,
+    active_packs,
     current,
     keys_configured,
     mark_setup_complete,
@@ -19,6 +20,7 @@ from wwft.settings import (
     undo_change,
     unknown_fields,
     unreported_changes,
+    work_mode_phrases,
     write_preference,
 )
 from wwft.sources import Job
@@ -45,7 +47,8 @@ from wwft.sources.adzuna import Adzuna
         (
             "work_mode.phrases",
             "remote: full remote, da remoto; hybrid: ibrido",
-            {"remote": ["full remote", "da remoto"], "hybrid": ["ibrido"]},
+            {"remote": ["full remote", "da remoto"], "hybrid": ["ibrido"]}
+            | dict.fromkeys(("partial_remote", "count_words", "day_words", "out_of", "share_words"), []),
         ),
         ("sources.companies", "lever:acme", ["lever:acme"]),
         ("driving_licence", "yes", True),
@@ -81,7 +84,7 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("sources.rate_limits", "adzuna=fast", "source=calls per minute"),
         ("sources.rate_limits", "nope=3", "unknown sources.rate_limits"),
         ("sources.rate_limits", "adzuna=0", "invalid value for sources.rate_limits"),
-        ("work_mode.phrases", "full remote", "phrases per work mode"),
+        ("work_mode.phrases", "full remote", "partial_remote: smart working"),
         ("ranking.weights.remote", "skill=most", "weights in percent"),
         (
             "ranking.weights.remote",
@@ -244,6 +247,11 @@ def test_changing_work_mode_phrases_retags_stored_jobs(in_italy):
     assert undo_change(store, second.change_id).effect == {"retagged": {"hybrid": 1}}
     stated = store.conn.execute("SELECT remote, remote_evidence FROM jobs WHERE dedupe_key = '3'").fetchone()
     assert tuple(stated) == ("onsite", None)
+
+
+def test_the_packs_phrases_carry_the_share_rule(in_italy):
+    phrases = work_mode_phrases(in_italy.conn, active_packs(in_italy.conn))
+    assert phrase_work_mode("Dev", "Smart working 2 giorni", phrases)[0] == "hybrid"
 
 
 def test_protected_category_is_kept_for_undo_but_shown_only_as_set_or_not(store):

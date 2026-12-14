@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from functools import cache
 from typing import NamedTuple
 
-from wwft.claims import normalize
+from wwft.claims import SENTENCE_END, normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.extraction.agency import agency_signals
 from wwft.extraction.language import FUNCTION_WORDS
@@ -35,7 +35,6 @@ _RECRUITING = r"recruit(?:s|ing)?|hir(?:e|es|ing)|seek(?:s|ing)?|looking for"
 _CLIENT_WORDS = (
     "the", "a", "an", "one", "of", "our", "client", "clients", "customer", "customers", "leading",
 )  # fmt: skip
-_SENTENCE_END = re.compile(r"[.!?;\n]")
 _ON_BEHALF = r"(?i:per conto di|on behalf of)"
 _GENERIC_NAME_WORDS = ("group", "holding", "international")
 # Capitalised words joined by spaces, "&" or "–" ("Il Sole 24 Ore"); a full stop ends it, not in "S.r.l.".
@@ -98,8 +97,8 @@ def _is_agency_name(company: str) -> bool:
 
 def _sentence(text: str, match: re.Match[str]) -> tuple[int, int]:
     """Where the sentence around a match starts and ends."""
-    start = max((m.end() for m in _SENTENCE_END.finditer(text, 0, match.start())), default=0)
-    end = _SENTENCE_END.search(text, match.end())
+    start = max((m.end() for m in SENTENCE_END.finditer(text, 0, match.start())), default=0)
+    end = SENTENCE_END.search(text, match.end())
     return start, end.start() if end else len(text)
 
 

@@ -427,6 +427,16 @@ async def test_only_the_top_n_are_checked_and_a_recent_check_is_reused(in_italy)
 
 
 @respx.mock
+async def test_by_date_the_best_scored_job_is_still_the_one_checked(in_italy):
+    set_setting(in_italy, "verify.top_n", 1, "user")
+    respx.get(JOB_PAGE).mock(return_value=httpx.Response(200, html=_page("open")))
+    best = _found(in_italy, f"Candidati su {JOB_PAGE}", posted_at=date.today() - timedelta(days=9))
+    newer = _found(in_italy, "Nessun link.", source_id="2", title="Magazziniere", posted_at=date.today())
+    shown = await _verify(in_italy, best, newer, sort="date")  # given in score order
+    assert {c.job["id"]: c.job["verification"] is not None for c in shown} == {best: True, newer: False}
+
+
+@respx.mock
 async def test_a_check_older_than_a_day_is_run_again_and_replaced(in_italy):
     route = respx.get(JOB_PAGE).respond(200, html=_page("open"))
     job_id = _found(in_italy, f"Candidati su {JOB_PAGE}")

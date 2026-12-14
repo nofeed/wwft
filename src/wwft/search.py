@@ -728,8 +728,6 @@ async def run_search(store: Store, requested: SearchFilters) -> tuple[SearchFilt
     queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
     ctx = PipelineContext(store, filters, ids, _judge(store, filters, packs, queried), families, infos)
     candidates = await pipeline.run(ctx)
-    if filters.sort == "date":  # after verify, which takes the top N by score
-        candidates.sort(key=lambda c: jobs.age_day(c.job), reverse=True)
     kept = [c.row.output() for c in candidates if c.row]
     body = {
         "jobs": kept,
