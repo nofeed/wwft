@@ -113,8 +113,9 @@ def language_fit(extraction: "Extraction", italian_implied: bool, profile: Profi
     return IMPLIED_LANGUAGE_FIT if italian_implied and "it" not in profile.spoken else None
 
 
-def salary_fit(extraction: "Extraction", profile: Profile) -> float | None:
-    found = compare(extraction, profile.floors)
+def salary_fit(job: dict[str, Any], profile: Profile) -> float | None:
+    """Pay with no ad text around it has no stated unit, so it is not compared (as in the filter)."""
+    found = compare(job["extraction"], profile.floors) if job["description"] else None
     return found.fit() if isinstance(found, Compared) else None
 
 
@@ -128,7 +129,7 @@ def score(
         "skill": keyword if semantic is None else (keyword + semantic) / 2,
         "location": location_fit(job, profile),
         "language": language_fit(extraction, italian_implied, profile),
-        "salary": salary_fit(extraction, profile),
+        "salary": salary_fit(job, profile),
     }
     known = {name: fit for name, fit in parts.items() if fit is not None}
     weight = sum(profile.weights[name] for name in known)

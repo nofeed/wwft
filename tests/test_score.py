@@ -193,11 +193,23 @@ def test_nearer_jobs_rank_higher_with_onsite_weights():
     ],
 )
 def test_salary_fit_compares_yearly_gross_pay_in_the_floor_currency(pay, fit):
-    assert rank.salary_fit(Extraction(salary=pay), _profile(floors=floors(salary=FLOOR))) == fit
+    assert (
+        rank.salary_fit(_job("Annuncio.", Extraction(salary=pay)), _profile(floors=floors(salary=FLOOR)))
+        == fit
+    )
 
 
 def test_no_floor_no_salary_fit():
-    assert rank.salary_fit(Extraction(salary=_pay(50000, 60000)), _profile()) is None
+    assert rank.salary_fit(_job("Annuncio.", Extraction(salary=_pay(50000, 60000))), _profile()) is None
+
+
+def test_pay_in_a_job_with_no_ad_text_is_not_scored():
+    assert (
+        rank.salary_fit(
+            _job("", Extraction(salary=_pay(50000, 60000))), _profile(floors=floors(salary=FLOOR))
+        )
+        is None
+    )
 
 
 def test_part_time_pay_is_compared_only_with_the_part_time_floor():
@@ -205,15 +217,23 @@ def test_part_time_pay_is_compared_only_with_the_part_time_floor():
         salary=_pay(25000, 28000, part_time_pay=Quoted(quote="RAL part time", confidence=0.85)),
         working_time=Stated(value="part_time", quote="part time", confidence=0.9),
     )
-    assert rank.salary_fit(part_time, _profile(floors=floors(salary=FLOOR))) is None
+    assert rank.salary_fit(_job("Annuncio.", part_time), _profile(floors=floors(salary=FLOOR))) is None
     part_floor = {"amount": 24000, "currency": "EUR"}
-    assert rank.salary_fit(part_time, _profile(floors=floors(salary=FLOOR, part_time=part_floor))) == 1.0
+    assert (
+        rank.salary_fit(
+            _job("Annuncio.", part_time), _profile(floors=floors(salary=FLOOR, part_time=part_floor))
+        )
+        == 1.0
+    )
 
 
 def test_the_floor_allows_its_tolerance():
     near = Extraction(salary=_pay(41000, 44000))
-    assert rank.salary_fit(near, _profile(floors=floors(salary=FLOOR))) == 0.0
-    assert rank.salary_fit(near, _profile(floors=floors(salary=FLOOR, tolerance_pct=10))) == 1.0
+    assert rank.salary_fit(_job("Annuncio.", near), _profile(floors=floors(salary=FLOOR))) == 0.0
+    assert (
+        rank.salary_fit(_job("Annuncio.", near), _profile(floors=floors(salary=FLOOR, tolerance_pct=10)))
+        == 1.0
+    )
 
 
 def test_required_languages_count_at_their_level():

@@ -1,7 +1,7 @@
 """A job's pay against your floors: the one comparison the salary filter and the score share."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from wwft.messages import t
 
@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 FULL_TIME_HOURS = 40  # the week part-time pay is pro-rated to
 WEEKS_A_YEAR = 52
+SELF_EMPLOYED = frozenset({"freelance_vat", "collaboration"})  # contracts a day rate is quoted for
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class Compared:
     floor: float
     day_rate: bool
     notes: tuple[str, ...]  # how the figure was read: assumed gross, annualised, pro-rated
+    derived: bool  # read through payments, hours or part-time wording: below the floor only flags (R2)
 
     @property
     def below_top(self) -> bool:
@@ -55,7 +57,10 @@ class NotCompared:
     why: str
 
 
-Reading = tuple[float, tuple[str, ...]]  # what the stated figure is multiplied by, and why
+class Reading(NamedTuple):
+    scale: float  # what the stated figure is multiplied by
+    notes: tuple[str, ...]
+    derived: bool
 
 
 def compare(extraction: "Extraction", floors: Floors) -> Compared | NotCompared | None:
@@ -63,22 +68,23 @@ def compare(extraction: "Extraction", floors: Floors) -> Compared | NotCompared 
     pay = extraction.salary
     if pay is None:
         return None
-    if pay.pay_basis == "day_rate":
-        return _against(pay, floors.day_rate, floors, (1.0, ()))
     why = _not_comparable(extraction, pay, floors)
     if why:
         return NotCompared(why)
-    reading = _yearly(extraction, pay)
+    if pay.pay_basis == "day_rate":
+        return _against(pay, floors.day_rate, floors, Reading(1.0, (), False))
+    hours = None if extraction.hours_per_week is None else extraction.hours_per_week.value
+    reading = _yearly(pay, hours)
     if isinstance(reading, NotCompared):
         return reading
-    if extraction.working_time is None or extraction.working_time.value != "part_time":
+    worded = extraction.working_time is not None and extraction.working_time.value == "part_time"
+    if not worded and (hours is None or hours >= FULL_TIME_HOURS):
         return _against(pay, floors.salary, floors, reading)
-    if pay.period == "year" and pay.part_time_pay is None:
+    if worded and pay.period == "year" and pay.part_time_pay is None:
         # A part-time ad's RAL is its full-time equivalent unless it says it is the part-time pay.
-        scale, notes = reading
         note = t("pay.full_time_equivalent", "a part-time ad's RAL, read as full time")
-        return _against(pay, floors.salary, floors, (scale, (*notes, note)))
-    return _part_time(extraction, pay, floors, reading)
+        return _against(pay, floors.salary, floors, reading._replace(notes=(*reading.notes, note)))
+    return _part_time(pay, hours, floors, reading)
 
 
 def _not_comparable(extraction: "Extraction", pay: "Salary", floors: Floors) -> str | None:
@@ -88,6 +94,10 @@ def _not_comparable(extraction: "Extraction", pay: "Salary", floors: Floors) -> 
         return t("pay.variable", "includes variable pay")
     if pay.doubtful:
         return t("pay.doubtful", "the amount or its unit is unclear")
+    if pay.pay_basis == "day_rate" and contracts and not contracts & SELF_EMPLOYED:
+        return t("pay.day_wage", "an employee's day wage, never compared with a day rate floor")
+    if pay.pay_basis == "day_rate":
+        return None
     if pay.pay_basis == "freelance_fee" or contracts == {"freelance_vat"}:
         return t("pay.freelance", "a P.IVA fee, never compared with a salary floor")
     if pay.pay_basis == "employee_net":
@@ -99,41 +109,44 @@ def _not_comparable(extraction: "Extraction", pay: "Salary", floors: Floors) -> 
     return None
 
 
-def _yearly(extraction: "Extraction", pay: "Salary") -> Reading | NotCompared:
+def _yearly(pay: "Salary", hours: float | None) -> Reading | NotCompared:
     note = t("pay.assumed_gross", "assumed gross, the Italian convention")
     assumed = (note,) if pay.pay_basis_assumed else ()
     if pay.pay_basis == "hourly":
-        hours = extraction.hours_per_week
         if hours is None:
             return NotCompared(t("pay.hourly", "hourly pay with no weekly hours"))
-        note = t("pay.annual_hours", "annualised from {hours:g} hours a week", hours=hours.value)
-        return hours.value * WEEKS_A_YEAR, (note,)
+        note = t("pay.annual_hours", "annualised from {hours:g} hours a week", hours=hours)
+        return Reading(hours * WEEKS_A_YEAR, (note,), True)
+    if pay.period == "year" and hours is not None and hours > FULL_TIME_HOURS:
+        note = t("pay.long_week", "for {hours:g} hours a week", hours=hours)
+        return Reading(1.0, (*assumed, note), True)
     if pay.period == "year":
-        return 1.0, assumed
+        return Reading(1.0, assumed, False)
     payments = pay.payments_per_year
     if pay.period == "month" and payments:
         note = t("pay.annual_payments", "annualised over {count} payments", count=payments.value)
-        return float(payments.value), (*assumed, note)
+        return Reading(float(payments.value), (*assumed, note), True)
     if pay.period == "month":
         return NotCompared(t("pay.monthly", "monthly pay with no number of payments a year"))
     return NotCompared(t("pay.period", "pay period not stated"))
 
 
 def _part_time(
-    extraction: "Extraction", pay: "Salary", floors: Floors, reading: Reading
+    pay: "Salary", hours: float | None, floors: Floors, reading: Reading
 ) -> Compared | NotCompared | None:
     """Against part_time_floor, else pro-rated to full time; never against the full-time floor as it is."""
-    scale, notes = reading
+    scale, notes, _ = reading
     if floors.part_time is not None:
         note = t("pay.part_time_floor", "part-time, against your part_time_floor")
-        return _against(pay, floors.part_time, floors, (scale, (*notes, note)))
-    hours = extraction.hours_per_week
+        return _against(pay, floors.part_time, floors, Reading(scale, (*notes, note), True))
     if hours is None:
         return NotCompared(
             t("pay.part_time", "part-time with no weekly hours; set part_time_floor to compare it")
         )
-    note = t("pay.pro_rated", "pro-rated to full time from {hours:g} hours a week", hours=hours.value)
-    return _against(pay, floors.salary, floors, (scale * FULL_TIME_HOURS / hours.value, (*notes, note)))
+    note = t("pay.pro_rated", "pro-rated to full time from {hours:g} hours a week", hours=hours)
+    return _against(
+        pay, floors.salary, floors, Reading(scale * FULL_TIME_HOURS / hours, (*notes, note), True)
+    )
 
 
 def _against(
@@ -151,7 +164,6 @@ def _against(
                 floor=floor["currency"],
             )
         )
-    scale, notes = reading
-    low, high = (None if amount is None else amount * scale for amount in (pay.min, pay.max))
+    low, high = (None if amount is None else amount * reading.scale for amount in (pay.min, pay.max))
     amount = floor["amount"] * (1 - floors.tolerance_pct / 100)
-    return Compared(low, high, amount, pay.pay_basis == "day_rate", notes)
+    return Compared(low, high, amount, pay.pay_basis == "day_rate", reading.notes, reading.derived)

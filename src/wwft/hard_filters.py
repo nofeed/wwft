@@ -11,7 +11,7 @@ from typing import Any
 
 from wwft import pay, rank
 from wwft.contracts import SearchFilters
-from wwft.messages import Message
+from wwft.messages import Message, t
 from wwft.settings import current
 from wwft.skills import display
 
@@ -65,11 +65,10 @@ class Rules:
 
     def stack(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """Set aside a tech role whose whole primary stack you excluded (B6)."""
-        needed = {skill.id for skill in job["extraction"].primary_stack}
+        needed = main_stack(job)
         if not needed or not needed <= self.excluded_stack:
             return None
-        stack = " or ".join(sorted(display(s) for s in needed))
-        return Message.of("job.excluded_stack", "main stack {stack}, which you excluded", stack=stack)
+        return Message.of("job.excluded_stack", "main stack {stack}, which you excluded", stack=named(needed))
 
     def pay(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         # Pay with no ad text around it has no stated unit: shown raw, never compared.
@@ -88,10 +87,16 @@ class Rules:
         if found.below_top and found.day_rate:
             return Message.of("job.below_day_rate_floor", "below your day rate floor{how}", quote, how=how)
         if found.below_top:
-            return Message.of("job.below_salary_floor", "below your salary floor{how}", quote, how=how)
+            below = Message.of("job.below_salary_floor", "below your salary floor{how}", quote, how=how)
+            return _measured(below, not found.derived, flags)
         if found.below_entry:
-            message = "starts below your floor, the top of the range does not{how}"
-            flags.append(Message.of("job.below_floor_at_entry", message, quote, how=how))
+            top = (
+                t("pay.top_above", "the top of the range does not")
+                if found.high is not None
+                else t("pay.no_top", "no upper figure stated")
+            )
+            message = "starts below your floor, {top}{how}"
+            flags.append(Message.of("job.below_floor_at_entry", message, quote, top=top, how=how))
         return None
 
     def contract(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
@@ -144,8 +149,16 @@ class Rules:
         return None
 
 
+def main_stack(job: dict[str, Any]) -> frozenset[str]:
+    return frozenset(skill.id for skill in job["extraction"].primary_stack)
+
+
+def named(stack: frozenset[str]) -> str:
+    return " or ".join(sorted(display(skill) for skill in stack))
+
+
 def _measured(reason: Message, measured: bool, flags: list[Message]) -> Message | None:
-    """The reason itself on a measured value; on any other, the same words as a flag (R2)."""
+    """The reason itself on a measured value or a plain stated figure; else the same words as a flag (R2)."""
     if measured:
         return reason
     flags.append(reason)

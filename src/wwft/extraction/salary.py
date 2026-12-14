@@ -7,7 +7,7 @@ from functools import cache
 from typing import Any, Literal, NamedTuple
 
 from wwft.extraction.models import PayBasis, Quoted, Salary, Stated
-from wwft.extraction.vocabulary import any_of
+from wwft.extraction.vocabulary import any_of, negator_before
 from wwft.packs import (
     MarketPack,
     PaymentsPerYear,
@@ -415,8 +415,9 @@ def pay_country(job: Mapping[str, Any]) -> str | None:
 
 
 def _part_time_pay(text: str) -> Quoted | None:
-    found = _patterns().part_time_pay.search(text)
-    return Quoted(quote=found[0], confidence=0.85) if found else None
+    found = (m for m in _patterns().part_time_pay.finditer(text) if not negator_before(text, m.start()))
+    first = next(found, None)
+    return Quoted(quote=first[0], confidence=0.85) if first else None
 
 
 def salary(text: str, country: str | None) -> tuple[Salary | None, Salary | None]:

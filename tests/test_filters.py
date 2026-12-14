@@ -14,8 +14,9 @@ from wwft.extraction.models import (
     SpokenLanguage,
     Stated,
 )
+from wwft.hard_filters import Rules
 from wwft.packs import all_families, load_packs
-from wwft.settings import SettingError, current, set_setting
+from wwft.settings import SettingError, current, parse_text, set_setting
 
 EUR = {"amount": 45000, "currency": "EUR"}
 SALARY_FLOOR = rules(floors=floors(salary=EUR))
@@ -48,7 +49,7 @@ def _check(check, job):
         (40000, 50000, (None, ["starts below your floor, the top of the range does not"])),
         (45000, 60000, (None, [])),
         (None, 40000, ("below your salary floor", [])),
-        (40000, None, (None, ["starts below your floor, the top of the range does not"])),
+        (40000, None, (None, ["starts below your floor, no upper figure stated"])),
     ],
 )
 def test_only_an_upper_figure_below_the_floor_sets_a_job_aside(low, high, verdict):
@@ -96,14 +97,15 @@ def test_part_time_pay_is_never_compared_with_the_full_time_floor_as_it_is():
 def test_part_time_pay_is_compared_with_the_part_time_floor():
     job = _job(salary=_pay(25000, 28000, **MARKED), working_time=PART_TIME)
     part = rules(floors=floors(salary=EUR, part_time={"amount": 30000, "currency": "EUR"}))
-    assert _check(part.pay, job) == ("below your salary floor (part-time, against your part_time_floor)", [])
+    flag = "below your salary floor (part-time, against your part_time_floor)"
+    assert _check(part.pay, job) == (None, [flag])
 
 
 def test_part_time_pay_with_weekly_hours_is_pro_rated_to_full_time():
     hours = _stated(20.0, "20 ore settimanali")
     below = _job(salary=_pay(18000, 20000, **MARKED), working_time=PART_TIME, hours_per_week=hours)
     expected = "below your salary floor (pro-rated to full time from 20 hours a week)"
-    assert _check(SALARY_FLOOR.pay, below) == (expected, [])
+    assert _check(SALARY_FLOOR.pay, below) == (None, [expected])
     above = _job(salary=_pay(25000, 28000, **MARKED), working_time=PART_TIME, hours_per_week=hours)
     assert _check(SALARY_FLOOR.pay, above) == (None, [])
 
@@ -126,7 +128,7 @@ def test_a_labelled_ral_riparametrata_on_its_hours_is_part_time_pay():
     assert job["extraction"].salary.part_time_pay.quote == "riparametrata"
     full = rules(floors=floors(salary={"amount": 30000, "currency": "EUR"}))
     expected = "below your salary floor (pro-rated to full time from 21 hours a week)"
-    assert _check(full.pay, job) == (expected, [])
+    assert _check(full.pay, job) == (None, [expected])
     part = rules(floors=floors(salary=EUR, part_time={"amount": 12000, "currency": "EUR"}))
     assert _check(part.pay, job) == (None, [])
 
@@ -140,6 +142,23 @@ def test_a_day_rate_is_compared_only_with_the_day_rate_floor():
     assert _check(day.pay, job) == ("below your day rate floor", [])
     assert _check(SALARY_FLOOR.pay, job) == (None, [])
     assert _check(rules(floors=floors(day_rate={"amount": 250, "currency": "EUR"})).pay, job) == (None, [])
+    either = _job(salary=DAY_RATE, contract_type=_contracts("employee", "freelance_vat"))
+    assert _check(day.pay, either) == ("below your day rate floor", [])
+
+
+@pytest.mark.parametrize(
+    ("pay", "why"),
+    [
+        (DAY_RATE, "an employee's day wage, never compared with a day rate floor"),
+        (DAY_RATE.model_copy(update={"includes_variable": True}), "includes variable pay"),
+        (DAY_RATE.model_copy(update={"doubtful": True}), "the amount or its unit is unclear"),
+    ],
+)
+def test_a_day_rate_on_an_employee_contract_or_unclear_is_not_compared(pay, why):
+    day = rules(floors=floors(day_rate={"amount": 300, "currency": "EUR"}))
+    contracts = _contracts("seasonal") if why.startswith("an employee") else []
+    job = _job(salary=pay, contract_type=contracts)
+    assert _check(day.pay, job) == (None, [f"pay not compared with your floor: {why}"])
 
 
 @pytest.mark.parametrize(
@@ -168,6 +187,7 @@ def test_an_annual_piva_fee_is_shown_but_never_compared(extraction):
         (_pay(2000, 2500, period="month"), "monthly pay with no number of payments a year"),
         (_pay(30000, 40000, pay_basis=None), "gross or net not stated"),
         (_pay(30000, 40000, includes_variable=True), "includes variable pay"),
+        (_pay(800, 800, period="month", pay_basis="stipend"), "a stipend"),
         (_pay(30000, 40000, currency="USD"), "pay in USD, your floor in EUR"),
     ],
 )
@@ -183,7 +203,30 @@ def test_monthly_pay_with_stated_payments_and_hourly_pay_with_stated_hours_are_a
     )
     hourly = _job(salary=_pay(15, 18, period="hour", pay_basis="hourly"), hours_per_week=_stated(40.0))
     expected = "below your salary floor (annualised from 40 hours a week)"
-    assert _check(SALARY_FLOOR.pay, hourly) == (expected, [])
+    assert _check(SALARY_FLOOR.pay, hourly) == (None, [expected])
+    edge = _job(salary=_pay(21.64, 21.64, period="hour", pay_basis="hourly"), hours_per_week=_stated(40.0))
+    assert _check(SALARY_FLOOR.pay, edge) == (None, [])  # 21.64 x 40 x 52 = 45,011
+
+
+def test_a_below_floor_figure_read_through_payments_hours_or_part_time_wording_only_flags():
+    monthly = _pay(2000, 2500, period="month", payments_per_year=_stated(13, "13 mensilità"))
+    flag = "below your salary floor (annualised over 13 payments)"
+    assert _check(SALARY_FLOOR.pay, _job(salary=monthly)) == (None, [flag])
+
+
+def test_weekly_hours_under_full_time_make_the_pay_part_time_even_without_the_words():
+    job = _job(salary=_pay(25000, 28000), hours_per_week=_stated(30.0, "30 ore"))
+    expected = "below your salary floor (pro-rated to full time from 30 hours a week)"
+    assert _check(SALARY_FLOOR.pay, job) == (None, [expected])  # 28000 x 40/30 = 37,333
+    above = _job(salary=_pay(35000, 36000), hours_per_week=_stated(30.0, "30 ore"))
+    assert _check(SALARY_FLOOR.pay, above) == (None, [])  # 36000 x 40/30 = 48,000, never 36,000 as it is
+
+
+def test_pay_for_a_week_over_full_time_is_compared_as_stated_and_only_flags():
+    job = _job(salary=_pay(38000, 40000), hours_per_week=_stated(45.0, "45 ore"))
+    assert _check(SALARY_FLOOR.pay, job) == (None, ["below your salary floor (for 45 hours a week)"])
+    full_time = _job(salary=_pay(38000, 40000), hours_per_week=_stated(40.0, "40 ore"))
+    assert _check(SALARY_FLOOR.pay, full_time) == ("below your salary floor", [])
 
 
 def test_pay_with_no_ad_text_or_no_floor_is_left_alone():
@@ -209,6 +252,9 @@ def test_an_unmeasured_contract_value_only_flags():
     agency = rules(excluded_contract_types=frozenset({"agency_temp"}))
     job = _job(contract_type=_contracts("agency_temp"))
     assert _check(agency.contract, job) == (None, ["contract agency_temp, which you excluded"])
+    both = rules(excluded_contract_types=frozenset({"agency_temp", "permanent"}))
+    mixed = _job(contract_type=_contracts("agency_temp", "permanent"))
+    assert _check(both.contract, mixed) == (None, ["contract agency_temp or permanent, which you excluded"])
 
 
 def test_excluded_seniority_acts_on_the_stated_level_only():
@@ -236,12 +282,15 @@ def test_a_required_language_you_lack_sets_a_job_aside_and_a_maybe_required_one_
     assert _check(mine.languages, _job(spoken_languages=[_spoken("en", level="B2")])) == (None, [])
     maybe = _job(spoken_languages=[_spoken("de", required="unknown")])
     assert _check(mine.languages, maybe) == (None, ["may require de"])
+    spoken_maybe = _job(spoken_languages=[_spoken("en", required="unknown")])
+    assert _check(mine.languages, spoken_maybe) == (None, [])
     assert _check(rules().languages, _job(spoken_languages=[_spoken("de")])) == (None, [])
 
 
 def test_an_ad_in_a_language_you_dont_speak_flags_and_a_hidden_one_is_set_aside():
     german = _job(ad_language=_stated("DE"))
     assert _check(rules(spoken={"it": "native"}).languages, german) == (None, ["ad in de"])
+    assert _check(rules(spoken={"de": "C1"}).languages, german) == (None, [])
     hidden = rules(hidden_ad_languages=frozenset({"de"}))
     assert _check(hidden.languages, german) == ("ad in de, which you hide", [])
 
@@ -270,21 +319,42 @@ def test_a_title_only_in_excluded_families_is_set_aside():
         [],
     )
     assert _check(excluded._family, {"title": "Backend Engineer"}) == (None, [])
+    assert _check(excluded._family, {"title": "Impiegata amministrativa commerciale"}) == (None, [])
+
+
+# Labelled yearly gross pay below a 40,000 floor that is still shown, and why. Lane B marks some stated
+# figures doubtful (a known limit): they are flagged, never compared.
+DOUBTFUL = "pay not compared with your floor: the amount or its unit is unclear"
+SHOWN_BELOW = {
+    "greenhouse-8288872": DOUBTFUL,
+    "greenhouse-8353453": DOUBTFUL,
+    "workable-05DD1B8CC2": DOUBTFUL,
+    "workable-281542E398": DOUBTFUL,
+    "workable-4C19BB782C": DOUBTFUL,
+    "workable-610BA4C107": DOUBTFUL,
+    "workable-E569C9869C": DOUBTFUL,
+    "workable-FCA859A209": DOUBTFUL,
+    "workable-BA87FC0ADB": "starts below your floor, no upper figure stated",
+    "workable-CBA3280ECE": "below your salary floor (pro-rated to full time from 21 hours a week)",
+}
 
 
 def test_on_the_labelled_set_only_stated_pay_below_the_floor_sets_a_job_aside():
     floor = rules(floors=floors(salary={"amount": 40000, "currency": "EUR"}))
-    aside = []
+    shown_below = {}
     for record in load(PUBLIC):
         job = job_of(record)
-        if floor.pay(job | {"extraction": extract(job)}, []):
-            aside.append(record)
-    for record in aside:
+        flags = []
+        aside = floor.pay(job | {"extraction": extract(job)}, flags)
         label = record["labels"]["salary"]["value"]
-        assert label != "unknown", record["id"]
-        top = label["max"] or label["min"]
-        assert label["period"] != "year" or top < 40000, record["id"]
-    assert aside
+        if aside:
+            assert label != "unknown", record["id"]
+            assert label["period"] != "year" or (label["max"] or label["min"]) < 40000, record["id"]
+        gross = label != "unknown" and (label["pay_basis"] == "employee_gross" or label["ral"])
+        yearly = gross and label["period"] == "year" and label["currency"] == "EUR"
+        if not aside and yearly and (label["max"] or label["min"]) < 40000:
+            shown_below[record["id"]] = "; ".join(flag.general() for flag in flags)
+    assert shown_below == SHOWN_BELOW
 
 
 @pytest.mark.parametrize("entry", ["React", "Golang typo"])
@@ -293,3 +363,35 @@ def test_excluded_primary_stack_refuses_what_no_main_stack_names(store, entry):
         set_setting(store, "excluded_primary_stack", ["Go", entry], "user")
     set_setting(store, "excluded_primary_stack", ["Go", "PHP"], "user")
     assert current(store.conn, "excluded_primary_stack") == ["go", "php"]
+
+
+def test_every_lane_f_setting_reaches_the_rules(store):
+    saved = {
+        "part_time_floor": "24000 eur",
+        "day_rate_floor": "300 eur",
+        "salary.floor_tolerance_pct": "5",
+        "salary.assume_gross_annual": "off",
+        "excluded_seniority": "intern, director",
+        "excluded_contract_type": "internship, agency_temp",
+        "excluded_primary_stack": "Go, PHP",
+        "excluded_families": "sales",
+        "spoken_languages": "it native, en B2",
+        "filters.hide_ad_languages": "de",
+    }
+    for name, text in saved.items():
+        set_setting(store, name, parse_text(name, text), "user")
+    assert Rules.load(store.conn, SearchFilters(salary_min=40000)) == rules(
+        floors=floors(
+            salary={"amount": 40000, "currency": "EUR"},
+            part_time={"amount": 24000, "currency": "EUR"},
+            day_rate={"amount": 300, "currency": "EUR"},
+            tolerance_pct=5.0,
+            assume_gross=False,
+        ),
+        excluded_seniority=frozenset({"intern", "director"}),
+        excluded_contract_types=frozenset({"internship", "agency_temp"}),
+        excluded_stack=frozenset({"go", "php"}),
+        excluded_families=["sales"],
+        spoken={"it": "native", "en": "B2"},
+        hidden_ad_languages=frozenset({"de"}),
+    )

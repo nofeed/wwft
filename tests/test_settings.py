@@ -74,6 +74,7 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("spoken_languages", "it fluent", "invalid value for spoken_languages"),
         ("remote", "sometimes", "invalid value for remote"),
         ("role_families", "astronaut", "unknown role_families"),
+        ("excluded_families", "astronaut", "unknown excluded_families"),
         ("sources.disabled", "nope", "unknown sources.disabled"),
         ("sources.disabled", "adzuna:jp", "adzuna does not cover 'jp'; it covers: it, de"),
         ("sources.disabled", "lever:it", "lever does not cover 'it'; it covers: none"),

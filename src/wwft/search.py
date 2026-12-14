@@ -21,7 +21,7 @@ from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
 from wwft.employers import Employer, ats_listings, employer_stage
 from wwft.extraction.stage import extract_stage
-from wwft.hard_filters import Rules
+from wwft.hard_filters import Rules, main_stack, named
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
 from wwft.onboarding import prefill_skills
@@ -53,7 +53,6 @@ from wwft.settings import (
     watched_boards,
     work_mode_phrases,
 )
-from wwft.skills import display
 from wwft.sources import (
     REMOTE_SCOPE,
     SOURCE_ERRORS,
@@ -406,11 +405,10 @@ class Judge:
     def _stack(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if not self.skills:
             return None
-        needed = {skill.id for skill in job["extraction"].primary_stack}
+        needed = main_stack(job)
         if not needed or needed & self.skills:
             return None
-        stack = " or ".join(sorted(display(s) for s in needed))
-        return Message.of("job.needs_stack", "needs {stack}, not on your resume", stack=stack)
+        return Message.of("job.needs_stack", "needs {stack}, not on your resume", stack=named(needed))
 
     def _work_mode(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         accepted = ACCEPTED_WORK_MODES.get(self.filters.remote or "any")

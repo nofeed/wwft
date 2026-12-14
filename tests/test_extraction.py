@@ -1484,6 +1484,20 @@ def test_workable_ads_pay_sentences(title, text, expected):
     assert pay and (pay.min, pay.max, pay.period) == expected
 
 
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "riparametrata", "riparametrato", "RAL part time", "RAL part-time", "rapportata al part time",
+        "rapportata al part-time",
+    ],
+)  # fmt: skip
+def test_wording_that_marks_the_pay_as_part_time_pay(phrase):
+    pay = run(f"Part time 20 ore. RAL 15.000 € lordi, {phrase}.").salary
+    assert pay and pay.part_time_pay and pay.part_time_pay.quote == phrase
+    negated = run(f"Part time 20 ore. RAL 30.000 € lordi, non {phrase}.").salary
+    assert negated and negated.part_time_pay is None
+
+
 def test_parentheses_before_an_amount_read_in_linear_time():
     started = time.perf_counter()
     pay = run("RAL" + "( )" * 29 + "a 30.000 €").salary
