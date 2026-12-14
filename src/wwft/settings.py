@@ -27,6 +27,7 @@ from wwft.extraction.vocabulary import vocabulary
 from wwft.layers import ACTIVE, GLOBAL, LayerError, check_layer, field_key, split_key
 from wwft.messages import t
 from wwft.packs import (
+    CefrLevel,
     Company,
     MarketPack,
     NonEmpty,
@@ -50,7 +51,7 @@ UNSEEN_SOURCES = ("migration", "prefill")
 Remote = Literal["onsite", "hybrid", "remote", "any"]
 # The verification categories a job is shown in, strongest first (04, Verification categories).
 ShownVerification = Literal["verified_ats", "verified_page", "likely_open", "unverifiable"]
-Cefr = Literal["A1", "A2", "B1", "B2", "C1", "C2", "native"]
+Cefr = Literal[CefrLevel, "native"]
 ProtectedCategory = Literal["yes", "no", "prefer_not_to_say"]
 Percent = Annotated[int, Field(ge=0, le=100)]
 CompanyRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z]+:[A-Za-z0-9._-]+$")]

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from wwft import skills
+from wwft.languages import LANGUAGES
 from wwft.packs.localities import Gazetteer, Locality
 
 if TYPE_CHECKING:
@@ -99,7 +100,8 @@ def commute_fit(job: dict[str, Any], profile: Profile) -> float | None:
 
 
 def _speaks(spoken: dict[str, str], language: str, level: str | None) -> bool:
-    have = spoken.get(language)
+    """Extraction names the language ("English"); your profile keeps its code."""
+    have = spoken.get(next(code for code, (name, _) in LANGUAGES.items() if name == language))
     # CEFR codes sort in level order; native is above them all.
     return have is not None and (have == "native" or level is None or have >= level)
 

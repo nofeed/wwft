@@ -163,7 +163,7 @@ def test_plugins_add_extraction_words():
     assert merged.requirement_words == pack.requirement_words and merged.resume_words == pack.resume_words
     assert merged.branch_words == ["filiale", "divisione", "sede", "succursale"]
     assert merged.language_words.names["en"] == ["inglese", "anglosassone"]
-    assert merged.language_words.native == pack.language_words.native
+    assert merged.language_words.levels == pack.language_words.levels
     assert merged.profile_words.years == ["anni", "anno", "annualità"]
     assert merged.contract_words.on_call[-2:] == ["contratto intermittente", "job on call"]
 
@@ -214,6 +214,16 @@ def unknown_place_pack():
 def test_a_pack_names_only_places_core_knows(monkeypatch):
     _entry_points(monkeypatch, EntryPoint("it", "test_packs:unknown_place_pack", packs.GROUP))
     with pytest.raises(PackError, match="region_names names no country or region wwft knows: narnia"):
+        load_pack("it")
+
+
+def unknown_implied_pack():
+    return PLUGIN | {"implied_languages": ["sv"]}
+
+
+def test_a_pack_implies_only_languages_core_knows(monkeypatch):
+    _entry_points(monkeypatch, EntryPoint("it", "test_packs:unknown_implied_pack", packs.GROUP))
+    with pytest.raises(PackError, match="implied_languages names a language wwft does not know: sv"):
         load_pack("it")
 
 

@@ -77,6 +77,7 @@ class Vocabulary(NamedTuple):
     optional: re.Pattern[str]
     required_words: str
     native: str
+    levels: re.Pattern[str]  # level wording, in a group named by its CEFR level; native wording is C2
     negation: re.Pattern[str]  # a negator ending the text before a mention, in the same sentence
     required_start: re.Pattern[str]
     required_end: re.Pattern[str]
@@ -102,6 +103,9 @@ def vocabulary() -> Vocabulary:
     language = union_words(LanguageWords(), *(pack.language_words for pack in packs))
     optional_words = f"{_OPTIONAL_WORDS}|{any_of(requirement.optional)}"
     languages = _languages(language.names)
+    native = f"{_NATIVE}|{any_of(language.levels.get('C2', []))}"
+    levels = {level: rf"(?<!\w)(?:{any_of(words)})(?!\w)" for level, words in language.levels.items()}
+    levels["C2"] = f"{_NATIVE}|{levels.get('C2', '(?!)')}"
     return Vocabulary(
         requirement=requirement,
         language=language,
@@ -113,7 +117,8 @@ def vocabulary() -> Vocabulary:
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
-        native=f"{_NATIVE}|{any_of(language.native)}",
+        native=native,
+        levels=re.compile(named_groups(levels), re.IGNORECASE),
         negation=re.compile(
             rf"(?s:.*)(?:{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))(?P<rest>[^.;\n]{{0,20}})$",
             re.IGNORECASE,

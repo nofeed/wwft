@@ -352,10 +352,30 @@
         "arabo"
       ]
     },
-    "native": [
-      "madrelingua",
-      "lingua madre"
-    ],
+    "levels": {
+      "A2": [
+        "scolastico",
+        "scolastica"
+      ],
+      "B1": [
+        "discreto",
+        "discreta"
+      ],
+      "B2": [
+        "buono",
+        "buona",
+        "buon"
+      ],
+      "C1": [
+        "ottimo",
+        "ottima",
+        "fluente"
+      ],
+      "C2": [
+        "madrelingua",
+        "lingua madre"
+      ]
+    },
     "proficiency": [
       "conoscenza",
       "madrelingua",
@@ -375,6 +395,9 @@
       "mentre"
     ]
   },
+  "implied_languages": [
+    "it"
+  ],
   "profile_words": {
     "levels": {
       "intern": [

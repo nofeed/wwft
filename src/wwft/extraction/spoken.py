@@ -6,14 +6,14 @@ from typing import Literal, NamedTuple
 
 from wwft.extraction.models import SpokenLanguage
 from wwft.extraction.requirements import headings, section_at
-from wwft.extraction.vocabulary import CEFR, any_of, named_groups, vocabulary
+from wwft.extraction.vocabulary import CEFR, any_of, named_groups, negator_before, vocabulary
 
 _PROFICIENCY = (
     r"fluen|proficien|command|knowledge|skills?|speaker|speaking|spoken|written|kenntnisse|sprech|"
     r"native|mother tongue|muttersprach|\b[ABC][12]\b|level|niveau|competen|languages?\b|"
     r"advanced|intermediate|conversational|business|professional|pratique|maîtrise|connaissance|sprachen"
 )
-_REQUIRED = r"need|fluen|proficien|excellent|very good|sehr gut|native"
+_REQUIRED = r"need|necessary|fluen|proficien|excellent|very good|sehr gut|native"
 _CEFR = re.compile(rf"(?<!\w)({CEFR})(?!\w)")
 _HEADING = r"languages?|sprachen|langues|idiomas"
 _BOILERPLATE = re.compile(r"Find more .{0,60} Jobs in .{0,40} on Arbeitnow")
@@ -27,7 +27,6 @@ class _Patterns(NamedTuple):
     language: re.Pattern[str]
     proficiency: re.Pattern[str]
     required: re.Pattern[str]
-    native: re.Pattern[str]
     heading: re.Pattern[str]
     market: re.Pattern[str]
     contrast: re.Pattern[str]
@@ -45,7 +44,6 @@ def _patterns() -> _Patterns:
         language=re.compile(language, re.IGNORECASE),
         proficiency=re.compile(rf"{_PROFICIENCY}|{any_of(words.proficiency)}", re.IGNORECASE),
         required=re.compile(rf"{found.required_words}|{_REQUIRED}|{any_of(words.required)}", re.IGNORECASE),
-        native=re.compile(found.native, re.IGNORECASE),
         heading=re.compile(rf"(?:^|\s)(?:{_HEADING}|{any_of(words.headings)})\s*:", re.IGNORECASE),
         market=re.compile(
             rf"{language}[- ]speaking (?:market|countr|region|customer|client|audience|world|area)\w*",
@@ -91,8 +89,13 @@ def _parts(text: str) -> list[tuple[int, str]]:
     return merged
 
 
+def _not_needed(part: str) -> bool:
+    """The part says its language is not needed ("Italian is not required", "non è richiesto l'italiano")."""
+    return any(negator_before(part, m.start()) for m in _patterns().required.finditer(part))
+
+
 def _marker(part: str, section: str | None, heading: bool) -> Literal["required", "optional", "unknown"]:
-    if vocabulary().optional.search(part):
+    if vocabulary().optional.search(part) or _not_needed(part):
         return "optional"
     if _patterns().required.search(part) or heading or section == "required":
         return "required"
@@ -100,10 +103,9 @@ def _marker(part: str, section: str | None, heading: bool) -> Literal["required"
 
 
 def _level(part: str) -> str | None:
-    if _patterns().native.search(part):
-        return "C2"
-    cefr = _CEFR.search(part)
-    return cefr[1] if cefr else None
+    """The lowest level the part states, as a code or in words ("buona": B2, native: C2)."""
+    words = (m.lastgroup for m in vocabulary().levels.finditer(part))
+    return min((*(m[1] for m in _CEFR.finditer(part)), *filter(None, words)), default=None)
 
 
 def spoken_languages(text: str) -> list[SpokenLanguage]:
@@ -115,7 +117,10 @@ def spoken_languages(text: str) -> list[SpokenLanguage]:
         names = [next(n for n in patterns.names if m[n]) for m in patterns.language.finditer(part)]
         heading = patterns.heading.search(part) is not None
         valid = bool(names) and bool(
-            heading or patterns.proficiency.search(part) or (previous_valid and optional.search(part))
+            heading
+            or patterns.proficiency.search(part)
+            or _not_needed(part)
+            or (previous_valid and optional.search(part))
         )
         previous_valid = valid
         if not valid:

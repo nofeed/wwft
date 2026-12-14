@@ -87,7 +87,7 @@ def test_unknowns_neither_add_nor_subtract():
     low = _score(_job("Ruby.", Extraction(salary=_pay(30000, 40000))), _profile(salary_floor=FLOOR))
     assert low < unknown < paid
     no_floor = _score(_job("Ruby.", Extraction(salary=_pay(30000, 40000))))
-    languages_unknown = _score(_job("Ruby.", Extraction(spoken_languages=[_required("de")])))
+    languages_unknown = _score(_job("Ruby.", Extraction(spoken_languages=[_required("German")])))
     assert no_floor == languages_unknown == unknown
 
 
@@ -219,11 +219,14 @@ def test_the_floor_allows_its_tolerance():
 def test_required_languages_count_at_their_level():
     spoken = _profile(spoken={"it": "native", "en": "B2"})
     fit = rank.language_fit
-    assert fit(Extraction(spoken_languages=[_required("en", "B2")]), False, spoken) == 1.0
-    assert fit(Extraction(spoken_languages=[_required("en", "C1")]), False, spoken) == 0.0
-    assert fit(Extraction(spoken_languages=[_required("it", "C2"), _required("de")]), False, spoken) == 0.5
-    assert fit(Extraction(spoken_languages=[_required("de", required="optional")]), False, spoken) is None
-    assert fit(Extraction(spoken_languages=[_required("de", required="unknown")]), False, spoken) is None
+    assert fit(Extraction(spoken_languages=[_required("English", "B2")]), False, spoken) == 1.0
+    assert fit(Extraction(spoken_languages=[_required("English", "C1")]), False, spoken) == 0.0
+    assert (
+        fit(Extraction(spoken_languages=[_required("Italian", "C2"), _required("German")]), False, spoken)
+        == 0.5
+    )
+    assert fit(Extraction(spoken_languages=[_required("German", required="optional")]), False, spoken) is None
+    assert fit(Extraction(spoken_languages=[_required("German", required="unknown")]), False, spoken) is None
 
 
 def test_implied_italian_lowers_the_language_part_only_without_italian():

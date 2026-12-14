@@ -20,7 +20,9 @@ from wwft.contracts import ResultRow, SearchFilters
 from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
 from wwft.employers import Employer, ats_listings, employer_stage
+from wwft.extraction.salary import pay_country
 from wwft.extraction.stage import extract_stage
+from wwft.languages import LANGUAGES
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
 from wwft.onboarding import prefill_skills
@@ -321,6 +323,7 @@ class Judge:
     skills: set[str]
     today: date
     commute: Commute | None  # with it, a job within your commute is not outside your locations
+    implied_languages: dict[str, list[str]]  # country: the languages its market pack implies
     respect_regions: bool = True  # off: a restricted region is shown, still flagged when unrecognised
 
     def verdict(self, job: dict[str, Any]) -> tuple[Message | None, list[Message]]:
@@ -340,6 +343,7 @@ class Judge:
             self._salary,
             self._age,
             self._reserved,
+            self._implied_language,
         )
         for check in checks:
             reason = check(job, flags)
@@ -460,6 +464,23 @@ class Judge:
                     "job.reserved_category_unknown",
                     "reserved for the protected categories (L. 68/99)",
                     found.quote,
+                )
+            )
+        return None
+
+    def _implied_language(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """Flag only (8): an onsite or hybrid job stating no language, in a market that implies one."""
+        if (
+            job["remote"] not in ("onsite", "hybrid")
+            or not job["description"]
+            or job["extraction"].spoken_languages
+        ):
+            return None
+        for code in self.implied_languages.get(pay_country(job) or "", []):
+            language = LANGUAGES[code][0]
+            flags.append(
+                Message.of(
+                    "job.italian_likely_required", "{language} likely required, not stated", language=language
                 )
             )
         return None
@@ -666,6 +687,7 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
         set(current(store.conn, "skills") or []),
         date.today(),
         commute(store.conn, filters.locations, packs),
+        {pack.country: pack.implied_languages for pack in packs},
         current(store.conn, "remote.respect_region_restrictions"),
     )
 

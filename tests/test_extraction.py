@@ -439,6 +439,37 @@ def test_two_languages_in_one_sentence_get_their_own_marker():
     assert {s.language: s.required for s in found} == {"English": "required", "German": "optional"}
 
 
+@pytest.mark.parametrize(
+    ("description", "level"),
+    [
+        ("Conoscenza scolastica della lingua inglese.", "A2"),
+        ("Discreta conoscenza della lingua inglese.", "B1"),
+        ("Buona conoscenza della lingua inglese.", "B2"),
+        ("Ottima conoscenza della lingua inglese.", "C1"),
+        ("Inglese fluente.", "C1"),
+        ("Inglese madrelingua.", "C2"),
+        ("Buona o ottima conoscenza della lingua inglese.", "B2"),
+        ("Ottima conoscenza della lingua inglese (B2).", "B2"),
+    ],
+)
+def test_level_words_store_the_lowest_level_they_span(description, level):
+    assert [s.level for s in run(description).spoken_languages] == [level]
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Italian is not required.",
+        "No Italian needed.",
+        "Knowledge of Italian is not necessary.",
+        "Non è richiesta la conoscenza dell'italiano.",
+    ],
+)
+def test_a_language_the_ad_says_is_not_needed_is_optional(description):
+    found = run(description).spoken_languages
+    assert [(s.language, s.required) for s in found] == [("Italian", "optional")]
+
+
 def test_liking_a_skill_is_not_an_example_of_it():
     kinds = {s.id: s.requirement for s in run("We like Python. Strong Java required.", "Chef").skills}
     assert kinds == {"python": "unknown", "java": "required"}
