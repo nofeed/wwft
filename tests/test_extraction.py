@@ -1361,6 +1361,8 @@ def test_an_allowance_is_a_stipend_only_for_an_internship_and_never_beside_a_ral
         ),
         ("Marketing", "Offriamo uno stage di 6 mesi.\n\nRAL 24.000 €", "employee_gross"),
         ("Marketing", "Contratto a tempo indeterminato.\n\nRimborso spese 300 € al mese", None),
+        ("Marketing", "Tirocinio di 6 mesi.\n\n1.000 € al mese con partita IVA", "freelance_fee"),
+        ("Marketing", "Tirocinio di 6 mesi.\n\nRetribuzione 25.000 € annui", "stipend"),
     ],
 )
 def test_pay_in_an_internship_ad_is_a_stipend_unless_its_clause_says_otherwise(title, text, basis):
@@ -1385,8 +1387,9 @@ def test_paired_thirteenth_and_fourteenth_make_fourteen_payments(months):
     assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
 
 
-def test_an_address_number_is_not_a_payment_count():
-    pay = run("Netto mensile 1.400 €. Sede: Via Roma 14a, Milano").salary
+@pytest.mark.parametrize("address", ["Via Roma 14a", "Via Roma 13a e 14ab"])
+def test_an_address_number_is_not_a_payment_count(address):
+    pay = run(f"Netto mensile 1.400 €. Sede: {address}, Milano").salary
     assert pay and pay.payments_per_year is None
 
 

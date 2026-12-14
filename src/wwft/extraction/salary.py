@@ -192,7 +192,9 @@ def _patterns() -> _Patterns:
         internship=re.compile(rf"(?<!\w)(?:{any_of(pay.internship)})(?!\w)", re.I),
         freelance=re.compile(rf"(?<!\w)(?:{_FREELANCE}|{any_of(pay.freelance)})(?!\w)", re.I),
         label=re.compile(rf"(?<!\w)(?:{any_of(pay.labels)})(?!\w)", re.I),
-        payments={n: re.compile(rf"(?<!\w)(?:{any_of(words)})", re.I) for n, words in pay.payments.items()},
+        payments={
+            n: re.compile(rf"(?<!\w)(?:{any_of(words)})(?!\w)", re.I) for n, words in pay.payments.items()
+        },
         conventions={pack.country: pack.salary for pack in packs if pack.salary},
         packs=packs,
     )
@@ -292,7 +294,7 @@ def _pay_basis(figure: _Figure, convention: SalaryConvention | None) -> tuple[Pa
 
 
 def _read(
-    text: str, match: re.Match[str], keyword: bool, convention: SalaryConvention | None, internship: bool
+    text: str, match: re.Match[str], keyword: bool, convention: SalaryConvention | None, internship_ad: bool
 ) -> Salary | None:
     amounts = _amounts_of(match)
     if amounts is None or amounts[0] <= 0:
@@ -319,7 +321,7 @@ def _read(
     word = _basis(patterns, clause, len(head), len(head) + len(match[0]))
     found = (patterns.internship.search(clause), patterns.freelance.search(clause))
     basis, assumed = _pay_basis(
-        _Figure(period, currency, ral, bool(found[0]), word, bool(found[1]), internship), convention
+        _Figure(period, currency, ral, bool(found[0]), word, bool(found[1]), internship_ad), convention
     )
     return Salary(
         quote=match.group(0),
