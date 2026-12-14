@@ -776,7 +776,7 @@
       "smartworking",
       "lavoro agile"
     ],
-    "share_words": ["uno", "due", "tre", "quattro", "cinque", "un", "una"],
+    "share_words": ["uno", "due", "tre", "quattro", "cinque"],
     "share_starts": ["giorn", "gg", "parzial"],
     "negations": ["non", "nessun", "nessuno", "nessuna", "niente"]
   },

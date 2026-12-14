@@ -125,7 +125,7 @@ class WorkModePhrases(BaseModel):
     remote: list[NonEmpty] = Field(default_factory=list)
     hybrid: list[NonEmpty] = Field(default_factory=list)
     # Remote, or hybrid when its sentence states a share: a number, a percentage, a number word or a word
-    # start ("giorn"). After a negation in its sentence ("non è previsto lo smart working") it is no evidence.
+    # start ("giorn"). A few words after a negation ("non è previsto lo smart working") it is no evidence.
     partial_remote: list[NonEmpty] = Field(default_factory=list)
     share_words: list[NonEmpty] = Field(default_factory=list)
     share_starts: list[NonEmpty] = Field(default_factory=list)

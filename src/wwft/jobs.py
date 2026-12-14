@@ -25,6 +25,8 @@ CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type"
 EMPTY = (None, "", "unknown")
 _SHARE = r"\d[\w%]*|%"  # "2", "2gg", "50%": any language
 
+_NEGATION_WORDS = 3  # "non è previsto lo smart working"
+
 type Span = tuple[int, int, str]
 
 
@@ -54,9 +56,13 @@ def _spans(haystack: str, phrases: list[str]) -> list[Span]:
 
 def _sentence_modes(haystack: str, phrases: WorkModePhrases) -> tuple[list[Span], list[Span]]:
     """The remote and the hybrid wording one sentence states."""
-    negated_from = min((start for start, _, _ in _spans(haystack, phrases.negations)), default=len(haystack))
+    negations = _spans(haystack, phrases.negations)
     partial = _spans(haystack, phrases.partial_remote)
-    negated = [span for span in partial if span[0] > negated_from]
+    negated = [
+        span
+        for span in partial
+        if any(_negates(haystack[n[1] : span[0]]) for n in negations if n[1] <= span[0])
+    ]
     remote = [span for span in partial if span not in negated] + [
         span for span in _spans(haystack, phrases.remote) if not any(_overlap(span, n) for n in negated)
     ]
@@ -68,6 +74,11 @@ def _sentence_modes(haystack: str, phrases: WorkModePhrases) -> tuple[list[Span]
         hybrid += [(m.start(), m.end(), m.group()) for m in shares.finditer(haystack)]
     inside = [h for h in hybrid if any(r[0] <= h[0] and h[1] <= r[1] for r in remote)]
     return remote, [h for h in hybrid if h not in inside]
+
+
+def _negates(gap: str) -> bool:
+    """Whether a negation this far before a phrase reaches it: a few words, not past a comma."""
+    return "," not in gap and len(gap.split()) <= _NEGATION_WORDS
 
 
 def _overlap(one: Span, other: Span) -> bool:

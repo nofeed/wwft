@@ -209,10 +209,13 @@ def test_work_mode_only_from_explicit_wording(text, mode, evidence):
         ("Smart working", "remote"),
         ("Possibilità di smart working", "remote"),
         ("Smart working occasionale", "remote"),
+        ("Offriamo smart working e un buono pasto", "remote"),
         ("100% smart working", "remote"),
         # A share counts only in the sentence that names smart working.
         ("Smart working. Sede: Milano, 2 piani", "remote"),
         ("Non è previsto lo smart working", "unknown"),
+        ("Se non hai esperienza, offriamo smart working", "remote"),
+        ("Non serve esperienza pregressa nel settore: smart working", "remote"),
         ("Nessuno smart working", "unknown"),
         ("Nessun lavoro agile, sede a Milano", "unknown"),
         ("Niente smartworking. Ufficio a Roma", "unknown"),
