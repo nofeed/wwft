@@ -46,7 +46,7 @@ from wwft.sources.adzuna import Adzuna
             "work_mode.phrases",
             "remote: full remote, da remoto; hybrid: ibrido",
             {"remote": ["full remote", "da remoto"], "hybrid": ["ibrido"]}
-            | dict.fromkeys(("partial_remote", "share_words", "share_starts", "negations"), []),
+            | dict.fromkeys(("partial_remote", "count_words", "day_words", "out_of", "share_words"), []),
         ),
         ("sources.companies", "lever:acme", ["lever:acme"]),
         ("driving_licence", "yes", True),
@@ -82,7 +82,7 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("sources.rate_limits", "adzuna=fast", "source=calls per minute"),
         ("sources.rate_limits", "nope=3", "unknown sources.rate_limits"),
         ("sources.rate_limits", "adzuna=0", "invalid value for sources.rate_limits"),
-        ("work_mode.phrases", "full remote", "phrases per work mode"),
+        ("work_mode.phrases", "full remote", "partial_remote: smart working"),
         ("ranking.weights.remote", "skill=most", "weights in percent"),
         (
             "ranking.weights.remote",

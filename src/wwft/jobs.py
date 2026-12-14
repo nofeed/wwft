@@ -7,10 +7,11 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from wwft.claims import SENTENCE_END, normalize, phrase_pattern
+from wwft.claims import LINE_BREAK_HYPHEN, SENTENCE_END, normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
+from wwft.extraction.vocabulary import any_of, negator_before
 from wwft.messages import Message, t
 from wwft.packs import MarketPack, WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode
@@ -23,26 +24,27 @@ MERGED = (
 )  # fmt: skip
 CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
 EMPTY = (None, "", "unknown")
-_SHARE = r"\d[\w%]*|%"  # "2", "2gg", "50%": any language
-
-_NEGATION_WORDS = 3  # "non è previsto lo smart working"
+_NEAR = 5  # a share counts this many words either side of a remote word
+_UNDER_100_PERCENT = r"(?<![\d.,])\d{1,2}(?:[.,]\d+)?\s*%"
+# A line wrap inside a sentence ("smart\nworking") is a space.
+_WRAP = re.compile(r"[ \t]*\n[ \t]*(?=[a-zà-ÿ])")
 
 type Span = tuple[int, int, str]
 
 
-def phrase_work_mode(text: str, phrases: WorkModePhrases) -> tuple[WorkMode, list[str]]:
+def phrase_work_mode(title: str, description: str, phrases: WorkModePhrases) -> tuple[WorkMode, list[str]]:
     """The work mode explicit wording states, and every phrase matched.
 
-    A partial-remote phrase is remote ("smart working"), or hybrid when its sentence states a share ("2 giorni
-    di smart working", "smart working al 50%"). Hybrid wins over remote ("ibrida: 2 giorni da remoto"),
-    unless the hybrid words sit inside a remote phrase ("100% smart working" is remote).
+    A remote word ("smart working", "da remoto") is hybrid when a share sits a few words from it in its
+    sentence ("2 giorni", "3 su 5", "parziale", "50%"), else remote; after a negation it says nothing.
+    Hybrid wins over remote ("ibrida: 2 giorni da remoto"), unless the hybrid words sit inside a remote
+    phrase ("5 giorni su 5" is remote).
     """
-    remote: list[Span] = []
-    hybrid: list[Span] = []
-    evidence: list[str] = []
+    text = _WRAP.sub(" ", LINE_BREAK_HYPHEN.sub(r"\1\2", f"{title}\n{description}"))
+    remote, hybrid, evidence = False, False, []
     for sentence in SENTENCE_END.split(text):
         found_remote, found_hybrid = _sentence_modes(normalize(sentence), phrases)
-        remote, hybrid = remote + found_remote, hybrid + found_hybrid
+        remote, hybrid = remote or bool(found_remote), hybrid or bool(found_hybrid)
         evidence += [phrase for _, _, phrase in sorted(found_remote + found_hybrid)]
     mode: WorkMode = "hybrid" if hybrid else "remote" if remote else "unknown"
     return mode, list(dict.fromkeys(evidence)) if mode != "unknown" else []
@@ -54,42 +56,43 @@ def _spans(haystack: str, phrases: list[str]) -> list[Span]:
     ]
 
 
+def _shares(phrases: WorkModePhrases) -> re.Pattern[str]:
+    """A day count ("2/3 gg", "alcuni giorni"), a count of days out of the week ("3 su 5"), a partial word,
+    or a percentage under 100."""
+    count = rf"(?:\d+(?:\s*/\s*\d+)?|{any_of(map(normalize, phrases.count_words))})"
+    days, out_of = any_of(map(normalize, phrases.day_words)), any_of(map(normalize, phrases.out_of))
+    partial = any_of(map(normalize, phrases.share_words))
+    return re.compile(
+        rf"(?<!\w)(?:{count}\s*(?:{days})|{count}\s+(?:{out_of})|{partial})(?!\w)|{_UNDER_100_PERCENT}"
+    )
+
+
 def _sentence_modes(haystack: str, phrases: WorkModePhrases) -> tuple[list[Span], list[Span]]:
     """The remote and the hybrid wording one sentence states."""
-    negations = _spans(haystack, phrases.negations)
-    partial = _spans(haystack, phrases.partial_remote)
-    negated = [
-        span
-        for span in partial
-        if any(_negates(haystack[n[1] : span[0]]) for n in negations if n[1] <= span[0])
+    said = [
+        s
+        for s in _spans(haystack, phrases.remote + phrases.partial_remote)
+        if not negator_before(haystack, s[0])
     ]
-    remote = [span for span in partial if span not in negated] + [
-        span for span in _spans(haystack, phrases.remote) if not any(_overlap(span, n) for n in negated)
+    partial = [s for s in said if s[2] in phrases.partial_remote]
+    hybrid = _spans(haystack, phrases.hybrid) + [
+        (m.start(), m.end(), m.group())
+        for m in _shares(phrases).finditer(haystack)
+        if any(_near(haystack, (m.start(), m.end(), ""), word) for word in partial)
     ]
-    hybrid = _spans(haystack, phrases.hybrid)
-    if len(negated) < len(partial):
-        starts = [rf"(?<!\w){re.escape(normalize(start))}\w*" for start in phrases.share_starts]
-        shares = re.compile("|".join([_SHARE, *starts]))
-        hybrid += _spans(haystack, phrases.share_words)
-        hybrid += [(m.start(), m.end(), m.group()) for m in shares.finditer(haystack)]
-    inside = [h for h in hybrid if any(r[0] <= h[0] and h[1] <= r[1] for r in remote)]
-    return remote, [h for h in hybrid if h not in inside]
+    return said, [h for h in hybrid if not any(r[0] <= h[0] and h[1] <= r[1] for r in said)]
 
 
-def _negates(gap: str) -> bool:
-    """Whether a negation this far before a phrase reaches it: a few words, not past a comma."""
-    return "," not in gap and len(gap.split()) <= _NEGATION_WORDS
-
-
-def _overlap(one: Span, other: Span) -> bool:
-    return one[0] < other[1] and other[0] < one[1]
+def _near(haystack: str, one: Span, other: Span) -> bool:
+    first, second = sorted((one, other))
+    return len(re.findall(r"\w+", haystack[first[1] : second[0]])) <= _NEAR
 
 
 def tag_work_mode(job: Job, phrases: WorkModePhrases) -> Job:
     """Hybrid or remote from explicit wording when the source gave no work mode."""
     if job.remote != "unknown":
         return job
-    mode, evidence = phrase_work_mode(f"{job.title} {job.description}", phrases)
+    mode, evidence = phrase_work_mode(job.title, job.description, phrases)
     return job.model_copy(update={"remote": mode, "remote_evidence": evidence or None})
 
 
@@ -110,7 +113,7 @@ def retag(conn: sqlite3.Connection, phrases: WorkModePhrases) -> dict[str, int]:
         "WHERE remote_evidence IS NOT NULL OR remote = 'unknown'"
     ).fetchall()
     for row in rows:
-        mode, evidence = phrase_work_mode(f"{row['title']} {row['description']}", phrases)
+        mode, evidence = phrase_work_mode(row["title"], row["description"], phrases)
         for listing in conn.execute("SELECT id, fields FROM job_sources WHERE job_id = ?", (row["id"],)):
             fields = json.loads(listing["fields"])
             if not _stated(fields, "remote"):

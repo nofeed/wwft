@@ -125,10 +125,11 @@ applies those locally; the response lists them as approximate).
 
 Jobs are tagged on-site, hybrid or remote from the source's own field, or else from explicit wording
 in the ad ("full remote", "da remoto", "smart working", "ibrido"...), kept with every matched phrase as
-evidence; otherwise `unknown`. Smart working is remote, or hybrid when its sentence states a share ("2
-giorni di smart working", "al 50%"); after a negation ("non è previsto lo smart working") it says
-nothing. When an ad says both, hybrid wins ("ibrida, 2 giorni da remoto"), unless the hybrid words are
-part of a remote phrase ("100% smart working"). Changing `work_mode.phrases`
+evidence; otherwise `unknown`. A remote word ("smart working", "da remoto") is hybrid when a share
+sits within 5 words of it in its sentence ("2 giorni", "3 su 5", "parziale", "50%"), else remote;
+after a negation ("non è previsto lo smart working") it says nothing. When an ad says both, hybrid wins
+("ibrida, 2 giorni da remoto"), unless the hybrid words are part of a remote phrase ("5 giorni su 5").
+Changing `work_mode.phrases`
 re-tags the jobs already stored and says how many changed. Salaries are only ever the ones the ad
 states, yearly: Adzuna's own salary estimates and hourly or monthly ranges are dropped.
 

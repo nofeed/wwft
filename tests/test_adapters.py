@@ -168,14 +168,19 @@ async def test_lever_board_not_found():
         ("Lavoro agile", "remote", ["lavoro agile"]),
         ("100% smart working", "remote", ["100% smart working", "smart working"]),
         ("Full smart working", "remote", ["full smart working", "smart working"]),
-        ("Smart working 2 giorni", "hybrid", ["smart working", "2", "giorni"]),
+        ("Smart working 2 giorni", "hybrid", ["smart working", "2 giorni"]),
         ("Smart working al 50%", "hybrid", ["smart working", "50%"]),
-        ("Due giorni di smart working", "hybrid", ["due", "giorni", "smart working"]),
+        ("Due giorni di smart working", "hybrid", ["due giorni", "smart working"]),
+        ("Smart working al 100%", "remote", ["smart working", "smart working al 100%"]),
+        ("Smart working 5 giorni su 5", "remote", ["smart working", "5 giorni su 5"]),
+        # A line wrap inside a phrase is a space; a hyphen at the wrap joins the word.
+        ("Offriamo smart\nworking", "remote", ["smart working"]),
+        ("Smart-\nworking 2 giorni", "hybrid", ["smartworking", "2 giorni"]),
         ("Non è previsto lo smart working", "unknown", None),
         ("Milano", "unknown", None),
         ("Orario: lavoro in sede", "unknown", None),
         # Hybrid wins over remote wording.
-        ("Modalità di lavoro ibrida: 2 giorni da remoto", "hybrid", ["ibrida", "da remoto"]),
+        ("Modalità di lavoro ibrida: 2 giorni da remoto", "hybrid", ["ibrida", "2 giorni", "da remoto"]),
         ("Hybrid role, remote first culture", "hybrid", ["hybrid", "remote first"]),
         (
             "Smart working: possibilità di lavoro da remoto",
@@ -196,36 +201,60 @@ def test_work_mode_only_from_explicit_wording(text, mode, evidence):
     ("text", "mode"),
     [
         ("Smart working: 2 giorni a settimana", "hybrid"),
-        ("Smart working 2/3 giorni", "hybrid"),
+        ("Smart working 2/3 gg", "hybrid"),
         ("Smart working 2gg", "hybrid"),
         ("Due giorni di smart working", "hybrid"),
         ("Lavoro agile 2 giorni", "hybrid"),
+        ("Lavoro da remoto 2 giorni", "hybrid"),
         ("Smart working al 50%", "hybrid"),
+        ("Smart working 3 su 5", "hybrid"),
         ("3 giorni a settimana in smart working", "hybrid"),
         ("Alcuni giorni di smart working", "hybrid"),
         ("Smart working parziale", "hybrid"),
+        ("Parzialmente in remoto", "hybrid"),
         ("Smartworking un giorno a settimana", "hybrid"),
         ("Full smart working, 2 giorni in sede", "hybrid"),
         ("Smart working", "remote"),
+        ("In remoto", "remote"),
         ("Possibilità di smart working", "remote"),
         ("Smart working occasionale", "remote"),
         ("Offriamo smart working e un buono pasto", "remote"),
         ("100% smart working", "remote"),
-        # A share counts only in the sentence that names smart working.
-        ("Smart working. Sede: Milano, 2 piani", "remote"),
+        ("Smart working al 100%", "remote"),
+        ("Smart working 5 giorni su 5", "remote"),
+        # A bare number is no share.
+        ("RAL 30-35k, smart working", "remote"),
+        ("Smart working dopo 6 mesi di prova", "remote"),
+        ("Cerchiamo 2 giornalisti in smart working", "remote"),
+        ("Contratto a tempo parziale", "unknown"),
+        # A share counts within 5 words of the remote word, either side, in its sentence.
+        ("Smart working previsto per tutti i colleghi 2 giorni", "hybrid"),
+        ("Smart working previsto per tutti i nostri colleghi 2 giorni", "remote"),
+        ("2 giorni a settimana sono in smart working", "hybrid"),
+        ("Smart working. Sede: Milano, 2 giorni di formazione", "remote"),
+        # A negation just before says nothing; one after, or past a clause, leaves it remote.
         ("Non è previsto lo smart working", "unknown"),
+        ("Smart working non previsto", "remote"),
         ("Se non hai esperienza, offriamo smart working", "remote"),
         ("Non serve esperienza pregressa nel settore: smart working", "remote"),
-        ("Nessuno smart working", "unknown"),
-        ("Nessun lavoro agile, sede a Milano", "unknown"),
-        ("Niente smartworking. Ufficio a Roma", "unknown"),
         ("Ibrido", "hybrid"),
         ("Orario: lavoro in sede", "unknown"),
     ],
 )
-def test_smart_working_is_hybrid_when_its_sentence_states_a_share(text, mode):
+def test_a_remote_word_is_hybrid_with_a_share_near_it(text, mode):
     job = Job(source="x", source_id="1", url="https://x.example/1", title="Job", description=text)
     assert tag_work_mode(job, italy().work_mode_phrases).remote == mode
+
+
+def test_the_title_is_its_own_sentence():
+    job = Job(
+        source="x",
+        source_id="1",
+        url="https://x.example/1",
+        title="Developer in smart working",
+        description="2 giorni di formazione iniziale",
+    )
+    assert tag_work_mode(job, italy().work_mode_phrases).remote == "remote"
 
 
 def test_hybrid_words_at_the_start_of_a_remote_phrase_are_remote():

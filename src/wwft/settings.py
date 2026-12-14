@@ -313,7 +313,10 @@ DECLARED: tuple[Setting, ...] = (
         "work_mode.phrases",
         "wording that marks a job remote or hybrid, replacing the market packs' lists",
         TypeAdapter(WorkModePhrases),
-        groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
+        groups(
+            "write phrases per key (remote, hybrid, partial_remote, count_words, day_words, out_of, "
+            "share_words), e.g. remote: full remote; partial_remote: smart working; hybrid: ibrido"
+        ),
         after=retag_jobs,
         default=None,
     ),

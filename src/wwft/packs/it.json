@@ -760,11 +760,12 @@
       "fully remote",
       "100% remote",
       "remote first",
-      "da remoto",
       "lavoro da remoto",
       "telelavoro",
       "full smart working",
-      "100% smart working"
+      "100% smart working",
+      "smart working al 100%",
+      "5 giorni su 5"
     ],
     "hybrid": [
       "hybrid",
@@ -774,11 +775,14 @@
     "partial_remote": [
       "smart working",
       "smartworking",
-      "lavoro agile"
+      "lavoro agile",
+      "da remoto",
+      "in remoto"
     ],
-    "share_words": ["uno", "due", "tre", "quattro", "cinque"],
-    "share_starts": ["giorn", "gg", "parzial"],
-    "negations": ["non", "nessun", "nessuno", "nessuna", "niente"]
+    "count_words": ["un", "una", "uno", "due", "tre", "quattro", "cinque", "alcuni"],
+    "day_words": ["giorno", "giorni", "giornata", "giornate", "gg"],
+    "out_of": ["su 5", "su cinque"],
+    "share_words": ["parziale", "parzialmente"]
   },
   "companies": [
     {
