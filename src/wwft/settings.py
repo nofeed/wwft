@@ -389,6 +389,13 @@ DECLARED: tuple[Setting, ...] = (
         default=180,
     ),
     Setting(
+        "applications.generic_title_per_week",
+        "times a title may be seen in your searches this week before it is too common for a duplicate note",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        _number("applications.generic_title_per_week", int),
+        default=10,
+    ),
+    Setting(
         "applications.no_response_days",
         "days with no update before wwft proposes no response",
         TypeAdapter(Annotated[int, Field(ge=1)]),

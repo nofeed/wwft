@@ -379,6 +379,8 @@ class MarketPack(BaseModel):
     area_phrases: AreaPhrases = Field(default_factory=AreaPhrases)
     # Gender forms a job title carries ("Sviluppatore/a", "(m/f)"), dropped before titles are compared.
     title_gender_forms: list[NonEmpty] = Field(default_factory=list)
+    # Titles too common to call a close title a possible duplicate ("Magazziniere").
+    generic_titles: list[NonEmpty] = Field(default_factory=list)
     # More names for core's countries and hiring regions (country code or region id -> names).
     region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
 
@@ -452,7 +454,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
         "remote_search_words", "age_words", "agency_name_words", "branch_words", "generic_name_words",
-        "municipalities", "areas", "title_gender_forms", "evergreen_phrases",
+        "municipalities", "areas", "title_gender_forms", "generic_titles", "evergreen_phrases",
         "evergreen_title_phrases",
     )  # fmt: skip
     word_models = (
