@@ -4,7 +4,16 @@ from support.rules import floors, judge, rules
 
 from wwft.contracts import SearchFilters
 from wwft.extraction import extract
-from wwft.extraction.models import Contract, Extraction, Inferred, Salary, Skill, SpokenLanguage, Stated
+from wwft.extraction.models import (
+    Contract,
+    Extraction,
+    Inferred,
+    Quoted,
+    Salary,
+    Skill,
+    SpokenLanguage,
+    Stated,
+)
 from wwft.packs import all_families, load_packs
 
 EUR = {"amount": 45000, "currency": "EUR"}
@@ -66,27 +75,59 @@ def test_an_assumed_gross_figure_is_compared_and_says_so():
 
 
 PART_TIME = _stated("part_time", "part time")
+MARKED = {"part_time_pay": Quoted(quote="riparametrata", confidence=0.85)}
+
+
+def test_a_part_time_ads_ral_is_its_full_time_equivalent():
+    job = _job(salary=_pay(25000, 28000), working_time=PART_TIME)
+    assert _check(SALARY_FLOOR.pay, job) == (
+        "below your salary floor (a part-time ad's RAL, read as full time)",
+        [],
+    )
 
 
 def test_part_time_pay_is_never_compared_with_the_full_time_floor_as_it_is():
-    job = _job(salary=_pay(25000, 28000), working_time=PART_TIME)
+    job = _job(salary=_pay(25000, 28000, **MARKED), working_time=PART_TIME)
     why = "part-time with no weekly hours; set part_time_floor to compare it"
     assert _check(SALARY_FLOOR.pay, job) == (None, [f"pay not compared with your floor: {why}"])
 
 
 def test_part_time_pay_is_compared_with_the_part_time_floor():
-    job = _job(salary=_pay(25000, 28000), working_time=PART_TIME)
+    job = _job(salary=_pay(25000, 28000, **MARKED), working_time=PART_TIME)
     part = rules(floors=floors(salary=EUR, part_time={"amount": 30000, "currency": "EUR"}))
     assert _check(part.pay, job) == ("below your salary floor (part-time, against your part_time_floor)", [])
 
 
 def test_part_time_pay_with_weekly_hours_is_pro_rated_to_full_time():
     hours = _stated(20.0, "20 ore settimanali")
-    below = _job(salary=_pay(18000, 20000), working_time=PART_TIME, hours_per_week=hours)
+    below = _job(salary=_pay(18000, 20000, **MARKED), working_time=PART_TIME, hours_per_week=hours)
     expected = "below your salary floor (pro-rated to full time from 20 hours a week)"
     assert _check(SALARY_FLOOR.pay, below) == (expected, [])
-    above = _job(salary=_pay(25000, 28000), working_time=PART_TIME, hours_per_week=hours)
+    above = _job(salary=_pay(25000, 28000, **MARKED), working_time=PART_TIME, hours_per_week=hours)
     assert _check(SALARY_FLOOR.pay, above) == (None, [])
+
+
+def _labelled(record_id):
+    (record,) = [r for r in load(PUBLIC) if r["id"] == record_id]
+    job = job_of(record)
+    return job | {"extraction": extract(job)}
+
+
+def test_a_labelled_part_time_ral_is_compared_as_full_time():
+    job = _labelled("workable-775517C7C2")  # "RAL 35-38k", part time 24h
+    floor = rules(floors=floors(salary={"amount": 36000, "currency": "EUR"}))
+    note = "starts below your floor, the top of the range does not (a part-time ad's RAL, read as full time)"
+    assert _check(floor.pay, job) == (None, [note])
+
+
+def test_a_labelled_ral_riparametrata_on_its_hours_is_part_time_pay():
+    job = _labelled("workable-CBA3280ECE")  # "RAL pari a €12.810 (riparametrata sulle 21 ore settimanali)"
+    assert job["extraction"].salary.part_time_pay.quote == "riparametrata"
+    full = rules(floors=floors(salary={"amount": 30000, "currency": "EUR"}))
+    expected = "below your salary floor (pro-rated to full time from 21 hours a week)"
+    assert _check(full.pay, job) == (expected, [])
+    part = rules(floors=floors(salary=EUR, part_time={"amount": 12000, "currency": "EUR"}))
+    assert _check(part.pay, job) == (None, [])
 
 
 DAY_RATE = _pay(250, 280, period="day", pay_basis="day_rate", quote="€250-280/giorno")

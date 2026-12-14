@@ -73,6 +73,11 @@ def compare(extraction: "Extraction", floors: Floors) -> Compared | NotCompared 
         return reading
     if extraction.working_time is None or extraction.working_time.value != "part_time":
         return _against(pay, floors.salary, floors, reading)
+    if pay.period == "year" and pay.part_time_pay is None:
+        # A part-time ad's RAL is its full-time equivalent unless it says it is the part-time pay.
+        scale, notes = reading
+        note = t("pay.full_time_equivalent", "a part-time ad's RAL, read as full time")
+        return _against(pay, floors.salary, floors, (scale, (*notes, note)))
     return _part_time(extraction, pay, floors, reading)
 
 

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Any, Literal, NamedTuple
 
-from wwft.extraction.models import PayBasis, Salary, Stated
+from wwft.extraction.models import PayBasis, Quoted, Salary, Stated
 from wwft.extraction.vocabulary import any_of
 from wwft.packs import (
     MarketPack,
@@ -117,6 +117,7 @@ class _Patterns(NamedTuple):
     freelance: re.Pattern[str]
     label: re.Pattern[str]
     payments: dict[PaymentsPerYear, re.Pattern[str]]
+    part_time_pay: re.Pattern[str]
     conventions: dict[str, SalaryConvention]  # country: the pay convention its market pack states
     packs: list[MarketPack]
 
@@ -193,6 +194,7 @@ def _patterns() -> _Patterns:
         freelance=re.compile(rf"(?<!\w)(?:{_FREELANCE}|{any_of(pay.freelance)})(?!\w)", re.I),
         label=re.compile(rf"(?<!\w)(?:{any_of(pay.labels)})(?!\w)", re.I),
         payments={n: re.compile(rf"(?<!\w)(?:{any_of(words)})", re.I) for n, words in pay.payments.items()},
+        part_time_pay=re.compile(rf"(?<!\w)(?:{any_of(pay.part_time_pay)})(?!\w)", re.I),
         conventions={pack.country: pack.salary for pack in packs if pack.salary},
         packs=packs,
     )
@@ -412,6 +414,11 @@ def pay_country(job: Mapping[str, Any]) -> str | None:
     return countries.pop() if len(countries) == 1 else None
 
 
+def _part_time_pay(text: str) -> Quoted | None:
+    found = _patterns().part_time_pay.search(text)
+    return Quoted(quote=found[0], confidence=0.85) if found else None
+
+
 def salary(text: str, country: str | None) -> tuple[Salary | None, Salary | None]:
     """The fixed pay a listing states and the target pay beside it, from its words before its "Salary:" field.
 
@@ -436,4 +443,5 @@ def salary(text: str, country: str | None) -> tuple[Salary | None, Salary | None
     fixed = _choose([[s for s in tier if not s.includes_variable] for tier in tiers])
     target = _choose([[s for s in tier if s.includes_variable] for tier in tiers])
     pay, target = (fixed, target) if fixed else (target, None)
-    return pay and pay.model_copy(update={"payments_per_year": _payments(text)}), target
+    update = {"payments_per_year": _payments(text), "part_time_pay": _part_time_pay(text)}
+    return pay and pay.model_copy(update=update), target

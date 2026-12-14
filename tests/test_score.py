@@ -14,7 +14,7 @@ from support.stored import save_job
 
 from wwft import embeddings, rank, scoring
 from wwft.contracts import SearchFilters
-from wwft.extraction.models import Extraction, Salary, SpokenLanguage, Stated
+from wwft.extraction.models import Extraction, Quoted, Salary, SpokenLanguage, Stated
 from wwft.jobs import age_day, load_jobs
 from wwft.messages import Message
 from wwft.onboarding import import_resume
@@ -202,7 +202,8 @@ def test_no_floor_no_salary_fit():
 
 def test_part_time_pay_is_compared_only_with_the_part_time_floor():
     part_time = Extraction(
-        salary=_pay(25000, 28000), working_time=Stated(value="part_time", quote="part time", confidence=0.9)
+        salary=_pay(25000, 28000, part_time_pay=Quoted(quote="RAL part time", confidence=0.85)),
+        working_time=Stated(value="part_time", quote="part time", confidence=0.9),
     )
     assert rank.salary_fit(part_time, _profile(floors=floors(salary=FLOOR))) is None
     part_floor = {"amount": 24000, "currency": "EUR"}
