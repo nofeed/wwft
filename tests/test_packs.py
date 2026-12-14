@@ -31,6 +31,7 @@ PLUGIN = {
     "areas": [{"name": "Lomellina", "provinces": ["PV"]}],
     "area_phrases": {"around": ["dintorni di {place}"]},
     "title_gender_forms": ["/trice"],
+    "generic_titles": ["Barista"],
     "role_families": [
         {
             "id": "backend",
@@ -145,6 +146,7 @@ def test_plugins_extend_a_pack_without_removing_anything(monkeypatch):
     assert [area.name for area in pack.areas][-1] == "Lomellina"
     assert pack.area_phrases.around == ["zona {place}", "dintorni di {place}"]
     assert pack.title_gender_forms[-1] == "/trice"
+    assert pack.generic_titles[0] == "Impiegato/a amministrativo/a" and pack.generic_titles[-1] == "Barista"
     merged = packs._merge(pack, pack.model_copy(update={"region_names": {"de": ["Saksa", "Tyskland"]}}))
     assert merged.region_names == {"de": ["Tyskland", "Saksa"], "europe": ["Europa"]}
 
