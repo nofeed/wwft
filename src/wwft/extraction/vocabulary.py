@@ -18,6 +18,7 @@ from wwft.packs import (
     LanguageWords,
     ProfileWords,
     RequirementWords,
+    ReservedWords,
     ResumeWords,
     installed_packs,
     union_words,
@@ -52,6 +53,11 @@ def any_of(words: Iterable[str]) -> str:
     return "|".join(re.escape(word) for word in words) or r"(?!)"
 
 
+def any_spelling(words: Iterable[str]) -> str:
+    """As any_of, with any spacing where a word has a space and either apostrophe ("L.68/99", "dell’")."""
+    return any_of(words).replace(r"\ ", r"\s*").replace("'", "['’]")
+
+
 def named_groups[K: str](groups: Mapping[K, str]) -> str:
     """One named group per key, so a match's `lastgroup` says which key it found; none matching nothing."""
     return "|".join(f"(?P<{key}>{words})" for key, words in groups.items()) or r"(?!)"
@@ -66,6 +72,7 @@ class Vocabulary(NamedTuple):
     contract: ContractWords
     resume: ResumeWords
     agency: AgencyWords
+    reserved: ReservedWords
     optional_words: str
     optional: re.Pattern[str]
     required_words: str
@@ -102,6 +109,7 @@ def vocabulary() -> Vocabulary:
         contract=union_words(ContractWords(), *(pack.contract_words for pack in packs)),
         resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
         agency=union_words(AgencyWords(), *(pack.agency_words for pack in packs)),
+        reserved=union_words(ReservedWords(), *(pack.reserved_words for pack in packs)),
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
