@@ -6,6 +6,7 @@ import pytest
 
 from wwft.extract import remote
 from wwft.extraction import clear_caches, employer, extract, listing_text
+from wwft.extraction.employer import client_description, same_client
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Contract, Extraction, Salary, Stated
 from wwft.extraction.requirements import headings
@@ -1014,6 +1015,134 @@ def test_the_c0b_fields_round_trip_and_give_their_quotes():
         "finalità assuntiva", "art. 1", "candidatura spontanea", "CCNL Commercio", "4° livello", "impiegato",
         "patente B", "HACCP", "Aut. Min.",
     ])  # fmt: skip
+
+
+# The lane B review's examples (ruling B8): a client named after "on behalf of" or "per conto di" is the
+# employer; words like "Our Client" or "Azienda Cliente" name no one.
+@pytest.mark.parametrize(
+    ("description", "company", "employer"),
+    [
+        (
+            "We are recruiting on behalf of The Client Group, a leader in retail.",
+            "Talentia Srl",
+            "The Client Group",
+        ),
+        ("Hiring on behalf of Customer Labs, a SaaS firm.", "Talentia Srl", "Customer Labs"),
+        ("Selezioniamo per conto di Il Sole 24 Ore un giornalista.", "Gi Group", "Il Sole 24 Ore"),
+        ("Recruiting on behalf of Clients, a leading bank.", "Talentia Srl", None),
+        ("Hiring on behalf of Our Customers in retail.", "Talentia Srl", None),
+        (
+            "We are recruiting on behalf of The Walt Disney Company.",
+            "Gi Group",
+            "The Walt Disney Company",
+        ),
+        ("Selezioniamo per conto di Azienda Cliente operante nel settore GDO.", "Gi Group", None),
+        ("Recruiting on behalf of Our Client, a leading bank", "Talentia Srl", None),
+        ("Per conto di IL NOSTRO CLIENTE cerchiamo", "Gi Group", None),
+        ("On behalf of Client Partners Inc, we are hiring.", "Talentia Srl", "Client Partners Inc"),
+        ("Per conto di Clienti Primari selezioniamo", "Gi Group", None),
+        ("On behalf of CUSTOMER we hire", "Gi Group", None),
+        (
+            "Ali Professional, per conto di McDonald’s, seleziona nuovi talenti.",
+            "Ali Professional",
+            "McDonald’s",
+        ),
+        (
+            "Ricerca per conto di Ceresio 7 Pools & Restaurant la figura di:",
+            "Ali Professional",
+            "Ceresio 7 Pools & Restaurant",
+        ),
+        ("Per conto di Acme S.r.l. cerchiamo un tecnico.", "Gi Group", "Acme S.r.l."),
+        ("Per conto di Acme - Sede di Milano cerchiamo.", "Gi Group", "Acme"),
+        ("Selezioniamo per conto di Acme. Cerchiamo un tecnico.", "Gi Group", "Acme"),
+        ("Per conto di Acme Spa. Cerchiamo un tecnico.", "Gi Group", "Acme Spa"),
+        ("Per conto di Primaria Azienda Italiana cerchiamo.", "Gi Group", None),
+        ("Per conto di Importante Gruppo Industriale cerchiamo.", "Gi Group", None),
+        ("Per conto di Multinazionale Leader cerchiamo.", "Gi Group", None),
+    ],
+)
+def test_a_named_client_is_the_employer_and_a_client_word_is_not_a_name(description, company, employer):
+    found = run(description, company=company)
+    assert found.agency_name and found.agency_name.value == company
+    assert (found.employer.value if found.employer else None) == employer
+
+
+@pytest.mark.parametrize(
+    ("description", "agency"),
+    [
+        ("For one of our clients, we are looking for a Java developer.", True),
+        ("On behalf of our client, a leading bank, we are recruiting a developer.", True),
+        ("Our client, a leading bank, is looking for a developer.", True),
+        ("We are looking for a developer for our client in Milan.", True),
+        ("On behalf of a client we seek a Java developer", True),
+        ("We're hiring engineers to deliver projects for our clients across Europe.", False),
+        ("We are looking for passionate people who love working for our customers.", False),
+        ("Looking for a challenge? Join us and build software for our clients.", False),
+        ("Hiring now! Build products for our customers.", False),
+        ("We are a consultancy recruiting talent for the customer success team", False),
+        ("We deliver projects on behalf of our clients.", False),
+        ("You will work for one of our clients.", False),
+        ("We are looking for a Client Success Manager.", False),
+        ("We are hiring engineers who care for our client's success.", False),
+    ],
+)
+def test_a_consultancy_serving_clients_is_not_an_agency_one_recruiting_for_them_is(description, agency):
+    assert (run(description, company="Talentia Srl").agency_name is not None) == agency
+
+
+def test_what_an_agency_does_for_its_client_is_a_signal():
+    text = "Ali Professional, società di ricerca e selezione. Contratto di somministrazione. Staff leasing."
+    found = {signal.value: signal.quote for signal in run(text, company="Ali Professional").agency_signals}
+    assert found == {
+        "somministrazione": "Contratto di somministrazione",
+        "ricerca_selezione": "ricerca e selezione",
+        "staff_leasing": "Staff leasing",
+    }
+
+
+@pytest.mark.parametrize(
+    ("description", "company"),
+    [
+        ("Svolgiamo attività di ricerca per conto di Ferrari nel settore automotive.", "Bottega Rossi"),
+        ("We build apps on behalf of Enel for the energy market.", "Accenture"),
+        ("You will search for defects on behalf of Airbus.", "Testing Lab Srl"),
+        ("Somministrazione della terapia ai pazienti.", "Clinica Rossi"),
+    ],
+)
+def test_a_named_client_or_a_service_word_alone_is_no_agency_post(description, company):
+    found = run(description, company=company)
+    assert found.agency_name is None and found.employer and found.employer.value == company
+    assert not found.agency_signals
+
+
+def test_a_client_description_is_what_follows_the_cue_without_the_agency_title_and_client_words():
+    words = client_description(
+        "Magazziniere",
+        "Ali Professional ricerca, per conto di un'importante azienda cliente del settore alimentare di "
+        "Lodi, un Magazziniere. Altro testo.",
+        "Ali Professional",
+    )
+    assert words == {"settore", "alimentare", "lodi"}
+    assert client_description("Magazziniere", "Cerchiamo un magazziniere.", "Acme") == frozenset()
+    first_cue = "Il nostro cliente: azienda vinicola delle Langhe. Lavorerai per conto di Barolo Spa."
+    assert client_description("Enologo", first_cue, "MCS") == {"vinicola", "langhe"}
+
+
+@pytest.mark.parametrize(
+    ("second", "same"),
+    [
+        ("Per conto di un'azienda cliente del settore alimentare di Lodi cerchiamo un Magazziniere.", True),
+        ("Per conto di un'azienda cliente del settore metalmeccanico di Brescia cerchiamo.", False),
+        ("Cerchiamo un magazziniere.", False),
+        ("Per conto di azienda cliente del settore alimentare di Lodi ricerchiamo un Magazziniere.", True),
+        ("Per conto di azienda cliente cerchiamo un magazziniere.", False),
+    ],
+)
+def test_two_posts_are_for_the_same_client_when_their_descriptions_overlap(second, same):
+    first = client_description(
+        "Magazziniere", "Per conto di azienda cliente del settore alimentare di Lodi.", "Adecco"
+    )
+    assert same_client(first, client_description("Magazziniere", second, "Gi Group")) == same
 
 
 @pytest.mark.parametrize(

@@ -16,6 +16,7 @@ from wwft.companies import legal_forms, normalize_company
 from wwft.db import inserted_id
 from wwft.employers import Employer
 from wwft.extraction import company_name
+from wwft.extraction.employer import client_description, employer_and_agency, same_client
 from wwft.messages import Message, t
 from wwft.packs import NonEmpty, installed_packs
 from wwft.packs.localities import Gazetteer
@@ -91,7 +92,8 @@ def common_titles(conn: sqlite3.Connection, gender: re.Pattern[str]) -> frozense
 
 
 def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Each with the day its current status was set (status_since) and of its last event (updated_at)."""
+    """Each with its job's description (None without a job), the day its current status was set
+    (status_since) and of its last event (updated_at)."""
     rows = conn.execute(
         "WITH events AS (SELECT application_id, id, date, "
         "status IS NOT lag(status) OVER (PARTITION BY application_id ORDER BY id) AS starts "
@@ -99,7 +101,8 @@ def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         "since AS (SELECT application_id, date AS status_since, max(id) FROM events WHERE starts "
         "GROUP BY application_id), "
         "updated AS (SELECT application_id, max(date) AS updated_at FROM events GROUP BY application_id) "
-        "SELECT a.*, status_since, updated_at FROM applications a "
+        "SELECT a.*, j.description, s.status_since, u.updated_at FROM applications a "
+        "LEFT JOIN jobs j ON j.id = a.job_id "
         "LEFT JOIN since s ON s.application_id = a.id LEFT JOIN updated u ON u.application_id = a.id "
         "ORDER BY a.applied_at DESC, a.id DESC"
     ).fetchall()
@@ -131,6 +134,10 @@ class History:
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
         for app in applications:
             self.by_employer.setdefault(normalize_company(company_name(app) or "", forms), []).append(app)
+        # Agency posts you applied to whose client is unnamed, by the words that describe it.
+        self.unnamed_clients = [
+            (app, words) for app in applications if app["description"] and (words := _unnamed_client(app))
+        ]
 
     def _read(self, title: str) -> tuple[frozenset[str], frozenset[str]]:
         if title not in self._titles:
@@ -159,8 +166,9 @@ class History:
         repost), sets it aside; a rejection does only for the same job, within applications.reapply_after_days
         (T17), else it is a flag. The same employer and title in another or an unknown city is only a flag.
         The employer is the resolved one or the posted company (C2). A close title of an application with no
-        company, or of one at the agency that posted a job whose client is unknown, in the same known city
-        (T20), is a possible duplicate, unless the job's title is too common (common_titles).
+        company, at the agency that posted a job whose client is unknown, or at any agency for a client
+        described alike (T5), in the same known city (T20), is a possible duplicate, unless the job's title is
+        too common (common_titles).
         """
         employer: Employer = job["employer"]
         names = (employer.name, company_name(job)) if employer.name else ()
@@ -179,14 +187,28 @@ class History:
         if same_role:
             return self._elsewhere(same_role[0]), False
         agency = normalize_company(employer.agency or "", self.forms)
-        if not (companies or agency) or self._read(job["title"])[0] in self.common:
+        if self._read(job["title"])[0] in self.common:
             return None
-        title_only = next(self._in(self._same_role(job, "" if companies else agency), here), None)
-        return (self._possible(title_only), False) if title_only else None
+        title_only = self._same_role(job, "" if companies else agency) if companies or agency else []
+        if employer.agency and not companies:
+            title_only += self._same_client(job, employer.agency)
+        found = next(self._in(title_only, here), None)
+        return (self._possible(found), False) if found else None
 
     def _in(self, apps: list[dict[str, Any]], here: str) -> Iterator[dict[str, Any]]:
         """The applications in city here; none when it is unknown."""
         return (app for app in apps if here and city(app["location"], self.places) == here)
+
+    def _same_client(self, job: dict[str, Any], agency: str) -> list[dict[str, Any]]:
+        """Applications to a post by any agency for a client described alike, with a close title."""
+        if not self.unnamed_clients:
+            return []
+        words = client_description(job["title"], job["description"], agency)
+        return [
+            app
+            for app, theirs in self.unnamed_clients
+            if self.similar_titles(job["title"], app["title"]) and same_client(words, theirs)
+        ]
 
     @staticmethod
     def _via(app: dict[str, Any]) -> dict[str, str]:
@@ -244,6 +266,16 @@ def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
             )
         else:
             group.append(job)
+
+
+def _unnamed_client(app: dict[str, Any]) -> frozenset[str]:
+    """How an application's agency post describes its client, when the post names none."""
+    employer, agency = employer_and_agency(f"{app['title']}\n{app['description']}", app["company"])
+    return (
+        client_description(app["title"], app["description"], agency.value)
+        if agency and not employer
+        else frozenset()
+    )
 
 
 def listing_keys(job: dict[str, Any]) -> list[tuple[str, str]]:
