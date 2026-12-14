@@ -18,6 +18,9 @@ from wwft.extraction.spoken import spoken_languages
 
 __all__ = ["Extraction", "clear_caches", "extract"]
 
+# Bounds the patterns' linear but costly work on a hostile ad; real ads are under 10 KB.
+DESCRIPTION_CHARS = 50_000
+
 
 def clear_caches() -> None:
     """Forget the words and patterns built from the installed packs; the next extraction reads them again."""
@@ -78,7 +81,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
     No reader sees the company line; the structured pay line is read only for the salary, whose basis may
     follow the convention of the job's country.
     """
-    title, description = job["title"], job["description"]
+    title, description = job["title"], job["description"][:DESCRIPTION_CHARS]
     text, company = f"{title}\n{description}", company_name(job)
     employer, agency = employer_and_agency(text, company)
     years = experience(text)
