@@ -95,12 +95,13 @@ def _patterns() -> _Patterns:
     found = vocabulary()
     words = found.profile
     ages = any_of(word for pack in installed_packs() for word in pack.age_words)
-    entry = f"{_by_level(_LEVEL_WORDS, words.levels)['entry']}|{any_of(words.evidence.get('entry', []))}"
+    base = _by_level(_LEVEL_WORDS, words.levels)
+    entry = f"{base['entry']}|{any_of(words.evidence.get('entry', []))}"
     # "Anche alla prima esperienza": first-timers are welcome too, so the job is junior (ruling, 14 Dec).
     welcome = rf"(?:{any_of(words.welcome_too)})\s+(?:[\w']+\s+){{0,2}}?(?:{entry})"
-    levels = _by_level({**_LEVEL_WORDS, "junior": f"{_LEVEL_WORDS['junior']}|{welcome}"}, words.levels)
+    levels = {**base, "junior": f"{base['junior']}|{welcome}"}
     roles = _by_level(_ROLE_WORDS, words.roles)
-    bosses = "|".join(words for level, words in levels.items() if level not in _EARLY)
+    later = "|".join(words for level, words in base.items() if level not in _EARLY)
     return _Patterns(
         levels=_word(named_groups(levels)),
         roles=_word(named_groups(roles)),
@@ -108,7 +109,7 @@ def _patterns() -> _Patterns:
         duties=_word(named_groups(_by_level(_DUTY_WORDS, words.duties))),
         not_levels=_word(
             f"{'|'.join(roles.values())}|{any_of(words.not_levels)}|"
-            rf"(?:{_REPORTING}|{any_of(words.reporting)})\s+(?:the\s+)?(?:{bosses})"
+            rf"(?:{_REPORTING}|{any_of(words.reporting)})(?:\s+|(?<='))(?:the\s+)?(?:{later})"
         ),
         assistants=_word(f"{_ASSISTANTS}|{any_of(words.assistants)}"),
         level_label=re.compile(
@@ -154,7 +155,10 @@ def _wording(text: str) -> dict[Seniority, str]:
         *patterns.evidence.finditer(text),
         *(m for m in patterns.duties.finditer(text) if section_at(marks, m.start()) in _DUTY_PARTS),
     ]
-    return _named(m for m in found if not negator_before(text, m.start()))
+    named = _named(m for m in found if not negator_before(text, m.start()))
+    if "entry" in named:  # "Neolaureati, anche alla prima esperienza": the lowest early level wins (14 Dec)
+        named.pop("junior", None)
+    return named
 
 
 def _conflicting(found: dict[Seniority, str]) -> bool:
@@ -175,14 +179,18 @@ def seniority_stated(title: str, text: str, company: str | None) -> Stated[Senio
         return None
     masks = [m.span() for m in patterns.not_levels.finditer(bare)]
     masked = set(_ASSISTED) if patterns.assistants.search(bare) else set()
+
+    def own(matches: Iterable[re.Match[str]]) -> dict[Seniority, str]:
+        return _named(m for m in matches if m.lastgroup not in masked)
+
     # A level word inside a role word states nothing ("Direttore Lavori").
-    found = _named(
+    found = own(
         m
         for m in patterns.levels.finditer(bare)
-        if m.lastgroup not in masked and not any(a <= m.start() and m.end() <= b for a, b in masks)
+        if not any(a <= m.start() and m.end() <= b for a, b in masks)
     )
     if not found and (label := patterns.level_label.search(text)):
-        found = _named(patterns.levels.finditer(label[1]))
+        found = own(patterns.levels.finditer(label[1]))
     level = _one_level(found)
     return Stated(value=level[0], quote=level[1], confidence=CONFIDENCE) if level else None
 

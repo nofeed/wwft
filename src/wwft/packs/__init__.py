@@ -271,7 +271,7 @@ class ProfileWords(BaseModel):
     evidence: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
     # Duty wording, read only in the duties and requirements parts ("coordinando una squadra di").
     duties: dict[Seniority, list[NonEmpty]] = Field(default_factory=dict)
-    # What comes before the level of whom the job reports to ("a riporto di", "alla").
+    # Reporting phrases and prepositions before a boss's level, not the job's ("a riporto di", "alla").
     reporting: list[NonEmpty] = Field(default_factory=list)
     # What comes up to two words before an entry phrase when first-timers are only welcome too ("anche").
     welcome_too: list[NonEmpty] = Field(default_factory=list)
