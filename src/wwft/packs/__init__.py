@@ -124,6 +124,14 @@ class WorkModePhrases(BaseModel):
 
     remote: list[NonEmpty] = Field(default_factory=list)
     hybrid: list[NonEmpty] = Field(default_factory=list)
+    # Remote words: hybrid when a share sits a few words away in their sentence, else remote. A share is a
+    # count ("2", count_words) before day_words or out_of ("3 su 5"), a share word ("parziale") or a
+    # percentage under 100.
+    partial_remote: list[NonEmpty] = Field(default_factory=list)
+    count_words: list[NonEmpty] = Field(default_factory=list)
+    day_words: list[NonEmpty] = Field(default_factory=list)
+    out_of: list[NonEmpty] = Field(default_factory=list)
+    share_words: list[NonEmpty] = Field(default_factory=list)
 
 
 SalaryPeriod = Literal["year", "month", "day", "hour"]
