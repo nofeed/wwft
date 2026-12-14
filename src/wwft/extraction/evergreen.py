@@ -11,12 +11,19 @@ CONFIDENCE = 0.9
 
 
 @cache
-def _pattern() -> re.Pattern[str]:
-    phrases = [phrase for pack in installed_packs() for phrase in pack.evergreen_phrases]
-    return re.compile(rf"(?<!\w)(?:{any_spelling(phrases)})(?!\w)", re.IGNORECASE)
+def _patterns() -> tuple[re.Pattern[str], re.Pattern[str]]:
+    """For the title, then for the whole text."""
+    packs = installed_packs()
+    anywhere = [phrase for pack in packs for phrase in pack.evergreen_phrases]
+    title = anywhere + [phrase for pack in packs for phrase in pack.evergreen_title_phrases]
+    return (
+        re.compile(rf"(?<!\w)(?:{any_spelling(title)})(?!\w)", re.IGNORECASE),
+        re.compile(rf"(?<!\w)(?:{any_spelling(anywhere)})(?!\w)", re.IGNORECASE),
+    )
 
 
-def open_application(text: str) -> Stated[bool] | None:
-    """The first of the packs' phrases in the title or text: "candidatura spontanea", "talent pool"."""
-    match = _pattern().search(text)
+def open_application(title: str, text: str) -> Stated[bool] | None:
+    """The first of the packs' phrases: "talent pool" in the title, "candidatura spontanea" anywhere."""
+    in_title, anywhere = _patterns()
+    match = in_title.search(title) or anywhere.search(text)
     return Stated(value=True, quote=match[0], confidence=CONFIDENCE) if match else None

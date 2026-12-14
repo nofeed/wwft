@@ -709,11 +709,9 @@
     "candidatura spontanea",
     "autocandidatura",
     "open application",
-    "talent pool",
-    "talent community",
-    "cerchiamo sempre",
-    "future opportunities"
+    "cerchiamo sempre"
   ],
+  "evergreen_title_phrases": ["future opportunities", "talent pool", "talent community"],
   "reserved_words": {
     "subject": [
       "L. 68/99",

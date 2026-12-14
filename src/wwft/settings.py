@@ -368,7 +368,8 @@ DECLARED: tuple[Setting, ...] = (
     ),
     Setting(
         "filters.hide_evergreen",
-        "set aside open applications that are not a specific vacancy: on or off",
+        "open applications that are not a specific vacancy: flagged for now; once evergreen is measured, "
+        "on sets them aside: on or off",
         TypeAdapter(bool),
         str.strip,
         default=False,

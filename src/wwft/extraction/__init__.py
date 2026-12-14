@@ -45,7 +45,7 @@ def clear_caches() -> None:
         profile._patterns,
         contract._patterns,
         employer._pack_words,
-        evergreen._pattern,
+        evergreen._patterns,
         pay._patterns,
         reserved._patterns,
     ):
@@ -113,7 +113,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         hours_per_week=hours_per_week(text),
         conversion_prospect=conversion_prospect(text),
         reserved_category=reserved_category(text),
-        evergreen=open_application(text),
+        evergreen=open_application(title, text),
         employer=employer,
         agency_name=agency,
         agency_signals=agency_signals(text),
