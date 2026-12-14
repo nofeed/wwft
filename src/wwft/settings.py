@@ -538,20 +538,39 @@ def _skill_ids(values: list[str]) -> list[str]:
     return list(dict.fromkeys(skills.canonical(value) for value in values))
 
 
-def _preferred_stack(values: list[str]) -> list[str]:
-    """Skill ids that can raise a score: known to the taxonomy and scored."""
-    ids, known = _skill_ids(values), skills.taxonomy()
-    unscored = [v for v in ids if v not in known or not known[v].scored]
-    if unscored:
-        message = "preferred_stack: {unscored} can never raise a score; use languages or frameworks"
-        raise SettingError(t("setting.preferred_unscored", message, unscored=", ".join(unscored)))
-    return ids
+def _known_skills(
+    wanted: Callable[[skills.Skill], bool], refuse: Callable[[str], str]
+) -> Callable[[list[str]], list[str]]:
+    """Skill ids the taxonomy knows and `wanted` accepts; `refuse` words the error for any other name."""
+
+    def check(values: list[str]) -> list[str]:
+        ids, known = _skill_ids(values), skills.taxonomy()
+        refused = [v for v in ids if v not in known or not wanted(known[v])]
+        if refused:
+            raise SettingError(refuse(", ".join(refused)))
+        return ids
+
+    return check
 
 
 SKILL_LISTS = {
     "skills": _skill_ids,
-    "preferred_stack": _preferred_stack,
-    "excluded_primary_stack": _skill_ids,
+    "preferred_stack": _known_skills(
+        lambda skill: skill.scored,
+        lambda refused: t(
+            "setting.preferred_unscored",
+            "preferred_stack: {unscored} can never raise a score; use languages or frameworks",
+            unscored=refused,
+        ),
+    ),
+    "excluded_primary_stack": _known_skills(
+        lambda skill: skill.stack,
+        lambda refused: t(
+            "setting.excluded_not_stack",
+            "excluded_primary_stack: {refused} is not a language or platform a job's main stack names",
+            refused=refused,
+        ),
+    ),
 }
 
 

@@ -15,6 +15,7 @@ from wwft.extraction.models import (
     Stated,
 )
 from wwft.packs import all_families, load_packs
+from wwft.settings import SettingError, current, set_setting
 
 EUR = {"amount": 45000, "currency": "EUR"}
 SALARY_FLOOR = rules(floors=floors(salary=EUR))
@@ -284,3 +285,11 @@ def test_on_the_labelled_set_only_stated_pay_below_the_floor_sets_a_job_aside():
         top = label["max"] or label["min"]
         assert label["period"] != "year" or top < 40000, record["id"]
     assert aside
+
+
+@pytest.mark.parametrize("entry", ["React", "Golang typo"])
+def test_excluded_primary_stack_refuses_what_no_main_stack_names(store, entry):
+    with pytest.raises(SettingError, match="excluded_primary_stack: .* is not a language or platform"):
+        set_setting(store, "excluded_primary_stack", ["Go", entry], "user")
+    set_setting(store, "excluded_primary_stack", ["Go", "PHP"], "user")
+    assert current(store.conn, "excluded_primary_stack") == ["go", "php"]
