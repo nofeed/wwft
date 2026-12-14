@@ -5,7 +5,7 @@ from importlib import import_module
 import pytest
 
 from wwft.extract import remote
-from wwft.extraction import clear_caches, employer, extract, listing_text
+from wwft.extraction import DESCRIPTION_CHARS, clear_caches, employer, extract, listing_text
 from wwft.extraction.employer import client_description, same_client
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Contract, Extraction, Salary, Stated
@@ -65,6 +65,14 @@ def test_salary_forms(text, expected):
 )
 def test_no_salary_where_none_is_stated(text):
     assert run(text).salary is None
+
+
+def test_only_the_head_of_a_huge_description_is_read_and_the_title_is_kept():
+    pay = "RAL 30.000 €"
+    assert run(" " * (DESCRIPTION_CHARS - len(pay)) + pay).salary is not None
+    found = run(" " * DESCRIPTION_CHARS + pay, "Senior Engineer")
+    assert found.salary is None
+    assert found.seniority_stated is not None
 
 
 def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
