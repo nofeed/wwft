@@ -5,7 +5,7 @@ from importlib import import_module
 import pytest
 
 from wwft.extract import remote
-from wwft.extraction import clear_caches, employer, extract, listing_text
+from wwft.extraction import DESCRIPTION_CHARS, clear_caches, employer, extract, listing_text
 from wwft.extraction.employer import client_description, same_client
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Contract, Extraction, Salary, Stated
@@ -65,6 +65,14 @@ def test_salary_forms(text, expected):
 )
 def test_no_salary_where_none_is_stated(text):
     assert run(text).salary is None
+
+
+def test_only_the_head_of_a_huge_description_is_read_and_the_title_is_kept():
+    pay = "RAL 30.000 €"
+    assert run(" " * (DESCRIPTION_CHARS - len(pay)) + pay).salary is not None
+    found = run(" " * DESCRIPTION_CHARS + pay, "Senior Engineer")
+    assert found.salary is None
+    assert found.seniority_stated is not None
 
 
 def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
@@ -1644,3 +1652,139 @@ def test_a_basis_word_counts_in_the_figures_clause_and_a_bare_label_only_before_
 @pytest.mark.parametrize("text", ["Orario fisso 9-18", "Peso netto 25 kg", "Telefono fisso 02 1234567"])
 def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
     assert run(text).salary is None
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "value", "quote"),
+    [
+        (
+            "Claims Handler - Riservato iscritti ART.1 L. 68/99",
+            "Ricerca riservata agli iscritti alla L. 68/99.",
+            "l68_art1",
+            "Claims Handler",
+        ),
+        (
+            "Front office - Categorie Protette ART 18",
+            "Riservata alle categorie protette.",
+            "l68_art18",
+            "ART 18",
+        ),
+        ("Impiegato", "Riservata agli iscritti alla L. 68/99.", "l68", "L. 68/99"),
+        ("Impiegato", "Riservata agli iscritti alla L. 68/99, art. 1.", "l68_art1", "art. 1"),
+        ("Impiegato", "Riservata agli iscritti alla L. 68/99, art. 18.", "l68_art18", "art. 18"),
+        (
+            "Addetto - Categorie Protette",
+            "Risorsa appartenente alle Categorie Protette (Art. 1 L. 68/99).",
+            "l68_art1",
+            "Art. 1",
+        ),
+        ("Magazziniere", "Requisiti:\n- Appartenenza alle categorie protette L.68/99", "l68", "L.68/99"),
+        (
+            "Tecnico IT",
+            "La ricerca è rivolta esclusivamente a candidati appartenenti alle Categorie Protette ai sensi "
+            "dell'art. 18 della Legge 68/99.",
+            "l68_art18",
+            "art. 18",
+        ),
+        (
+            "Impiegato",
+            "La ricerca è rivolta anche a candidati appartenenti alle categorie protette (L. 68/99).",
+            "open_also",
+            "rivolta anche a candidati appartenenti alle categorie protette",
+        ),
+        ("Impiegato", "Ricerca riservata agli iscritti ex L. 68/'99.", "l68", "L. 68/'99"),
+        ("Impiegato", "Iscritti alla Legge 12 marzo 1999, n. 68.", "l68", "Legge 12 marzo 1999, n. 68"),
+        ("Impiegato", "Riservata alle categorie protette, art. 1 e art. 18 L. 68/99.", "l68_art1", "art. 18"),
+        (
+            "Impiegato",
+            "Riservata alle categorie protette art. 18 L. 68/99 (informativa art. 13).",
+            "l68_art18",
+            "",
+        ),
+        (
+            "Impiegato",
+            "Riservata alle categorie protette L. 68/99. L'art. 18 del contratto si applica.",
+            "l68",
+            "Riservata",
+        ),
+        (
+            "Impiegato",
+            "Ricerca riservata alle categorie protette.\nRequisito: iscrizione L. 68/99 art. 1.",
+            "l68_art1",
+            "art. 1",
+        ),
+        ("Impiegato", "Posizione aperta anche part-time, riservata alle categorie protette.", "l68", ""),
+        (
+            "Impiegato",
+            "Rivolta anche a neolaureati, purché iscritti alle categorie protette.",
+            "l68",
+            "",
+        ),
+        (
+            "Impiegato",
+            "La ricerca è rivolta anche\nalle categorie protette.",
+            "open_also",
+            "rivolta anche\nalle",
+        ),
+        ("Impiegato", "Riservata alle categorie protette; rivolta anche a neolaureati.", "l68", ""),
+        (
+            "Sustainability Manager (incl. prot. categories 68/99)",
+            "Role.",
+            "open_also",
+            "incl. prot. categories",
+        ),
+    ],
+)
+def test_a_post_reserved_for_the_protected_categories(title, description, value, quote):
+    found = run(description, title).reserved_category
+    assert found and found.value == value and quote in found.quote
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Le selezioni sono aperte a candidati di ogni età, genere, origine, disabilità.",
+        "La ricerca è rivolta anche a profili Junior.",
+        "Palestra riservata ai dipendenti. Ai sensi dell'art. 13 del Regolamento UE 2016/679.",
+        "Costituisce titolo preferenziale l'appartenenza alle categorie protette (L. 68/99).",
+        "Saranno valutate con interesse anche le candidature di iscritti alle categorie protette.",
+        "Riservato il rispetto delle L. 903/77 e L. 68/99 per entrambi i sessi.",
+        "La posizione non è riservata alle categorie protette.",
+        "Riservata alle sottocategorie protette.",
+        "Riservata alle categorie protettexyz.",
+        "Si richiede la conoscenza della L. 68/99.",
+        "Posizione aperta anche part-time, in categorie protette.",
+        "La ricerca è rivolta anche a persone con lunga esperienza di assistenza alle categorie protette.",
+    ],
+)
+def test_equal_opportunity_and_other_reserved_wording_state_no_reserved_category(description):
+    assert run(description, "Impiegato").reserved_category is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Impiegato L.68/99",
+        "Front office - Categorie Protette ART 18",
+        "Addetto - Riservato iscritti ART.1 L. 68/99",
+    ],
+)
+def test_the_law_in_the_title_alone_states_no_reserved_category(title):
+    assert (
+        run(
+            "Ali Lavoro ricerca categorie protette legge 68/99 art.1 per azienda cliente.", title
+        ).reserved_category
+        is None
+    )
+
+
+def test_the_first_open_also_wording_is_the_reserved_category_quote():
+    found = run("La ricerca è rivolta anche alle categorie protette (L. 68/99).").reserved_category
+    assert found.quote == "rivolta anche alle categorie protette"
+
+
+def test_one_reserved_mention_beats_an_open_also_one():
+    description = (
+        "Posizione aperta anche alle categorie protette.\nRequisiti: iscrizione alle categorie protette."
+    )
+    assert run(description).reserved_category.value == "l68"
