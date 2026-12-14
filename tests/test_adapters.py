@@ -173,9 +173,13 @@ async def test_lever_board_not_found():
         ("Due giorni di smart working", "hybrid", ["due giorni", "smart working"]),
         ("Smart working al 100%", "remote", ["smart working", "smart working al 100%"]),
         ("Smart working 5 giorni su 5", "remote", ["smart working", "5 giorni su 5"]),
-        # A line wrap inside a phrase is a space; a hyphen at the wrap joins the word.
+        ("Smart working 2/3 gg", "hybrid", ["smart working", "2/3 gg"]),
+        ("Smart working, bonus fino al 120%", "remote", ["smart working"]),
+        # A phrase may span a line break; any other line break ends a sentence.
         ("Offriamo smart\nworking", "remote", ["smart working"]),
+        ("Smart\nWorking", "remote", ["smart working"]),
         ("Smart-\nworking 2 giorni", "hybrid", ["smartworking", "2 giorni"]),
+        ("Benefit:\nsmart working\ndue giorni di ferie extra", "remote", ["smart working"]),
         ("Non è previsto lo smart working", "unknown", None),
         ("Milano", "unknown", None),
         ("Orario: lavoro in sede", "unknown", None),
@@ -252,7 +256,7 @@ def test_the_title_is_its_own_sentence():
         source_id="1",
         url="https://x.example/1",
         title="Developer in smart working",
-        description="2 giorni di formazione iniziale",
+        description="due giorni di formazione iniziale",
     )
     assert tag_work_mode(job, italy().work_mode_phrases).remote == "remote"
 

@@ -11,7 +11,7 @@ from wwft.claims import LINE_BREAK_HYPHEN, SENTENCE_END, normalize, phrase_patte
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
-from wwft.extraction.vocabulary import any_of, negator_before
+from wwft.extraction.vocabulary import any_of, any_spelling, negator_before
 from wwft.messages import Message, t
 from wwft.packs import MarketPack, WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode
@@ -26,8 +26,6 @@ CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type"
 EMPTY = (None, "", "unknown")
 _NEAR = 5  # a share counts this many words either side of a remote word
 _UNDER_100_PERCENT = r"(?<![\d.,])\d{1,2}(?:[.,]\d+)?\s*%"
-# A line wrap inside a sentence ("smart\nworking") is a space.
-_WRAP = re.compile(r"[ \t]*\n[ \t]*(?=[a-zà-ÿ])")
 
 type Span = tuple[int, int, str]
 
@@ -40,13 +38,15 @@ def phrase_work_mode(title: str, description: str, phrases: WorkModePhrases) -> 
     Hybrid wins over remote ("ibrida: 2 giorni da remoto"), unless the hybrid words sit inside a remote
     phrase ("5 giorni su 5" is remote).
     """
-    text = _WRAP.sub(" ", LINE_BREAK_HYPHEN.sub(r"\1\2", f"{title}\n{description}"))
-    remote, hybrid, evidence = False, False, []
-    for sentence in SENTENCE_END.split(text):
-        found_remote, found_hybrid = _sentence_modes(normalize(sentence), phrases)
-        remote, hybrid = remote or bool(found_remote), hybrid or bool(found_hybrid)
-        evidence += [phrase for _, _, phrase in sorted(found_remote + found_hybrid)]
-    mode: WorkMode = "hybrid" if hybrid else "remote" if remote else "unknown"
+    # A phrase across a line break ("smart\nworking") stays one sentence; every other line break ends one.
+    wrapped = re.compile(any_spelling(phrases.remote + phrases.hybrid + phrases.partial_remote), re.I)
+    text = LINE_BREAK_HYPHEN.sub(r"\1\2", f"{title}\n{description}")
+    text = wrapped.sub(lambda m: " ".join(m.group().split()), text)
+    found = [_sentence_modes(normalize(sentence), phrases) for sentence in SENTENCE_END.split(text)]
+    evidence = [phrase for remote, hybrid in found for _, _, phrase in sorted(remote + hybrid)]
+    mode: WorkMode = (
+        "hybrid" if any(h for _, h in found) else "remote" if any(r for r, _ in found) else "unknown"
+    )
     return mode, list(dict.fromkeys(evidence)) if mode != "unknown" else []
 
 

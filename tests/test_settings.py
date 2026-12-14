@@ -3,12 +3,13 @@ import json
 import pytest
 
 from wwft import config
-from wwft.jobs import save_listings
+from wwft.jobs import phrase_work_mode, save_listings
 from wwft.settings import (
     NOT_SET,
     REDACTED,
     SET,
     SettingError,
+    active_packs,
     current,
     keys_configured,
     mark_setup_complete,
@@ -19,6 +20,7 @@ from wwft.settings import (
     undo_change,
     unknown_fields,
     unreported_changes,
+    work_mode_phrases,
     write_preference,
 )
 from wwft.sources import Job
@@ -245,6 +247,11 @@ def test_changing_work_mode_phrases_retags_stored_jobs(in_italy):
     assert undo_change(store, second.change_id).effect == {"retagged": {"hybrid": 1}}
     stated = store.conn.execute("SELECT remote, remote_evidence FROM jobs WHERE dedupe_key = '3'").fetchone()
     assert tuple(stated) == ("onsite", None)
+
+
+def test_the_packs_phrases_carry_the_share_rule(in_italy):
+    phrases = work_mode_phrases(in_italy.conn, active_packs(in_italy.conn))
+    assert phrase_work_mode("Dev", "Smart working 2 giorni", phrases)[0] == "hybrid"
 
 
 def test_protected_category_is_kept_for_undo_but_shown_only_as_set_or_not(store):
