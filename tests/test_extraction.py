@@ -1779,7 +1779,10 @@ def test_one_reserved_mention_beats_an_open_also_one():
         ("Open Application", "Didn't find a position?", "Open Application"),
         ("Impiegato", "Inviaci la tua autocandidatura.", "autocandidatura"),
         ("Talent Pool – Sales", "Join us.", "Talent Pool"),
-        ("Cuoco", "Cerchiamo sempre persone motivate.", "Cerchiamo sempre"),
+        ("Cuoco - Cerchiamo sempre", "Unisciti a noi.", "Cerchiamo sempre"),
+        ("Impiegato", "Accettiamo candidature spontanee.", "candidature spontanee"),
+        ("Talent Pool – Sales", "Inviaci la tua autocandidatura.", "Talent Pool"),
+        ("Candidatura  spontanea", "Unisciti a noi.", "Candidatura  spontanea"),
     ],
 )
 def test_an_open_application_is_evergreen(title, description, quote):
@@ -1795,6 +1798,9 @@ def test_an_open_application_is_evergreen(title, description, quote):
         "Il talento conta.",
         "We'll keep your CV for future opportunities.",
         "Join our talent community.",
+        "Cerchiamo sempre di innovare.",
+        "Submit an open application through our careers page.",
+        "Reopen application window",
     ],
 )
 def test_a_specific_vacancy_is_not_evergreen(description):

@@ -4,7 +4,7 @@ import re
 from functools import cache
 
 from wwft.extraction.models import Stated
-from wwft.extraction.vocabulary import any_spelling
+from wwft.extraction.vocabulary import whole_words
 from wwft.packs import installed_packs
 
 CONFIDENCE = 0.9
@@ -16,10 +16,7 @@ def _patterns() -> tuple[re.Pattern[str], re.Pattern[str]]:
     packs = installed_packs()
     anywhere = [phrase for pack in packs for phrase in pack.evergreen_phrases]
     title = anywhere + [phrase for pack in packs for phrase in pack.evergreen_title_phrases]
-    return (
-        re.compile(rf"(?<!\w)(?:{any_spelling(title)})(?!\w)", re.IGNORECASE),
-        re.compile(rf"(?<!\w)(?:{any_spelling(anywhere)})(?!\w)", re.IGNORECASE),
-    )
+    return whole_words(title), whole_words(anywhere)
 
 
 def open_application(title: str, text: str) -> Stated[bool] | None:

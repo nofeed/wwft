@@ -26,6 +26,7 @@ MEASURED_PRECISION = 0.95  # "measured" (13 Dec): at least 95% precision
 RESERVED_MINIMUM = 5
 # Pass bar 11: 5 evergreen Italian ads. Below it, filters.hide_evergreen only flags (R2).
 EVERGREEN_MINIMUM = 5
+EVERGREEN_SAID = 4  # the public set's labels today: a quieter extractor fails
 # Reported only: skills.requirement has no pass bar; payments a year and target pay have too few examples to
 # measure.
 REPORTED_ONLY = (
@@ -80,6 +81,7 @@ def test_evergreen_is_right_when_said(scored):
     _, records, counts, _ = scored
     italian = sum("evergreen" in r["labels"] for r in records if r["labels"]["ad_language"]["value"] == "IT")
     assert italian < EVERGREEN_MINIMUM, "evergreen is measured now: filters.hide_evergreen can set aside (R2)"
+    assert counts["evergreen"].said >= EVERGREEN_SAID
     assert counts["evergreen"].precision >= MEASURED_PRECISION
 
 
