@@ -430,7 +430,7 @@ def _judged(judge, job):
 
 
 def _judge(filters, work_rights=()):
-    return Judge(filters, [], list(work_rights), hiring_places([], {}), None, set(), date.today(), None, None)
+    return Judge(filters, [], list(work_rights), hiring_places([], {}), None, set(), date.today(), None)
 
 
 async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_included(store):
@@ -452,30 +452,18 @@ async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_inc
 
 
 @pytest.mark.parametrize(
-    ("protected", "value", "expected"),
+    ("value", "flags"),
     [
-        (
-            None,
-            "l68_art1",
-            (None, ['reserved for the protected categories; your profile does not say: "L. 68/99"']),
-        ),
-        (
-            "prefer_not_to_say",
-            "l68_art18",
-            (None, ['reserved for the protected categories; your profile does not say: "L. 68/99"']),
-        ),
-        ("no", "l68_art1", (None, ['reserved for the protected categories: "L. 68/99"'])),
-        ("yes", "l68_art1", (None, [])),
-        ("no", "open_also", (None, [])),
+        ("l68_art1", ['reserved for the protected categories (L. 68/99): "L. 68/99"']),
+        ("l68_art18", ['reserved for the protected categories (L. 68/99): "L. 68/99"']),
+        ("open_also", []),
     ],
 )
-def test_a_reserved_post_follows_the_protected_category(protected, value, expected):
-    judge = replace(_judge(SearchFilters()), protected_category=protected)
+def test_a_reserved_post_is_flagged_never_set_aside(value, flags):
     reserved = Extraction(reserved_category=Stated(value=value, quote="L. 68/99", confidence=0.9))
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "disagree": [], "listings": [],
            "salary_min": None, "salary_max": None, "description": "x", "extraction": reserved}  # fmt: skip
-    assert _judged(judge, job) == expected
-    assert "protected_category" not in repr(judge)
+    assert _judged(_judge(SearchFilters()), job) == (None, flags)
 
 
 def test_age_and_work_mode_checks():
@@ -1009,9 +997,7 @@ async def test_a_cursor_with_a_superscript_digit_is_expired(ready):
 )
 def test_a_stack_word_in_a_title_is_a_requirement_only_for_it_roles(title, company, needs):
     families = all_families(load_packs(["it"]))
-    judge = Judge(
-        SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today(), None, None
-    )
+    judge = Judge(SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today(), None)
     job = {"title": title, "company": company, "description": ""}
     reason = judge._stack(job | {"extraction": extract(job)}, [])
     assert (reason.render() if reason else None) == needs
@@ -1019,9 +1005,7 @@ def test_a_stack_word_in_a_title_is_a_requirement_only_for_it_roles(title, compa
 
 def test_a_non_tech_title_listing_python_is_never_set_aside_for_stack():
     families = all_families(load_packs(["it"]))
-    judge = Judge(
-        SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today(), None, None
-    )
+    judge = Judge(SearchFilters(), families, [], hiring_places([], {}), None, {"cobol"}, date.today(), None)
     job = {"title": "Marketing Analyst", "company": "Acme", "description": "Requirements: Python, SQL"}
     assert judge._stack(job | {"extraction": extract(job)}, []) is None
 
@@ -1029,7 +1013,7 @@ def test_a_non_tech_title_listing_python_is_never_set_aside_for_stack():
 def test_a_bare_developer_title_is_not_an_other_family_for_a_marketing_search():
     families = all_families(load_packs(["it"]))
     filters = SearchFilters(role_families=["marketing"])
-    judge = Judge(filters, families, [], hiring_places([], {}), None, set(), date.today(), None, None)
+    judge = Judge(filters, families, [], hiring_places([], {}), None, set(), date.today(), None)
     flags: list[Message] = []
     assert judge._family({"title": "Real estate developer"}, flags) is None
     assert [f.render() for f in flags] == ["role family unclear"]

@@ -493,12 +493,10 @@ async def test_search_sorts_by_match_or_date_and_sets_aside_below_min_match(read
     assert strict["total"] == by_match["total"] - below
 
 
-async def test_the_stored_protected_category_decides_the_reserved_flag(ready):
+async def test_the_reserved_flag_is_the_same_whatever_the_protected_category(ready):
     job_id = _save(ready, "Ricerca riservata alle categorie protette (L. 68/99).", "p")
-    assert "your profile does not say" in " ".join((await match_job(ready, job_id))["red_flags"])
-    set_setting(ready, "protected_category", "no", "user")
-    flags = (await match_job(ready, job_id))["red_flags"]
-    assert any("reserved for the protected categories" in flag for flag in flags)
-    assert "your profile does not say" not in " ".join(flags)
-    set_setting(ready, "protected_category", "yes", "user")
-    assert not any("protected categories" in flag for flag in (await match_job(ready, job_id))["red_flags"])
+    unset = await match_job(ready, job_id)
+    assert any("reserved for the protected categories (L. 68/99)" in flag for flag in unset["red_flags"])
+    for value in ("no", "yes", "prefer_not_to_say"):
+        set_setting(ready, "protected_category", value, "user")
+        assert await match_job(ready, job_id) == unset

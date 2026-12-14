@@ -1,7 +1,6 @@
 """search_jobs: plan which sources run, fetch them in parallel, filter locally, and say what was set aside."""
 
 import asyncio
-import dataclasses
 import json
 import logging
 import re
@@ -45,7 +44,6 @@ from wwft.rank import ACCEPTED_WORK_MODES, Commute
 from wwft.scoring import commute, score_stage
 from wwft.settings import (
     SETTINGS,
-    ProtectedCategory,
     SettingError,
     Store,
     active_packs,
@@ -323,7 +321,6 @@ class Judge:
     skills: set[str]
     today: date
     commute: Commute | None  # with it, a job within your commute is not outside your locations
-    protected_category: ProtectedCategory | None = dataclasses.field(repr=False)  # sensitive: never in a log
     respect_regions: bool = True  # off: a restricted region is shown, still flagged when unrecognised
 
     def verdict(self, job: dict[str, Any]) -> tuple[Message | None, list[Message]]:
@@ -455,20 +452,13 @@ class Judge:
         return Message.of("job.too_old", "more than {days} days old", days=days) if old else None
 
     def _reserved(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
-        """Flag only (R2): the labelled set has too few open-also ads to measure the field, so a post
-        reserved for the protected categories is never set aside yet, even when your profile says no."""
+        """Flag only (R2), the same whatever your profile says; once measured, "no" sets it aside."""
         found = job["extraction"].reserved_category
-        if not found or found.value not in _RESERVED or self.protected_category == "yes":
-            return None
-        if self.protected_category == "no":
-            flags.append(
-                Message.of("job.reserved_category", "reserved for the protected categories", found.quote)
-            )
-        else:
+        if found and found.value in _RESERVED:
             flags.append(
                 Message.of(
                     "job.reserved_category_unknown",
-                    "reserved for the protected categories; your profile does not say",
+                    "reserved for the protected categories (L. 68/99)",
                     found.quote,
                 )
             )
@@ -676,8 +666,7 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
         set(current(store.conn, "skills") or []),
         date.today(),
         commute(store.conn, filters.locations, packs),
-        protected_category=current(store.conn, "protected_category"),
-        respect_regions=current(store.conn, "remote.respect_region_restrictions"),
+        current(store.conn, "remote.respect_region_restrictions"),
     )
 
 
