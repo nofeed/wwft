@@ -511,8 +511,7 @@ def test_core_alone_does_not_read_italian_words(monkeypatch):
     assert headings(italian) == [(0, "required")]
     clear_caches()
     try:
-        for name in ("vocabulary", "profile"):
-            monkeypatch.setattr(import_module(f"wwft.extraction.{name}"), "installed_packs", lambda: [])
+        monkeypatch.setattr(import_module("wwft.extraction.vocabulary"), "installed_packs", lambda: [])
         found = run(italian)
         assert not found.spoken_languages and found.min_experience_years is None
         assert headings(italian) == []
@@ -1778,10 +1777,24 @@ def test_one_reserved_mention_beats_an_open_also_one():
         ("Requisiti: età massima 29 anni.", [("age_limit", "Requisiti: età massima 29 anni")]),
         ("Età compresa tra i 20 e i 35 anni", [("age_limit", "Età compresa tra i 20 e i 35 anni")]),
         ("Si richiede: max 35 anni, patente B", [("age_limit", "Si richiede: max 35 anni, patente B")]),
+        ("Età non superiore ai 35 anni.", [("age_limit", "Età non superiore ai 35 anni")]),
+        ("Età massima anni 35.", [("age_limit", "Età massima anni 35")]),
+        ("Candidati under 30.", [("age_limit", "Candidati under 30")]),
+        ("Età massima 18 anni.", [("age_limit", "Età massima 18 anni")]),
+        ("Età minima 25 anni.", [("age_limit", "Età minima 25 anni")]),
+        ("Età massima 30 anni\ndi esperienza nel settore", [("age_limit", "Età massima 30 anni")]),
         ("Cerchiamo persone di bella presenza", [("appearance", "Cerchiamo persone di bella presenza")]),
         (
             "E' espressamente richiesto l'invio del CV con fotografia allegata.",
             [("photo", "E' espressamente richiesto l'invio del CV con fotografia allegata")],
+        ),
+        (
+            "Non serve esperienza, inviare il CV con foto.",
+            [("photo", "Non serve esperienza, inviare il CV con foto")],
+        ),
+        (
+            "Non è previsto alcun rimborso e serve un CV con foto.",
+            [("photo", "Non è previsto alcun rimborso e serve un CV con foto")],
         ),
         (
             "Indicare la RAL attuale e desiderata.",
@@ -1797,7 +1810,26 @@ def test_one_reserved_mention_beats_an_open_also_one():
     ],
 )
 def test_wording_that_may_not_comply_is_quoted(description, expected):
-    assert [(issue.value, issue.quote) for issue in run(description, "Barista").compliance] == expected
+    found = run(description, "Barista")
+    assert [(issue.value, issue.quote) for issue in found.compliance] == expected
+    assert all(issue.quote in found.quotes() for issue in found.compliance)
+
+
+def test_garanzia_giovani_ages_are_an_age_limit():
+    description = (
+        "Tirocinio Garanzia Giovani rivolto a giovani di età compresa tra i 15 e i 29 anni. "
+        "Possono candidarsi i giovani tra i 18 ed i 29 anni, NEET."
+    )
+    found = run(description, "Addetto")
+    assert [(issue.value, issue.quote) for issue in found.compliance] == [
+        ("age_limit", "Tirocinio Garanzia Giovani rivolto a giovani di età compresa tra i 15 e i 29 anni")
+    ]
+
+
+def test_an_age_limit_and_the_experience_beside_it_are_both_read():
+    found = run("Età massima 35 anni esperienza minima 2 anni.", "Barista")
+    assert [issue.value for issue in found.compliance] == ["age_limit"]
+    assert found.min_experience_years and found.min_experience_years.value == 2
 
 
 @pytest.mark.parametrize(
@@ -1806,8 +1838,13 @@ def test_wording_that_may_not_comply_is_quoted(description, expected):
         "Contratto di apprendistato. Età massima 29 anni.",
         "Esperienza di massimo 10 anni di esperienza nel ruolo.",
         "Età minima 18 anni.",
+        "Età media 30 anni.",
+        "Garantiamo la massima qualità da 30 anni.",
         "L'annuncio è rivolto a persone di tutte le età e nazionalità (ex L. 903/77).",
-        "Non è richiesto il CV con foto.",
+        "Non è richiesto l'invio del CV con foto.",
+        "Nessun investimento iniziale richiesto.",
+        "Senza quota di iscrizione.",
+        "Possibilità di quota di partecipazione agli utili.",
         "Una forte presenza sul territorio nazionale.",
     ],
 )

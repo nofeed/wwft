@@ -232,7 +232,17 @@
     }
   },
   "age_words": [
-    "età"
+    "età",
+    "eta'",
+    "giovani",
+    "under",
+    "max",
+    "max.",
+    "massimo",
+    "massima",
+    "non superiore a",
+    "non superiore ai",
+    "non oltre i"
   ],
   "requirement_words": {
     "optional": [
@@ -316,7 +326,12 @@
       "escluso",
       "esclusa",
       "esclusi",
-      "escluse"
+      "escluse",
+      "nessun",
+      "nessuna",
+      "nessuno",
+      "senza",
+      "zero"
     ]
   },
   "language_words": {
@@ -743,10 +758,8 @@
     "article": ["art.", "art", "articolo"]
   },
   "compliance_words": {
-    "age_limit": [
-      "età", "eta'", "under", "max", "max.", "massimo", "massima", "non oltre i", "non superiore ai",
-      "inferiore ai"
-    ],
+    "minimum": ["minima", "minimo", "almeno", "non inferiore"],
+    "not_limit": ["media", "medio"],
     "appearance": ["bella presenza", "gradevole presenza", "presenza gradevole", "bell'aspetto", "aspetto gradevole"],
     "photo": [
       "cv con foto", "cv con fotografia", "curriculum con foto", "curriculum con fotografia",
@@ -761,7 +774,7 @@
       "ral percepita", "current salary", "current compensation", "salary history"
     ],
     "asks_candidate_to_pay": [
-      "quota di iscrizione", "quota d'iscrizione", "quota di adesione", "quota di partecipazione",
+      "quota di iscrizione", "quota d'iscrizione", "quota di adesione",
       "costo di iscrizione", "contributo di iscrizione", "a carico del candidato", "a carico della candidata",
       "a carico dei candidati", "versamento iniziale", "investimento iniziale", "registration fee",
       "application fee"

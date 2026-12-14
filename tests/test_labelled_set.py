@@ -24,7 +24,8 @@ CONTRACT_TYPES = set(get_args(ContractType))
 # ad states it.
 OPTIONAL = {"working_time", "reserved_category"}
 RESERVED = set(get_args(ReservedCategory))
-# A list only the records with a compliance issue label (T19).
+# List fields only some records label: compliance where the ad has an issue (T19).
+LIST_OPTIONAL = {"compliance"}
 COMPLIANCE = set(get_args(Compliance))
 CEFR = {"A1", "A2", "B1", "B2", "C1", "C2"}
 SALARY = {
@@ -114,7 +115,7 @@ def test_no_personal_name_in_public_urls(records: list[dict]) -> None:
 def test_schema(any_records: list[dict]) -> None:
     for record in any_records:
         labels = record["labels"]
-        assert FIELDS <= set(labels) <= FIELDS | OPTIONAL | {"compliance"}, record["id"]
+        assert FIELDS <= set(labels) <= FIELDS | OPTIONAL | LIST_OPTIONAL, record["id"]
         for issue in labels.get("compliance", []):
             assert set(issue) == {"value", "quote"} and issue["value"] in COMPLIANCE, record["id"]
         if "reserved_category" in labels:

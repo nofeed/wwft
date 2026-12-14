@@ -212,8 +212,9 @@ class ComplianceWords(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Before an age in years: the ad sets an age limit ("età massima").
-    age_limit: list[NonEmpty] = Field(default_factory=list)
+    # Before an age (after age_words): a minimum ("minima"), and wording that makes it no limit ("media").
+    minimum: list[NonEmpty] = Field(default_factory=list)
+    not_limit: list[NonEmpty] = Field(default_factory=list)
     appearance: list[NonEmpty] = Field(default_factory=list)
     photo: list[NonEmpty] = Field(default_factory=list)
     current_salary: list[NonEmpty] = Field(default_factory=list)
@@ -379,7 +380,7 @@ class MarketPack(BaseModel):
     profile_words: ProfileWords = Field(default_factory=ProfileWords)
     contract_words: ContractWords = Field(default_factory=ContractWords)
     resume_words: ResumeWords = Field(default_factory=ResumeWords)
-    # Words that make a number of years an age limit, not experience (età).
+    # Words that make a number of years an age, not experience; before one, an age limit (età, massima).
     age_words: list[NonEmpty] = Field(default_factory=list)
     places_source: str | None = None
     municipalities: list[Municipality] = Field(default_factory=list)

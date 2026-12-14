@@ -305,6 +305,7 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
 
 
 _RESERVED = frozenset({"l68", "l68_art1", "l68_art18"})  # "open_also" never restricts
+_PAYS = "job.asks_candidate_to_pay"
 AD_TEXT_UNAVAILABLE = (
     "Not checked: {source} shares only a summary of this ad, so spoken languages, experience, stack and "
     "seniority were not checked. Open the ad to check."
@@ -468,17 +469,14 @@ class Judge:
     def _compliance(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """Flags only (finding 19)."""
         for issue in job["extraction"].compliance:
-            pays = issue.value == "asks_candidate_to_pay"
             flags.append(
                 Message.of(
                     "job.asks_candidate_to_pay",
                     "asks the candidate to pay, a common sign of a scam",
                     issue.quote,
                 )
-                if pays
-                else Message.of(
-                    "job.may_not_comply", "may not comply with Italian employment law", issue.quote
-                )
+                if issue.value == "asks_candidate_to_pay"
+                else Message.of("job.may_not_comply", "may not comply with employment law", issue.quote)
             )
         return None
 
@@ -707,6 +705,7 @@ async def _filters(candidates: list[Candidate], ctx: PipelineContext) -> list[Ca
             continue
         candidate.set_aside, flags = ctx.judge.verdict(candidate.job)
         candidate.flags.extend(flags)
+        candidate.flags.sort(key=lambda flag: flag.code != _PAYS)  # the stronger flag leads (finding 19)
     return candidates
 
 

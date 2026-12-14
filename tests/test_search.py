@@ -467,18 +467,23 @@ def test_a_reserved_post_is_flagged_never_set_aside(value, flags):
     assert _judged(_judge(SearchFilters()), job) == (None, flags)
 
 
-@pytest.mark.parametrize(
-    ("value", "flag"),
-    [
-        ("photo", 'may not comply with Italian employment law: "CV con foto"'),
-        ("asks_candidate_to_pay", 'asks the candidate to pay, a common sign of a scam: "CV con foto"'),
-    ],
-)
-def test_a_compliance_issue_is_flagged_never_set_aside(value, flag):
-    issue = Extraction(compliance=[Stated(value=value, quote="CV con foto", confidence=0.9)])
+def test_compliance_issues_are_flagged_never_set_aside():
+    issues = [
+        Stated(value="photo", quote="CV con foto", confidence=0.9),
+        Stated(value="asks_candidate_to_pay", quote="quota di iscrizione", confidence=0.9),
+    ]
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "disagree": [], "listings": [],
-           "salary_min": None, "salary_max": None, "description": "x", "extraction": issue}  # fmt: skip
-    assert _judged(_judge(SearchFilters()), job) == (None, [flag])
+           "salary_min": None, "salary_max": None, "description": "x",
+           "extraction": Extraction(compliance=issues)}  # fmt: skip
+    reason, flags = _judge(SearchFilters()).verdict(job)
+    assert reason is None
+    assert [(flag.code, flag.render()) for flag in flags] == [
+        ("job.may_not_comply", 'may not comply with employment law: "CV con foto"'),
+        (
+            "job.asks_candidate_to_pay",
+            'asks the candidate to pay, a common sign of a scam: "quota di iscrizione"',
+        ),
+    ]
 
 
 def test_age_and_work_mode_checks():
