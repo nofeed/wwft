@@ -124,6 +124,14 @@ class WorkModePhrases(BaseModel):
 
     remote: list[NonEmpty] = Field(default_factory=list)
     hybrid: list[NonEmpty] = Field(default_factory=list)
+    # Remote words: hybrid when a share sits a few words away in their sentence, else remote. A share is a
+    # count ("2", count_words) before day_words or out_of ("3 su 5"), a share word ("parziale") or a
+    # percentage under 100.
+    partial_remote: list[NonEmpty] = Field(default_factory=list)
+    count_words: list[NonEmpty] = Field(default_factory=list)
+    day_words: list[NonEmpty] = Field(default_factory=list)
+    out_of: list[NonEmpty] = Field(default_factory=list)
+    share_words: list[NonEmpty] = Field(default_factory=list)
 
 
 SalaryPeriod = Literal["year", "month", "day", "hour"]
@@ -378,6 +386,8 @@ class MarketPack(BaseModel):
     area_phrases: AreaPhrases = Field(default_factory=AreaPhrases)
     # Gender forms a job title carries ("Sviluppatore/a", "(m/f)"), dropped before titles are compared.
     title_gender_forms: list[NonEmpty] = Field(default_factory=list)
+    # Titles too common to call a close title a possible duplicate ("Magazziniere").
+    generic_titles: list[NonEmpty] = Field(default_factory=list)
     # More names for core's countries and hiring regions (country code or region id -> names).
     region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
 
@@ -451,7 +461,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
         "remote_search_words", "age_words", "agency_name_words", "branch_words", "generic_name_words",
-        "municipalities", "areas", "title_gender_forms",
+        "municipalities", "areas", "title_gender_forms", "generic_titles",
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",

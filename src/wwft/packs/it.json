@@ -770,19 +770,29 @@
       "fully remote",
       "100% remote",
       "remote first",
-      "da remoto",
       "lavoro da remoto",
       "telelavoro",
       "full smart working",
-      "100% smart working"
+      "100% smart working",
+      "smart working al 100%",
+      "5 giorni su 5"
     ],
     "hybrid": [
       "hybrid",
       "ibrido",
-      "ibrida",
+      "ibrida"
+    ],
+    "partial_remote": [
       "smart working",
-      "lavoro agile"
-    ]
+      "smartworking",
+      "lavoro agile",
+      "da remoto",
+      "in remoto"
+    ],
+    "count_words": ["un", "una", "uno", "due", "tre", "quattro", "cinque", "alcuni"],
+    "day_words": ["giorno", "giorni", "giornata", "giornate", "gg"],
+    "out_of": ["su 5", "su cinque"],
+    "share_words": ["parziale", "parzialmente"]
   },
   "companies": [
     {
@@ -915,6 +925,12 @@
     "province": ["{place} e provincia", "provincia di {place}"]
   },
   "title_gender_forms": ["/a", "/essa", "(m/f)", "(m/f/x)", "(m/w/d)", "(h/f)"],
+  "generic_titles": [
+    "Impiegato/a amministrativo/a", "Impiegata amministrativa", "Addetto/a vendite", "Addetta vendite",
+    "Addetto/a alle vendite", "Addetta alle vendite", "Magazziniere", "Magazziniera", "Commesso/a", "Commessa",
+    "Operaio/a generico/a", "Operaia generica", "Addetto/a alle pulizie", "Addetta alle pulizie",
+    "Addetto/a pulizie", "Addetta pulizie"
+  ],
   "places": [
     {
       "name": "Piemonte",

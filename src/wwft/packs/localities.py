@@ -51,7 +51,8 @@ class _PackPlaces:
         phrases = pack.work_mode_phrases
         # Work-mode words a location carries ("Hybrid - Milano") name no place.
         self.work_modes = {
-            normalize(w) for w in [*phrases.remote, *phrases.hybrid, *pack.remote_search_words]
+            normalize(w)
+            for w in [*phrases.remote, *phrases.partial_remote, *phrases.hybrid, *pack.remote_search_words]
         }
         self.countries = {normalize(name) for name in pack.country_names}
         # Parts that are the pack's own words but no municipality: its places, province codes, region words.

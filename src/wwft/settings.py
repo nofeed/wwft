@@ -37,6 +37,7 @@ from wwft.packs import (
     all_families,
     installed_packs,
     load_packs,
+    union_words,
 )
 from wwft.paths import Paths, resolve_paths
 from wwft.sources import discover_sources
@@ -319,7 +320,10 @@ DECLARED: tuple[Setting, ...] = (
         "work_mode.phrases",
         "wording that marks a job remote or hybrid, replacing the market packs' lists",
         TypeAdapter(WorkModePhrases),
-        groups("write phrases per work mode, e.g. remote: full remote, da remoto; hybrid: ibrido"),
+        groups(
+            "write phrases per key (remote, hybrid, partial_remote, count_words, day_words, out_of, "
+            "share_words), e.g. remote: full remote; partial_remote: smart working; hybrid: ibrido"
+        ),
         after=retag_jobs,
         default=None,
     ),
@@ -436,6 +440,13 @@ DECLARED: tuple[Setting, ...] = (
         TypeAdapter(Annotated[int, Field(ge=1)]),
         _number("applications.reapply_after_days", int),
         default=180,
+    ),
+    Setting(
+        "applications.generic_title_per_week",
+        "times a title may be seen in your searches this week before it is too common for a duplicate note",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        _number("applications.generic_title_per_week", int),
+        default=10,
     ),
     Setting(
         "applications.no_response_days",
@@ -647,10 +658,7 @@ def work_mode_phrases(conn: sqlite3.Connection, packs: list[MarketPack]) -> Work
     own = current(conn, "work_mode.phrases")
     if own is not None:
         return WorkModePhrases.model_validate(own)
-    return WorkModePhrases(
-        remote=list(dict.fromkeys(p for pack in packs for p in pack.work_mode_phrases.remote)),
-        hybrid=list(dict.fromkeys(p for pack in packs for p in pack.work_mode_phrases.hybrid)),
-    )
+    return union_words(WorkModePhrases(), *(pack.work_mode_phrases for pack in packs))
 
 
 def resolve(conn: sqlite3.Connection, name: str) -> tuple[str, Any, str]:

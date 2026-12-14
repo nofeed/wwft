@@ -7,7 +7,8 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 _DASHES = dict.fromkeys(map(ord, "‐‑‒–—−"), "-") | dict.fromkeys(map(ord, "‘’ʼ´`"), "'")
-_LINE_BREAK_HYPHEN = re.compile(r"(\w)-[ \t]*\n\s*(\w)")
+LINE_BREAK_HYPHEN = re.compile(r"(\w)-[ \t]*\n\s*(\w)")
+SENTENCE_END = re.compile(r"[.!?;\n]")
 
 
 class Claim(BaseModel):
@@ -20,7 +21,7 @@ def normalize(text: str) -> str:
     """Fold ligatures, accents, hyphenation, dashes, apostrophes, case and whitespace."""
     text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     text = unicodedata.normalize("NFKC", text).replace("\u00ad", "").translate(_DASHES)
-    text = _LINE_BREAK_HYPHEN.sub(r"\1\2", text).replace("-", " ")
+    text = LINE_BREAK_HYPHEN.sub(r"\1\2", text).replace("-", " ")
     return " ".join(text.casefold().split())
 
 
