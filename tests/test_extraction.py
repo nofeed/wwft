@@ -105,11 +105,16 @@ def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
      ("Director’s Assistant", None), ("PA to the Chief Operating Officer", None),
      ("Vice Direttore Generale", "executive"), ("Vicedirettore Generale", "executive"),
      ("Direttore Punto Vendita", None), ("Direttore di sala", None), ("Secretary to the Director", None),
-     ("Senior Executive Assistant", None), ("Assistente dell'Amministratore Delegato", None),
-     ("Segretario Junior", None), ("EA to CEO", None), ("Neolaureati in Economia", "entry"),
+     ("Senior Executive Assistant", "senior"), ("Assistente dell'Amministratore Delegato", None),
+     ("Segretario Junior", "junior"), ("EA to CEO", None), ("Neolaureati in Economia", "entry"),
      ("Reporting to Head of Engineering - Senior Developer", "senior"),
-     ("Senior Developer to the Director", "director"), ("Contabile Senior a riporto di Direttore", "senior"),
-     ("Impiegato Junior, riporta a Dirigente", "junior")],
+     ("Senior Developer to the Director", "senior"), ("Contabile Senior a riporto di Direttore", "senior"),
+     ("Impiegato Junior, riporta a Dirigente", "junior"), ("Junior Analyst for the Head of Sales", "junior"),
+     ("Contabile Senior al Direttore", "senior"), ("Impiegata Senior alla Direttrice", "senior"),
+     ("Analista Senior del Direttore", "senior"), ("Contabile Junior della Direttrice", "junior"),
+     ("Head of Sales", "director"), ("Direttore del personale", "director"),
+     ("Impiegato alla Prima Esperienza", "entry"), ("Junior Customer Operations Assistant", "junior"),
+     ("Executive Assistant", None), ("Assistant to the CEO", None)],
 )  # fmt: skip
 def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     found = run("", title).seniority_stated
@@ -183,7 +188,20 @@ def test_inferred_seniority_quotes_every_evidence_that_agrees():
     assert found and found.value == "senior"
     assert found.quotes == ["Mentor others", "- 5+ years of experience in backend work"]
     in_title = run("", "Impiegato anche prima esperienza").seniority_inferred
-    assert in_title and in_title.value == "entry"
+    assert in_title and in_title.value == "junior"
+
+
+@pytest.mark.parametrize(
+    ("description", "level", "quote"),
+    [("Il ruolo è aperto anche alla prima esperienza.", "junior", "anche alla prima esperienza"),
+     ("Valutiamo anche neolaureati in Economia.", "junior", "anche neolaureati"),
+     ("Aperto anche senza esperienza precedente.", "junior", "anche senza esperienza"),
+     ("Cerchiamo un neolaureato in Economia.", "entry", "neolaureato"),
+     ("Il ruolo è per chi è alla prima esperienza.", "entry", "alla prima esperienza")],
+)  # fmt: skip
+def test_first_timers_welcome_too_suggests_junior_not_entry(description, level, quote):
+    found = run(description, "Commerciale").seniority_inferred
+    assert found and (found.value, found.quotes) == (level, [quote])
 
 
 @pytest.mark.parametrize(

@@ -450,9 +450,17 @@
       ]
     },
     "evidence": {
+      "junior": [
+        "anche alla prima esperienza",
+        "anche prima esperienza",
+        "anche neolaureato",
+        "anche neolaureata",
+        "anche neolaureati",
+        "anche neolaureate",
+        "anche senza esperienza"
+      ],
       "entry": [
         "alla prima esperienza",
-        "anche prima esperienza",
         "neolaureato",
         "neolaureata",
         "neolaureati",
@@ -471,7 +479,11 @@
     },
     "reporting": [
       "riporta a",
-      "a riporto di"
+      "a riporto di",
+      "al",
+      "alla",
+      "del",
+      "della"
     ],
     "not_levels": [
       "quadro elettrico"
