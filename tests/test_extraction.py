@@ -1217,7 +1217,7 @@ def test_an_annual_figure_without_a_basis_word_is_assumed_gross_in_italy_only(de
 def test_the_payments_a_year_come_with_their_quote():
     pay = run("RAL 30.000 €, 13° e 14° mensilità").salary
     assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
-    assert pay.payments_per_year.quote == "14° mensilità"
+    assert pay.payments_per_year.quote == "13° e 14°"
 
 
 def test_a_target_beside_the_fixed_pay_is_kept_apart():
@@ -1352,6 +1352,17 @@ def test_a_payment_count_after_the_amount_drops_only_that_end():
 def test_the_payment_count_is_the_highest_stated():
     pay = run("RAL 30.000 €, tredicesima e quattordicesima").salary
     assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
+
+
+@pytest.mark.parametrize("months", ["13a e 14a", "13ª e 14ª", "13° e 14°", "13esima e 14esima"])
+def test_paired_thirteenth_and_fourteenth_make_fourteen_payments(months):
+    pay = run(f"Netto mensile 1.400 €, con {months}").salary
+    assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
+
+
+def test_an_address_number_is_not_a_payment_count():
+    pay = run("Netto mensile 1.400 €. Sede: Via Roma 14a, Milano").salary
+    assert pay and pay.payments_per_year is None
 
 
 @pytest.mark.parametrize(
