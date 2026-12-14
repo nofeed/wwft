@@ -180,6 +180,14 @@ class AgencyWords(BaseModel):
     authorisation: list[NonEmpty] = Field(default_factory=list)
     # The client hires the candidate itself; the agency only recruits.
     direct_hire: list[NonEmpty] = Field(default_factory=list)
+    # What the agency does: leases staff, or only recruits (then the client hires the candidate itself).
+    somministrazione: list[NonEmpty] = Field(default_factory=list)
+    ricerca_selezione: list[NonEmpty] = Field(default_factory=list)
+    staff_leasing: list[NonEmpty] = Field(default_factory=list)
+    # Words that describe a client without naming it ("azienda cliente", "primaria").
+    client_words: list[NonEmpty] = Field(default_factory=list)
+    # Verbs that make a mention of a client a recruiting one ("ricerchiamo per conto di Acme").
+    recruiting: list[NonEmpty] = Field(default_factory=list)
 
 
 class PageWords(BaseModel):
