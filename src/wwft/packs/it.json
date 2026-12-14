@@ -152,6 +152,7 @@
       "in buoni"
     ],
     "not_pay_before": [
+      "a regime",
       "fatturato",
       "utile",
       "margine",
@@ -500,6 +501,114 @@
       "storia",
       "nostra azienda",
       "sul mercato"
+    ]
+  },
+  "contract_words": {
+    "permanent": [
+      "tempo indeterminato",
+      "contratto indeterminato",
+      "o indeterminato",
+      "/indeterminato"
+    ],
+    "fixed_term": [
+      "tempo determinato",
+      "contratto determinato",
+      "contratto a termine",
+      "o determinato",
+      "/determinato"
+    ],
+    "apprenticeship": [
+      "apprendistato",
+      "apprendista"
+    ],
+    "agency_temp": [
+      "in somministrazione",
+      "contratto di somministrazione",
+      "lavoro somministrato"
+    ],
+    "agency_fixed": [
+      "somministrazione a tempo determinato",
+      "somministrazione a termine"
+    ],
+    "agency_open_ended": [
+      "somministrazione a tempo indeterminato",
+      "staff leasing"
+    ],
+    "freelance_vat": [
+      "partita iva",
+      "p.iva",
+      "p. iva",
+      "libero professionista",
+      "libera professione"
+    ],
+    "collaboration": [
+      "collaborazione coordinata e continuativa",
+      "co.co.co.",
+      "cococo",
+      "collaborazione occasionale",
+      "prestazione occasionale",
+      "contratto di collaborazione"
+    ],
+    "on_call": [
+      "lavoro a chiamata",
+      "contratto a chiamata",
+      "lavoro intermittente",
+      "contratto intermittente"
+    ],
+    "seasonal": [
+      "contratto stagionale",
+      "inserimento stagionale",
+      "lavoro stagionale",
+      "per la stagione"
+    ],
+    "employee": [
+      "RAL",
+      "assunzione diretta",
+      "contratto di assunzione",
+      "contratto da dipendente",
+      "contratto dipendente",
+      "lavoro dipendente",
+      "inserimento diretto"
+    ],
+    "alternatives": [
+      "o",
+      "oppure"
+    ],
+    "full_time": [
+      "tempo pieno"
+    ],
+    "part_time": [
+      "tempo parziale"
+    ],
+    "weekly_hours": [
+      "ore settimanali",
+      "ore a settimana",
+      "ore alla settimana",
+      "ore/settimana",
+      "ore sett.",
+      "h settimanali",
+      "h sett."
+    ],
+    "conversion": [
+      "finalità assuntiva",
+      "finalità assuntive",
+      "scopo assuntivo",
+      "scopo di assunzione",
+      "finalizzato all'assunzione",
+      "finalizzata all'assunzione",
+      "finalizzato all'inserimento in",
+      "finalizzata all'inserimento in",
+      "finalizzato all'indeterminato",
+      "stabilizzazione",
+      "passaggio a tempo indeterminato",
+      "possibilità di trasformazione",
+      "prospettiva di trasformazione",
+      "possibilità di inserimento",
+      "possibilità di assunzione",
+      "prospettive di assunzione",
+      "prospettiva di assunzione",
+      "prospettive di inserimento",
+      "prospettiva di inserimento"
     ]
   },
   "resume_words": {

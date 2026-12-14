@@ -87,7 +87,8 @@ async def test_a_repost_of_an_applied_job_is_set_aside_as_already_applied(ready)
             company="Epsilon Srl", title="Software Engineer", location="Milano", status="rejected"
         ),
     )
-    assert any(k.endswith("then rejected") for k in (await _search(ready))["set_aside"])
+    (epsilon,) = [j for j in (await _search(ready))["jobs"] if j["company"] == "Epsilon"]
+    assert any(f.startswith("You were rejected for this role on ") for f in epsilon["flags"])
 
 
 def test_tracking_keeps_a_status_history_and_filters(ready):
