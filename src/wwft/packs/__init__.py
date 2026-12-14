@@ -353,6 +353,8 @@ class MarketPack(BaseModel):
     generic_name_words: list[NonEmpty] = Field(default_factory=list)
     agency_words: AgencyWords = Field(default_factory=AgencyWords)
     reserved_words: ReservedWords = Field(default_factory=ReservedWords)
+    # A post that is an open application, not a specific vacancy ("candidatura spontanea", "talent pool").
+    evergreen_phrases: list[NonEmpty] = Field(default_factory=list)
     page_words: PageWords = Field(default_factory=PageWords)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
     # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
@@ -448,7 +450,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     lists = (
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
         "remote_search_words", "age_words", "agency_name_words", "branch_words", "generic_name_words",
-        "municipalities", "areas", "title_gender_forms",
+        "municipalities", "areas", "title_gender_forms", "evergreen_phrases",
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",

@@ -705,6 +705,15 @@
     "recruiting": ["ricerchiamo", "cerca", "cerchiamo", "seleziona", "selezioniamo", "sta ricercando",
       "stiamo ricercando", "stiamo cercando", "stiamo selezionando", "assume", "assumiamo"]
   },
+  "evergreen_phrases": [
+    "candidatura spontanea",
+    "autocandidatura",
+    "open application",
+    "talent pool",
+    "talent community",
+    "cerchiamo sempre",
+    "future opportunities"
+  ],
   "reserved_words": {
     "subject": [
       "L. 68/99",

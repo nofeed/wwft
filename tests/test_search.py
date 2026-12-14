@@ -467,6 +467,14 @@ def test_a_reserved_post_is_flagged_never_set_aside(value, flags):
     assert _judged(_judge(SearchFilters()), job) == (None, flags)
 
 
+def test_an_evergreen_post_is_flagged_never_set_aside():
+    evergreen = Extraction(evergreen=Stated(value=True, quote="Candidatura spontanea", confidence=0.9))
+    job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "disagree": [], "listings": [],
+           "salary_min": None, "salary_max": None, "description": "x", "extraction": evergreen}  # fmt: skip
+    flag = 'open application, not a specific vacancy: "Candidatura spontanea"'
+    assert _judged(_judge(SearchFilters()), job) == (None, [flag])
+
+
 def test_age_and_work_mode_checks():
     judge = _judge(SearchFilters(posted_within_days=7, remote="hybrid"))
     today = date.today().isoformat()

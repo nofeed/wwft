@@ -1770,3 +1770,26 @@ def test_one_reserved_mention_beats_an_open_also_one():
         "Posizione aperta anche alle categorie protette.\nRequisiti: iscrizione alle categorie protette."
     )
     assert run(description).reserved_category.value == "l68"
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "quote"),
+    [
+        ("Candidatura Spontanea - Alias", "In Alias crediamo nelle persone.", "Candidatura Spontanea"),
+        ("Open Application", "Didn't find a position?", "Open Application"),
+        ("Impiegato", "Inviaci la tua autocandidatura.", "autocandidatura"),
+        ("Developer", "Join our Talent Pool to hear first.", "Talent Pool"),
+        ("Cuoco", "Cerchiamo sempre persone motivate.", "Cerchiamo sempre"),
+    ],
+)
+def test_an_open_application_is_evergreen(title, description, quote):
+    found = run(description, title).evergreen
+    assert found and found.value is True and found.quote == quote
+
+
+@pytest.mark.parametrize(
+    "description",
+    ["Application deadline: 1 March.", "Open applications to the pool are closed.", "Il talento conta."],
+)
+def test_a_specific_vacancy_is_not_evergreen(description):
+    assert run(description, "Backend Developer").evergreen is None
