@@ -3,7 +3,7 @@ from importlib import import_module
 
 import pytest
 from pydantic import ValidationError
-from support.stored import save_job
+from support.stored import FETCHED, save_job, store_job
 from test_lane_c import _search, refuse_for_pay
 
 from wwft import applications, history, jobs, learning, lists, saved
@@ -23,7 +23,7 @@ from wwft.sources.adzuna import Adzuna
 
 
 def _history(apps):
-    return applications.History(apps, frozenset(), gender_forms([]), Gazetteer([]), 180)
+    return applications.History(apps, (frozenset(), Gazetteer([])), gender_forms([]), frozenset(), 180)
 
 
 def _job(job_id=1, urls=(), **fields):
@@ -126,7 +126,9 @@ def test_similar_titles_ignore_seniority_and_not_stack(first, second, same):
 
 def test_similar_titles_drop_gender_forms():
     assert not _history([]).similar_titles("Dottore/essa", "Dottore")
-    history = applications.History([], frozenset(), gender_forms(load_packs(["it"])), Gazetteer([]), 180)
+    history = applications.History(
+        [], (frozenset(), Gazetteer([])), gender_forms(load_packs(["it"])), frozenset(), 180
+    )
     assert history.similar_titles("Dottore/essa", "Dottore")
 
 
@@ -251,7 +253,8 @@ def test_revert_all_reverts_every_active_item_and_a_second_revert_is_refused(rea
 
 
 async def test_a_title_only_match_is_a_possible_duplicate_flag_not_a_set_aside(ready):
-    applications.track(ready, TrackApplication(title="Rails Developer", applied_at="2026-11-03"))
+    rails = TrackApplication(title="Rails Developer", location="Milano", applied_at="2026-11-03")
+    applications.track(ready, rails)
     result = await _stage(ready, [_job(1, title="Senior Rails Developer"), _job(2, title="Chef")])
     assert result[0].set_aside is None
     assert [flag.render() for flag in result[0].flags] == [
@@ -266,6 +269,56 @@ async def test_a_title_only_match_is_a_possible_duplicate_flag_not_a_set_aside(r
     assert nameless.set_aside is None and nameless.flags == []
     (same,) = await _stage(ready, [_job(4, title="Ops Engineer", company="Beta Srl")])
     assert same.set_aside.render() == "already applied on 4 Nov via your history"
+
+
+async def _possible(store, title, location="Milano"):
+    (shown,) = await _stage(store, [_job(1, title=title, location=location)])
+    return [flag.code for flag in shown.flags]
+
+
+@pytest.mark.parametrize("location", ["Roma", "Remoto", None])
+async def test_a_title_only_match_in_another_or_an_unknown_city_is_no_possible_duplicate(ready, location):
+    rails = TrackApplication(title="Rails Developer", location="Milano", applied_at="2026-11-03")
+    applications.track(ready, rails)
+    assert await _possible(ready, "Rails Developer") == ["job.possible_duplicate"]
+    assert await _possible(ready, "Rails Developer", location) == []
+
+
+@pytest.mark.parametrize("title", ["Impiegato amministrativo", "Addetto/a vendite", "Magazziniere (m/f)"])
+async def test_a_generic_title_is_no_possible_duplicate(ready, title):
+    track = TrackApplication(title=title, location="Milano", applied_at="2026-11-03")
+    applications.track(ready, track)
+    assert await _possible(ready, title) == []
+
+
+def _seen(store, title, times, seen_at):
+    for n in range(times):
+        url = f"https://www.adzuna.it/details/seen-{n}"
+        store_job(
+            store, "adzuna", seen_at=seen_at, source_id=f"seen-{n}", url=url, title=title, company=f"F{n}"
+        )
+
+
+@pytest.mark.parametrize(
+    ("times", "per_week", "seen_at", "codes"),
+    [
+        (11, None, FETCHED, []),
+        (10, None, FETCHED, ["job.possible_duplicate"]),
+        (11, 11, FETCHED, ["job.possible_duplicate"]),
+        (3, 2, FETCHED, []),
+        (11, None, "2026-01-01T00:00:00+00:00", ["job.possible_duplicate"]),
+    ],
+)
+async def test_a_title_seen_more_than_generic_title_per_week_times_this_week_is_no_possible_duplicate(
+    ready, times, per_week, seen_at, codes
+):
+    if per_week:
+        set_setting(ready, "applications.generic_title_per_week", per_week, "user")
+    applications.track(
+        ready, TrackApplication(title="Rails Developer", location="Milano", applied_at="2026-11-03")
+    )
+    _seen(ready, "Sr. Rails Developer", times, seen_at)
+    assert await _possible(ready, "Rails Developer") == codes
 
 
 def test_tracking_the_old_status_again_reverses_a_status_change_and_deletes_nothing(ready):
@@ -615,7 +668,7 @@ async def test_each_lane_c_message_has_its_own_code(ready):
     from wwft.contracts import ReasonCode
 
     _add(ready, "company", "Acme", which="whitelist")
-    applications.track(ready, TrackApplication(title="Role 1", applied_at="2026-11-03"))
+    applications.track(ready, TrackApplication(title="Role 1", location="Milano", applied_at="2026-11-03"))
     (job,) = await _stage(ready, [_job(1)])
     codes = [flag.code.removeprefix("job.") for flag in job.flags]
     assert codes == [ReasonCode.WHITELISTED, ReasonCode.POSSIBLE_DUPLICATE]

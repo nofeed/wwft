@@ -169,10 +169,12 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
     """Set aside blacklisted, already applied and duplicate jobs; flag whitelisted ones."""
     conn = ctx.store.conn
     lists = get_lists(conn)
-    forms, places = applications.matchers(conn)
     gender = jobs.gender_forms(installed_packs())
+    common = applications.common_titles(conn, gender)
     reapply = current(conn, "applications.reapply_after_days")
-    history = applications.History(applications.load_applications(conn), forms, gender, places, reapply)
+    apps = applications.load_applications(conn)
+    history = applications.History(apps, applications.matchers(conn), gender, common, reapply)
+    forms = history.forms
     for candidate in candidates:
         if candidate.set_aside:  # an earlier stage's verdict stands
             continue
