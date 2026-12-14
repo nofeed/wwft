@@ -31,10 +31,11 @@ _OPTIONAL_WORDS = (
 )
 _REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
 _NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
-CLAUSE_END = re.compile(r"[.;\n•]|\s-\s")
+CLAUSE_END = re.compile(r"[.;\n•?!]|\s-\s")
 NEGATION_REACH = 80
 NEGATION_WORDS = 4  # a negator reaches this many words ahead, within its clause
 _WORD = r"[\w'’]+"
+_ARTICLES = r"the|an|a"
 _BETWEEN = r"[^\w'’]+"
 # Native-speaker wording, which counts as C2, and a CEFR level.
 _NATIVE = r"native(?: speaker)?|mother tongue|muttersprach\w*|langue maternelle|lengua materna|nativo"
@@ -124,8 +125,10 @@ def vocabulary() -> Vocabulary:
         native=f"{_NATIVE}|{any_of(language.native)}",
         ages=any_spelling(word for pack in packs for word in pack.age_words),
         negation=re.compile(
-            rf"(?s:.*)(?:{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))"
-            rf"(?P<rest>(?:{_BETWEEN}{_WORD}){{0,{NEGATION_WORDS}}}{_BETWEEN}?)$",
+            rf"(?s:.*)(?:(?<!\w)(?P<next>{any_of(requirement.next_word_negations)})(?!\w)|"
+            rf"{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))"
+            rf"(?P<rest>(?(next){_BETWEEN}(?:(?:{_ARTICLES}|{any_spelling(requirement.articles)})(?:{_BETWEEN}|(?<=['’])))?|"
+            rf"(?:{_BETWEEN}{_WORD}){{0,{NEGATION_WORDS}}}{_BETWEEN}?))$",
             re.IGNORECASE,
         ),
         required_start=re.compile(
@@ -140,7 +143,8 @@ def vocabulary() -> Vocabulary:
 
 
 def negator_before(text: str, start: int) -> re.Match[str] | None:
-    """The nearest negator ("not", "non", "escluso") at most NEGATION_WORDS words before a position, in its
-    clause (CLAUSE_END); the window starts at a word boundary, so a word cut by it is no negator."""
+    """The nearest negator ("not", "non", "escluso") at most NEGATION_WORDS words before a position, or one
+    that negates only the next word ("senza") right before it, past an article; in its clause (CLAUSE_END).
+    The window starts at a word boundary, so a word cut by it is no negator."""
     found = vocabulary().negation.search(text, max(0, start - NEGATION_REACH), start)
     return None if found is None or CLAUSE_END.search(found["rest"]) else found

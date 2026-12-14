@@ -1802,6 +1802,9 @@ def test_one_reserved_mention_beats_an_open_also_one():
         ),
         ("Zero esperienza richiesta - bella presenza", [("appearance", "bella presenza")]),
         ("• Zero costi • Bella presenza", [("appearance", "Bella presenza")]),
+        ("Senza esperienza? Inviaci il CV con foto.", [("photo", "Inviaci il CV con foto")]),
+        ("Nessun problema! Richiesta bella presenza.", [("appearance", "Richiesta bella presenza")]),
+        ("Senza esperienza, età massima 29 anni.", [("age_limit", "Senza esperienza, età massima 29 anni")]),
         (
             "Indicare la RAL attuale e desiderata.",
             [("current_salary", "Indicare la RAL attuale e desiderata")],
@@ -1889,6 +1892,7 @@ def test_limit_words_are_no_age_words_for_experience(description, years):
         "L'annuncio è rivolto a persone di tutte le età e nazionalità (ex L. 903/77).",
         "Non è richiesto l'invio del CV con foto.",
         "Nessun investimento iniziale richiesto.",
+        "Nessun investimento iniziale.",
         "Senza quota di iscrizione.",
         "Possibilità di quota di partecipazione agli utili.",
         "Una forte presenza sul territorio nazionale.",
@@ -1913,3 +1917,24 @@ def test_a_negator_cut_by_the_window_start_is_no_negator():
 )
 def test_a_negator_reaches_through_commas_not_past_its_clause(text):
     assert (run(text).region_restriction is None) == text.startswith("You")
+
+
+def test_a_next_word_negator_cancels_only_the_next_word():
+    assert run("Zero meetings culture and you must be based in the EU.").region_restriction
+    found = run("Aperto anche a candidati senza esperienza o neolaureati.", "Addetto vendite")
+    assert found.seniority_inferred and found.seniority_inferred.value == "entry"
+
+
+@pytest.mark.parametrize(
+    ("text", "word", "negated"),
+    [
+        ("senza turni notturni", "turni", True),
+        ("Nessuno smart working", "smart", True),
+        ("senza l'esperienza richiesta", "esperienza", True),
+        ("senza un CV con foto", "CV", True),
+        ("senza esperienza o neolaureati", "neolaureati", False),
+        ("non è richiesto il CV", "CV", True),
+    ],
+)
+def test_next_word_negators_skip_only_an_article(text, word, negated):
+    assert (negator_before(text, text.index(word)) is not None) == negated

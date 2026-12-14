@@ -318,14 +318,10 @@
       "escluso",
       "esclusa",
       "esclusi",
-      "escluse",
-      "nessun",
-      "nessuna",
-      "nessuno",
-      "senza",
-      "zero",
-      "niente"
-    ]
+      "escluse"
+    ],
+    "next_word_negations": ["nessun", "nessuna", "nessuno", "senza", "zero", "niente"],
+    "articles": ["il", "lo", "la", "i", "gli", "le", "un", "una", "l'", "un'"]
   },
   "language_words": {
     "names": {

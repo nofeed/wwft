@@ -252,8 +252,11 @@ class RequirementWords(BaseModel):
     # What opens a list of examples ("ad esempio"), and words that address the candidate ("hai").
     examples: list[NonEmpty] = Field(default_factory=list)
     candidate_cues: list[NonEmpty] = Field(default_factory=list)
-    # Negators that cancel what follows them ("escluso").
+    # Negators that cancel what follows them ("escluso"), and those that cancel only the next word, past an
+    # article ("senza esperienza", "nessuna quota").
     negations: list[NonEmpty] = Field(default_factory=list)
+    next_word_negations: list[NonEmpty] = Field(default_factory=list)
+    articles: list[NonEmpty] = Field(default_factory=list)
     # A title word that names a developer role.
     title_roles: list[NonEmpty] = Field(default_factory=list)
 
