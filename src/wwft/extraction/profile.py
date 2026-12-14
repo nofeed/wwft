@@ -7,7 +7,7 @@ from itertools import islice
 from typing import NamedTuple, cast, get_args
 
 from wwft.extraction.models import Inferred, Stated
-from wwft.extraction.requirements import BULLETS, clause_bounds, headings, section_at
+from wwft.extraction.requirements import BULLETS, CLAUSE_END, clause_bounds, headings, section_at
 from wwft.extraction.vocabulary import any_of, named_groups, negator_before, vocabulary
 from wwft.packs import Seniority, installed_packs
 from wwft.rank import without_company
@@ -185,7 +185,7 @@ def experience(text: str) -> Experience | None:
     marks = headings(text)
     patterns, optional = _patterns(), vocabulary().optional
     for match in islice(patterns.period_experience.finditer(text), EXPERIENCE_MENTIONS):
-        left, right = clause_bounds(text, match.start(), match.end())
+        left, right = clause_bounds(text, match.start(), match.end(), CLAUSE_END)
         clause = text[left:right].strip()
         part = section_at(marks, match.start())
         asked_for = patterns.experience_words.search(clause) or part == "required"

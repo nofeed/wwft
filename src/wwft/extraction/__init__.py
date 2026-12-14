@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
-from wwft.extraction import agency, contract, employer, profile, requirements, spoken, vocabulary
+from wwft.extraction import agency, contract, employer, profile, requirements, reserved, spoken, vocabulary
 from wwft.extraction import salary as pay
 from wwft.extraction.agency import agency_signals
 from wwft.extraction.contract import contract_type, conversion_prospect, hours_per_week, working_time
@@ -13,10 +13,14 @@ from wwft.extraction.models import Extraction
 from wwft.extraction.profile import experience, min_experience_years, seniority_inferred, seniority_stated
 from wwft.extraction.region import region_restriction
 from wwft.extraction.requirements import primary_stack, skills
+from wwft.extraction.reserved import reserved_category
 from wwft.extraction.salary import pay_country, salary
 from wwft.extraction.spoken import spoken_languages
 
 __all__ = ["Extraction", "clear_caches", "extract"]
+
+# Bounds the patterns' linear but costly work on a hostile ad; real ads are under 10 KB.
+DESCRIPTION_CHARS = 50_000
 
 
 def clear_caches() -> None:
@@ -31,6 +35,7 @@ def clear_caches() -> None:
         contract._patterns,
         employer._pack_words,
         pay._patterns,
+        reserved._patterns,
     ):
         cached.cache_clear()
 
@@ -78,7 +83,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
     No reader sees the company line; the structured pay line is read only for the salary, whose basis may
     follow the convention of the job's country.
     """
-    title, description = job["title"], job["description"]
+    title, description = job["title"], job["description"][:DESCRIPTION_CHARS]
     text, company = f"{title}\n{description}", company_name(job)
     employer, agency = employer_and_agency(text, company)
     years = experience(text)
@@ -96,6 +101,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         working_time=working_time(text),
         hours_per_week=hours_per_week(text),
         conversion_prospect=conversion_prospect(text),
+        reserved_category=reserved_category(text),
         employer=employer,
         agency_name=agency,
         agency_signals=agency_signals(text),
