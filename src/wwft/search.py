@@ -475,7 +475,7 @@ class Judge:
                     "asks the candidate to pay, a common sign of a scam",
                     issue.quote,
                 )
-                if issue.value == "asks_candidate_to_pay"
+                if f"job.{issue.value}" == _PAYS
                 else Message.of("job.may_not_comply", "may not comply with employment law", issue.quote)
             )
         return None

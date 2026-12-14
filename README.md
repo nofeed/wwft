@@ -136,6 +136,10 @@ If two listings state different work modes, salaries or contract types, the job 
 disagree" until they agree again, and `get_job` shows each source's values. "Milano" and "Milano,
 Lombardia" are one place.
 
+Ads that may not comply with employment law (an age limit outside apprenticeship, "bella presenza",
+"CV con foto", a request for your current pay) and ads that ask you to pay are flagged, never set aside.
+Known limit: like the protected-category flag, these flags show only on jobs a filter has not set aside.
+
 Not covered in 0.1.0: public-sector jobs. Public competitions (concorsi pubblici on inPA or in the
 Gazzetta Ufficiale) are not searched; an inPA source may follow after a check of its terms.
 

@@ -11,6 +11,7 @@ from wwft.extraction.language import ad_language
 from wwft.extraction.models import Contract, Extraction, Salary, Stated
 from wwft.extraction.requirements import headings
 from wwft.extraction.salary import parse_number
+from wwft.extraction.vocabulary import negator_before
 from wwft.skills import find_skills
 
 JOB = {"title": "Senior Backend Developer", "company": None, "description": ""}
@@ -1776,26 +1777,31 @@ def test_one_reserved_mention_beats_an_open_also_one():
     [
         ("Requisiti: età massima 29 anni.", [("age_limit", "Requisiti: età massima 29 anni")]),
         ("Età compresa tra i 20 e i 35 anni", [("age_limit", "Età compresa tra i 20 e i 35 anni")]),
+        ("Età 25-35", [("age_limit", "Età 25-35")]),
+        ("Età: 20/30 anni.", [("age_limit", "Età: 20/30 anni")]),
+        ("Età 18-30 anni.", [("age_limit", "Età 18-30 anni")]),
         ("Si richiede: max 35 anni, patente B", [("age_limit", "Si richiede: max 35 anni, patente B")]),
         ("Età non superiore ai 35 anni.", [("age_limit", "Età non superiore ai 35 anni")]),
         ("Età massima anni 35.", [("age_limit", "Età massima anni 35")]),
         ("Candidati under 30.", [("age_limit", "Candidati under 30")]),
+        ("Candidati under 30 anni con patente", [("age_limit", "Candidati under 30 anni con patente")]),
         ("Età massima 18 anni.", [("age_limit", "Età massima 18 anni")]),
         ("Età minima 25 anni.", [("age_limit", "Età minima 25 anni")]),
+        ("Età minima 18 anni e massima 35 anni.", [("age_limit", "Età minima 18 anni e massima 35 anni")]),
+        ("Rivolto a giovani da 18 a 29 anni.", [("age_limit", "Rivolto a giovani da 18 a 29 anni")]),
         ("Età massima 30 anni\ndi esperienza nel settore", [("age_limit", "Età massima 30 anni")]),
         ("Cerchiamo persone di bella presenza", [("appearance", "Cerchiamo persone di bella presenza")]),
         (
             "E' espressamente richiesto l'invio del CV con fotografia allegata.",
             [("photo", "E' espressamente richiesto l'invio del CV con fotografia allegata")],
         ),
-        (
-            "Non serve esperienza, inviare il CV con foto.",
-            [("photo", "Non serve esperienza, inviare il CV con foto")],
-        ),
+        ("Non serve esperienza. Inviare il CV con foto.", [("photo", "Inviare il CV con foto")]),
         (
             "Non è previsto alcun rimborso e serve un CV con foto.",
             [("photo", "Non è previsto alcun rimborso e serve un CV con foto")],
         ),
+        ("Zero esperienza richiesta - bella presenza", [("appearance", "bella presenza")]),
+        ("• Zero costi • Bella presenza", [("appearance", "Bella presenza")]),
         (
             "Indicare la RAL attuale e desiderata.",
             [("current_salary", "Indicare la RAL attuale e desiderata")],
@@ -1806,6 +1812,19 @@ def test_one_reserved_mention_beats_an_open_also_one():
                 ("appearance", "Bella presenza"),
                 ("asks_candidate_to_pay", "è prevista una quota di iscrizione al corso"),
             ],
+        ),
+        (
+            "Inviare CV con foto. Età massima 30 anni.",
+            [("photo", "Inviare CV con foto"), ("age_limit", "Età massima 30 anni")],
+        ),
+        (
+            "Età massima 30 anni. Inviare CV con foto.",
+            [("age_limit", "Età massima 30 anni"), ("photo", "Inviare CV con foto")],
+        ),
+        ("Inviare CV con foto. Allegare foto a figura intera.", [("photo", "Inviare CV con foto")]),
+        (
+            "Contratto di apprendistato. Età massima 29 anni. Bella presenza.",
+            [("appearance", "Bella presenza")],
         ),
     ],
 )
@@ -1833,13 +1852,40 @@ def test_an_age_limit_and_the_experience_beside_it_are_both_read():
 
 
 @pytest.mark.parametrize(
+    ("description", "years"),
+    [
+        ("Requisiti: cerchiamo giovani con almeno 2 anni di esperienza nel settore.", 2),
+        ("Requisiti: esperienza di almeno 2 anni, max 5.", 2),
+        ("Requisiti: esperienza pregressa di almeno 5 anni e massima affidabilità.", 5),
+        ("Requisiti: esperienza di 3-5 anni, massimo impegno.", 3),
+    ],
+)
+def test_limit_words_are_no_age_words_for_experience(description, years):
+    found = run(description, "Addetto")
+    assert found.min_experience_years and found.min_experience_years.value == years
+
+
+@pytest.mark.parametrize(
     "description",
     [
         "Contratto di apprendistato. Età massima 29 anni.",
         "Esperienza di massimo 10 anni di esperienza nel ruolo.",
+        "Esperienza di massimo 10 anni nel settore.",
+        "Esperienza: max 10 anni nel ruolo.",
+        "Max 35 persone per turno.",
         "Età minima 18 anni.",
+        "Età: 18 anni compiuti.",
+        "Requisiti: aver compiuto la maggiore età (18 anni).",
+        "Under 18 non ammessi.",
+        "We are a team of under 50 people.",
+        "Our office is under 10 minutes from the station.",
+        "Our team's average age is 30 years.",
         "Età media 30 anni.",
+        "Siamo un team di giovani da 15 anni sul mercato.",
+        "Formiamo giovani da oltre 20 anni.",
+        "Garantiamo la massima cura da 30 anni.",
         "Garantiamo la massima qualità da 30 anni.",
+        "Non è prevista età massima 30 anni.",
         "L'annuncio è rivolto a persone di tutte le età e nazionalità (ex L. 903/77).",
         "Non è richiesto l'invio del CV con foto.",
         "Nessun investimento iniziale richiesto.",
@@ -1850,3 +1896,20 @@ def test_an_age_limit_and_the_experience_beside_it_are_both_read():
 )
 def test_apprenticeship_ages_experience_and_equal_opportunity_lines_are_no_compliance_issue(description):
     assert run(description, "Barista").compliance == []
+
+
+def test_a_negator_cut_by_the_window_start_is_no_negator():
+    text = "Cannon " + "a" * 75 + " bella presenza"
+    assert negator_before(text, text.index("bella")) is None
+    assert negator_before("Il non " + "a" * 75 + " bella presenza", 83) is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You will not, however, need to be based in the EU.",
+        "Zero esperienza richiesta - must be based in the EU.",
+    ],
+)
+def test_a_negator_reaches_through_commas_not_past_its_clause(text):
+    assert (run(text).region_restriction is None) == text.startswith("You")

@@ -212,9 +212,16 @@ class ComplianceWords(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Before an age (after age_words): a minimum ("minima"), and wording that makes it no limit ("media").
-    minimum: list[NonEmpty] = Field(default_factory=list)
+    # Before a number of years, words that make it an age limit: a maximum ("massima"), other limits
+    # ("giovani"), and limits that need no unit ("under 30").
+    maximum: list[NonEmpty] = Field(default_factory=list)
+    limit: list[NonEmpty] = Field(default_factory=list)
+    no_unit: list[NonEmpty] = Field(default_factory=list)
+    # No limit: right after an age word ("età media"), right before a lone number ("giovani da 15 anni"), or
+    # after the years ("max 10 anni nel ruolo").
     not_limit: list[NonEmpty] = Field(default_factory=list)
+    since: list[NonEmpty] = Field(default_factory=list)
+    not_age_after: list[NonEmpty] = Field(default_factory=list)
     appearance: list[NonEmpty] = Field(default_factory=list)
     photo: list[NonEmpty] = Field(default_factory=list)
     current_salary: list[NonEmpty] = Field(default_factory=list)
@@ -380,7 +387,7 @@ class MarketPack(BaseModel):
     profile_words: ProfileWords = Field(default_factory=ProfileWords)
     contract_words: ContractWords = Field(default_factory=ContractWords)
     resume_words: ResumeWords = Field(default_factory=ResumeWords)
-    # Words that make a number of years an age, not experience; before one, an age limit (età, massima).
+    # Words that make a number of years an age, not experience (età).
     age_words: list[NonEmpty] = Field(default_factory=list)
     places_source: str | None = None
     municipalities: list[Municipality] = Field(default_factory=list)

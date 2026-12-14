@@ -6,15 +6,21 @@ from itertools import islice
 from typing import NamedTuple, cast, get_args
 
 from wwft.extraction.models import Compliance, Contract, Stated
-from wwft.extraction.requirements import CLAUSE_END, clause_bounds
-from wwft.extraction.vocabulary import any_of, any_spelling, named_groups, negator_before, vocabulary
+from wwft.extraction.requirements import clause_bounds
+from wwft.extraction.vocabulary import (
+    CLAUSE_END,
+    any_of,
+    any_spelling,
+    named_groups,
+    negator_before,
+    vocabulary,
+)
 
-ADULT = 18  # a minimum age of 18 is the legal age to work, not a limit
-AGE_GAP = 10  # "età compresa tra i 20", never "massima qualità da 30 anni"
-UNDER = "under"  # the one age word that needs no unit ("under 30")
+ADULT = 18  # the legal age to work: alone, it is a limit only as a maximum
+AGE_GAP = 10  # "età compresa tra i 20"
 _NUMBER = (
     r"(?:(?:tra|fra)[ \t]+(?:i[ \t]+)?)?(?P<low>\d{2})"
-    r"(?:[ \t]*(?:-|–|ed|e|a)[ \t]*(?:i[ \t]+)?(?P<top>\d{2}))?"
+    r"(?:[ \t]*(?:-|–|/|ed|e|a)[ \t]*(?:i[ \t]+)?(?P<top>\d{2}))?"
 )
 MENTIONS = 20
 CONFIDENCE = 0.9
@@ -23,37 +29,49 @@ CONFIDENCE = 0.9
 class _Patterns(NamedTuple):
     wording: re.Pattern[str]
     age: re.Pattern[str]
-    minimum: re.Pattern[str]
+    maximum: re.Pattern[str]
+    since: re.Pattern[str]
+
+
+def _words(words: list[str]) -> str:
+    return rf"(?<!\w)(?:{any_spelling(words)})(?!\w)"
 
 
 @cache
 def _patterns() -> _Patterns:
     found = vocabulary()
-    words, years, experience = found.compliance, any_of(found.profile.years), any_of(found.profile.experience)
+    words, years = found.compliance, any_of(found.profile.years)
     phrases = {
         issue: any_spelling(getattr(words, issue)) for issue in get_args(Compliance) if issue != "age_limit"
     }
     return _Patterns(
         wording=re.compile(rf"(?<!\w)(?:{named_groups(phrases)})(?!\w)", re.IGNORECASE),
-        # "età massima 29 anni", "giovani tra i 18 e i 29 anni", "età max anni 35", "under 30"; a number of
-        # years followed by experience ("max 10 anni di esperienza") is no age.
+        # "età 25-35", "età massima 29 anni", "giovani tra i 18 e i 29 anni", "età max anni 35", "under 30".
         age=re.compile(
-            rf"(?<!\w)(?P<word>{found.ages})(?!\w)(?![ \t]+(?:{any_of(words.not_limit)})(?!\w))"
-            rf"[^\d.;\n]{{0,{AGE_GAP}}}?(?:(?P<before>{years})[ \t]+)?{_NUMBER}"
-            rf"(?:[ \t]*(?P<after>{years})(?!\w)(?![ \t]+(?:di[ \t]+|d['’][ \t]*)(?:{experience})))?"
-            r"(?![\d%])",
+            rf"(?<!\w)(?:(?P<age>{found.ages})|(?P<maximum>{any_spelling(words.maximum)})|"
+            rf"(?P<limit>{any_spelling(words.limit)})|(?P<bare>{any_spelling(words.no_unit)}))(?!\w)"
+            rf"(?![ \t]+{_words(words.not_limit)})(?P<gap>[^\d.;\n]{{0,{AGE_GAP}}}?)"
+            rf"(?:(?P<before>{years})[ \t]+)?{_NUMBER}(?:[ \t]*(?P<after>{years})(?!\w))?"
+            rf"(?![\d%])(?![ \t]+{_words(words.not_age_after)})",
             re.IGNORECASE,
         ),
-        minimum=re.compile(rf"(?<!\w)(?:{any_spelling(words.minimum)})(?!\w)", re.IGNORECASE),
+        maximum=re.compile(_words(words.maximum), re.IGNORECASE),
+        since=re.compile(rf"{_words(words.since)}\s*$", re.IGNORECASE),
     )
 
 
-def _age_limit(found: re.Match[str]) -> bool:
-    """An age in years ("under" needs no unit), unless a lone minimum of 18."""
-    if not (found["before"] or found["after"] or found["word"].lower() == UNDER):
+def _age_limit(text: str, found: re.Match[str]) -> bool:
+    """A number after an age word, or after a limit word with its unit ("under 30" needs none, before the end
+    of its phrase). Not a lone number since a time ("giovani da 15 anni"), nor a lone 18 unless a maximum."""
+    patterns = _patterns()
+    unit = found["before"] or found["after"]
+    phrase_ends = not re.match(r"[ \t]*\w", text[found.end() :])
+    if not (found["age"] or unit or (found["bare"] and phrase_ends)):
         return False
-    lone_adult = not found["top"] and int(found["low"]) == ADULT
-    return not (lone_adult and _patterns().minimum.search(found[0]))
+    if found["top"]:
+        return True
+    maximum = found["maximum"] or patterns.maximum.search(found["gap"])
+    return not patterns.since.search(found["gap"]) and (int(found["low"]) != ADULT or bool(maximum))
 
 
 def compliance_issues(text: str, contracts: list[Contract]) -> list[Stated[Compliance]]:
@@ -63,7 +81,7 @@ def compliance_issues(text: str, contracts: list[Contract]) -> list[Stated[Compl
     mentions = [(cast(Compliance, m.lastgroup), m) for m in islice(patterns.wording.finditer(text), MENTIONS)]
     if not any(contract.value == "apprenticeship" for contract in contracts):
         ages = islice(patterns.age.finditer(text), MENTIONS)
-        mentions += [("age_limit", m) for m in ages if _age_limit(m)]
+        mentions += [("age_limit", m) for m in ages if _age_limit(text, m)]
     found: dict[Compliance, str] = {}
     for issue, mention in sorted(mentions, key=lambda item: item[1].start()):
         if issue not in found and not negator_before(text, mention.start()):

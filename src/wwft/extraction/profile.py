@@ -7,8 +7,8 @@ from itertools import islice
 from typing import NamedTuple, cast, get_args
 
 from wwft.extraction.models import Inferred, Stated
-from wwft.extraction.requirements import BULLETS, CLAUSE_END, clause_bounds, headings, section_at
-from wwft.extraction.vocabulary import any_of, named_groups, negator_before, vocabulary
+from wwft.extraction.requirements import BULLETS, clause_bounds, headings, section_at
+from wwft.extraction.vocabulary import CLAUSE_END, any_of, named_groups, negator_before, vocabulary
 from wwft.packs import Seniority
 from wwft.rank import without_company
 
@@ -43,6 +43,7 @@ _MANAGEMENT: tuple[Seniority, ...] = ("manager", "director", "executive")
 _LEVEL_LABEL = r"(?:(?:seniority|job|experience|career)\s+)?level|seniority"
 _YEARS = r"years?|yrs?|jahre?n?|ans?"
 _EXPERIENCE_WORDS = r"experien|erfahrung|expérience|praxis|track record"
+_AGE = r"under|aged?|years? old"
 _COMPANY_AGE = r"over|more than|mehr als"
 _COMPANY_HISTORY = (
     r"(?:our|the) (?:company|firm|group|agency)|\bwe(?:['’]ve| have| are| were)\b|\bsince (?:\d{4}|\w+ ago)|"
@@ -115,7 +116,7 @@ def _patterns() -> _Patterns:
         experience_words=re.compile(
             rf"{_EXPERIENCE_WORDS}|{any_of(words.experience)}|{found.required_words}", re.IGNORECASE
         ),
-        age=re.compile(rf"(?<!\w)(?:{found.ages})(?!\w)", re.IGNORECASE),
+        age=re.compile(rf"(?<!\w)(?:{_AGE}|{found.ages})(?!\w)", re.IGNORECASE),
         company_age=re.compile(rf"(?:{_COMPANY_AGE}|{any_of(words.company_age)})\s+$", re.IGNORECASE),
         company_history=re.compile(rf"{_COMPANY_HISTORY}|{any_of(words.company_history)}", re.IGNORECASE),
     )

@@ -234,15 +234,7 @@
   "age_words": [
     "età",
     "eta'",
-    "giovani",
-    "under",
-    "max",
-    "max.",
-    "massimo",
-    "massima",
-    "non superiore a",
-    "non superiore ai",
-    "non oltre i"
+    "anni di età"
   ],
   "requirement_words": {
     "optional": [
@@ -331,7 +323,8 @@
       "nessuna",
       "nessuno",
       "senza",
-      "zero"
+      "zero",
+      "niente"
     ]
   },
   "language_words": {
@@ -758,8 +751,15 @@
     "article": ["art.", "art", "articolo"]
   },
   "compliance_words": {
-    "minimum": ["minima", "minimo", "almeno", "non inferiore"],
+    "maximum": ["max", "max.", "massimo", "massima", "non superiore a", "non superiore ai", "non oltre i"],
+    "limit": ["giovani", "superiore a", "superiore ai", "non inferiore a", "non inferiore ai"],
+    "no_unit": ["under"],
     "not_limit": ["media", "medio"],
+    "since": ["da", "da oltre", "da più di", "dal"],
+    "not_age_after": [
+      "di esperienza", "d'esperienza", "di anzianità", "nel ruolo", "nel settore", "nella mansione",
+      "nella posizione", "in ruoli", "in ruolo", "nel campo"
+    ],
     "appearance": ["bella presenza", "gradevole presenza", "presenza gradevole", "bell'aspetto", "aspetto gradevole"],
     "photo": [
       "cv con foto", "cv con fotografia", "curriculum con foto", "curriculum con fotografia",

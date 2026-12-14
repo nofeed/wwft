@@ -29,13 +29,13 @@ _OPTIONAL_WORDS = (
     r"nice[- ]to[- ]haves?|a plus|is a plus|are a plus|\bplus\b|a bonus|bonus|an advantage|preferred|"
     r"preferably|ideally|desirable|optional|would be great|deseable|von vorteil|w[üu]nschenswert"
 )
-_AGE = r"under|aged?|years? old"
 _REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
 _NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
+CLAUSE_END = re.compile(r"[.;\n•]|\s-\s")
 NEGATION_REACH = 80
 NEGATION_WORDS = 4  # a negator reaches this many words ahead, within its clause
 _WORD = r"[\w'’]+"
-_BETWEEN_WORDS = r"[^\w'’.,;:\n]+"
+_BETWEEN = r"[^\w'’]+"
 # Native-speaker wording, which counts as C2, and a CEFR level.
 _NATIVE = r"native(?: speaker)?|mother tongue|muttersprach\w*|langue maternelle|lengua materna|nativo"
 CEFR = r"[ABC][12]"
@@ -83,7 +83,7 @@ class Vocabulary(NamedTuple):
     optional: re.Pattern[str]
     required_words: str
     native: str
-    ages: str  # words that make a number of years an age (età)
+    ages: str  # the packs' words that make a number of years an age (età)
     negation: re.Pattern[str]  # a negator a few words before a mention, in the same clause
     required_start: re.Pattern[str]
     required_end: re.Pattern[str]
@@ -122,10 +122,10 @@ def vocabulary() -> Vocabulary:
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
         native=f"{_NATIVE}|{any_of(language.native)}",
-        ages=f"{_AGE}|{any_spelling(word for pack in packs for word in pack.age_words)}",
+        ages=any_spelling(word for pack in packs for word in pack.age_words),
         negation=re.compile(
             rf"(?s:.*)(?:{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))"
-            rf"(?P<rest>(?:{_BETWEEN_WORDS}{_WORD}){{0,{NEGATION_WORDS}}}{_BETWEEN_WORDS}?)$",
+            rf"(?P<rest>(?:{_BETWEEN}{_WORD}){{0,{NEGATION_WORDS}}}{_BETWEEN}?)$",
             re.IGNORECASE,
         ),
         required_start=re.compile(
@@ -140,6 +140,7 @@ def vocabulary() -> Vocabulary:
 
 
 def negator_before(text: str, start: int) -> re.Match[str] | None:
-    """The nearest negator ("not", "non", "escluso") at most NEGATION_WORDS words before a position, with no
-    clause punctuation (. , ; :) between."""
-    return vocabulary().negation.search(text[max(0, start - NEGATION_REACH) : start])
+    """The nearest negator ("not", "non", "escluso") at most NEGATION_WORDS words before a position, in its
+    clause (CLAUSE_END); the window starts at a word boundary, so a word cut by it is no negator."""
+    found = vocabulary().negation.search(text, max(0, start - NEGATION_REACH), start)
+    return None if found is None or CLAUSE_END.search(found["rest"]) else found
