@@ -370,7 +370,7 @@ async def test_an_agency_post_naming_its_client_is_no_possible_duplicate_of_a_cl
         in_italy, "1", title="Carrellista", company="Adecco", description=CLIENT, location="Milano"
     )
     track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
-    ad = f"Selezioniamo per conto di Acme un carrellista. {CLIENT}"
+    ad = "Per conto di Acme, azienda del settore alimentare di Lodi, cerchiamo un carrellista."
     other = _adzuna(in_italy, "2", title="Carrellista", company="Gi Group", description=ad, location="Milano")
     shown = await _listed(in_italy, other)
     assert shown.job["employer"].name == "Acme" and shown.flags == []

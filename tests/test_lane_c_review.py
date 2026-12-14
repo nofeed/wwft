@@ -299,7 +299,7 @@ async def test_a_place_that_is_no_municipality_on_both_sides_is_no_possible_dupl
     [
         "Impiegato amministrativo", "Impiegata amministrativa", "Addetto/a vendite", "Addetta vendite",
         "Addetto/a alle vendite", "Addetta alle vendite", "Magazziniere (m/f)", "Magazziniera", "Commessa",
-        "Operaia generica", "Addetta alle pulizie", "Addetto/a pulizie", "Addetto pulizie",
+        "Operaia generica", "Addetta alle pulizie", "Addetto/a pulizie", "Addetta pulizie",
     ],
 )  # fmt: skip
 async def test_a_generic_title_is_no_possible_duplicate(ready, title):
