@@ -133,16 +133,18 @@ def _labelled(name: str, labels: dict[str, Any]) -> Any:
     return company_key(value) if name in {"employer", "agency_name"} else value
 
 
-def _entries(found: Extraction, labels: dict[str, Any], name: str) -> tuple[dict[str, str], dict[str, str]]:
-    """{entry key: marker} the extraction and the label give for skills or spoken languages."""
+def _entries(
+    found: Extraction, labels: dict[str, Any], name: str, attribute: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """{entry key: attribute} the extraction and the label give for skills or spoken languages."""
     if name == "skills":
         return (
-            {canonical(s.name): s.requirement for s in found.skills},
-            {canonical(s["name"]): s["requirement"] for s in labels["skills"]},
+            {canonical(s.name): getattr(s, attribute) for s in found.skills},
+            {canonical(s["name"]): s[attribute] for s in labels["skills"]},
         )
     return (
-        {normalize(s.language): s.required for s in found.spoken_languages},
-        {normalize(s["language"]): s["required"] for s in labels["spoken_languages"]},
+        {normalize(s.language): getattr(s, attribute) for s in found.spoken_languages},
+        {normalize(s["language"]): s[attribute] for s in labels["spoken_languages"]},
     )
 
 
@@ -160,9 +162,13 @@ def _score_contracts(
 def _score_entries(
     counts: dict[str, Counts], record_id: str, found: Extraction, labels: dict[str, Any]
 ) -> None:
-    """Per entry: found or not; for the entries both name, the marker; and the `required` ones alone."""
-    for name, marker in (("skills", "requirement"), ("spoken_languages", "marker")):
-        said, label = _entries(found, labels, name)
+    """Per entry: found or not; for the entries both name, the marker; the `required` ones alone; and each
+    spoken language's level, a level said for a language the label lacks counting as wrong."""
+    for name, attribute, marker in (
+        ("skills", "requirement", "requirement"),
+        ("spoken_languages", "required", "marker"),
+    ):
+        said, label = _entries(found, labels, name, attribute)
         for key in said.keys() | label.keys():
             counts[name].add(record_id, key if key in said else None, key if key in label else None)
         for key in said.keys() & label.keys():
@@ -173,6 +179,9 @@ def _score_entries(
                 key if said.get(key) == "required" else None,
                 key if label.get(key) == "required" else None,
             )
+    said, label = _entries(found, labels, "spoken_languages", "level")
+    for key in said.keys() | label.keys():
+        counts["spoken_languages.level"].add(record_id, said.get(key), label.get(key))
 
 
 def evaluate(records: list[dict[str, Any]]) -> tuple[dict[str, Counts], float]:

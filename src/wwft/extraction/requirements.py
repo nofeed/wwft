@@ -6,6 +6,7 @@ from functools import cache
 from typing import Literal, NamedTuple
 
 from wwft.claims import normalize
+from wwft.companies import without_company
 from wwft.extraction.models import Requirement, Skill
 from wwft.extraction.vocabulary import (
     PROSE_SKILLS,
@@ -15,7 +16,6 @@ from wwft.extraction.vocabulary import (
     vocabulary,
 )
 from wwft.packs import RoleFamily, all_families, family_hits, installed_packs, with_subfamilies
-from wwft.rank import without_company
 from wwft.skills import display, skill_spans, taxonomy
 
 _APOSTROPHE = "['’]"

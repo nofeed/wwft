@@ -355,20 +355,28 @@
     "levels": {
       "A2": [
         "scolastico",
-        "scolastica"
+        "scolastica",
+        "scolastici",
+        "scolastiche"
       ],
       "B1": [
         "discreto",
-        "discreta"
+        "discreta",
+        "discreti",
+        "discrete"
       ],
       "B2": [
         "buono",
         "buona",
-        "buon"
+        "buoni",
+        "buone",
+        "buon livello"
       ],
       "C1": [
         "ottimo",
         "ottima",
+        "ottimi",
+        "ottime",
         "fluente"
       ],
       "C2": [

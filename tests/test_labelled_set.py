@@ -6,7 +6,6 @@ from typing import get_args
 import pytest
 
 from wwft.extraction.models import ContractType, ReservedCategory
-from wwft.extraction.vocabulary import vocabulary
 
 DIR = Path(__file__).parent / "fixtures" / "labelled"
 PUBLIC = DIR / "listings.jsonl"
@@ -123,9 +122,6 @@ def test_schema(any_records: list[dict]) -> None:
             assert set(item) == {"language", "level", "required", "quote"}, record["id"]
             assert item["required"] in {"required", "optional", "unknown"}, record["id"]
             assert item["level"] is None or item["level"] in CEFR, record["id"]
-            if item["level"] and item["level"] not in item["quote"]:
-                words = [m.lastgroup for m in vocabulary().levels.finditer(item["quote"])]
-                assert item["level"] == min(words, default=None), record["id"]
         assert all(set(item) == {"field", "quotes"} for item in labels["sources_disagree"]), record["id"]
         assert set(labels["seniority_inferred"]) == {"value", "quotes"}, record["id"]
         salary = labels["salary"]

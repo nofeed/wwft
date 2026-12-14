@@ -157,6 +157,7 @@ def test_plugins_add_extraction_words():
             "language_words": LanguageWords(names={"en": ["inglese", "anglosassone"]}),
             "profile_words": ProfileWords(years=["anni", "annualità"]),
             "contract_words": ContractWords(on_call=["lavoro a chiamata", "job on call"]),
+            "implied_languages": ["it", "en"],
         }
     )
     merged = packs._merge(pack, extra)
@@ -164,6 +165,7 @@ def test_plugins_add_extraction_words():
     assert merged.branch_words == ["filiale", "divisione", "sede", "succursale"]
     assert merged.language_words.names["en"] == ["inglese", "anglosassone"]
     assert merged.language_words.levels == pack.language_words.levels
+    assert merged.implied_languages == ["it", "en"]
     assert merged.profile_words.years == ["anni", "anno", "annualità"]
     assert merged.contract_words.on_call[-2:] == ["contratto intermittente", "job on call"]
 

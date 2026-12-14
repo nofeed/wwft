@@ -106,7 +106,7 @@ async def score_stage(candidates: list[Candidate], ctx: PipelineContext) -> list
     ctx.ranking["weights"] = weights_name(ctx.filters.remote)
     mine = profile(ctx.store.conn, ctx.filters, ctx.judge.skills, ctx.judge.commute)
     for c in candidates:
-        implied = any(flag.code == ITALIAN_IMPLIED for flag in c.flags)
+        implied = {dict(flag.values)["language"] for flag in c.flags if flag.code == ITALIAN_IMPLIED}
         c.score = rank.score(c.job, mine, semantic.get(c.job["id"]), implied)
     passed.sort(key=lambda c: c.score["score"], reverse=True)
     floor = ctx.filters.min_match

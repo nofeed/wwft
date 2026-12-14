@@ -14,6 +14,7 @@ TARGETS = {
     "pay_basis": (0.95, 0.85, 60, 70),
     "seniority_stated": (0.95, 0.9, 40, 40),
     "contract_type": (0.95, 0.85, 60, 60),
+    "spoken_languages.level": (0.95, 0.89, 40, 45),  # measured 100% and 94% (T8)
 }
 # A contract value is measured once the set labels this many (R2); below it, filters on it only flag.
 CONTRACT_VALUE_MINIMUM = 5
