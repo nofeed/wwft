@@ -65,12 +65,10 @@ def _stack(title: str) -> frozenset[str]:
 class Matchers(NamedTuple):
     forms: frozenset[str]  # legal forms an employer's name drops
     places: Gazetteer
-    common: frozenset[frozenset[str]]  # title words too common for a possible-duplicate note (T20)
 
 
 def matchers(conn: sqlite3.Connection) -> Matchers:
-    common = common_titles(conn, jobs.gender_forms(installed_packs()))
-    return Matchers(legal_forms(active_packs(conn)), Gazetteer(installed_packs()), common)
+    return Matchers(legal_forms(active_packs(conn)), Gazetteer(installed_packs()))
 
 
 def _key(found: Locality) -> str:
@@ -133,11 +131,12 @@ class History:
         applications: list[dict[str, Any]],
         matchers: Matchers,
         gender: re.Pattern[str],
+        common: frozenset[frozenset[str]],
         reapply_after_days: int,
     ) -> None:
-        forms, self.places, self.common = matchers
-        self.forms = forms
+        self.forms, self.places = matchers
         self.gender = gender  # title gender forms (jobs.gender_forms)
+        self.common = common  # common_titles
         self.rejected_since = (date.today() - timedelta(days=reapply_after_days)).isoformat()
         self._titles: dict[str, tuple[frozenset[str], frozenset[str]]] = {}  # per search: words, stack
         self.by_job = {app["job_id"]: app for app in reversed(applications) if app["job_id"] is not None}
@@ -147,7 +146,8 @@ class History:
         }
         self.by_employer: dict[str, list[dict[str, Any]]] = {}
         for app in applications:
-            self.by_employer.setdefault(normalize_company(company_name(app) or "", forms), []).append(app)
+            key = normalize_company(company_name(app) or "", self.forms)
+            self.by_employer.setdefault(key, []).append(app)
         # Agency posts you applied to whose client is unnamed, by the words that describe it.
         self.unnamed_clients = [
             (app, words) for app in applications if app["description"] and (words := _unnamed_client(app))
@@ -182,7 +182,7 @@ class History:
         unknown municipality is only a flag. The employer is the resolved one or the posted company (C2). A
         close title of an application with no company, at the agency that posted a job whose client is
         unknown, or at any agency for a client described alike (T5), in the same municipality (T20), is a
-        possible duplicate, unless the job's title is too common (common_titles).
+        possible duplicate, unless either title is too common (common_titles).
         """
         employer: Employer = job["employer"]
         names = (employer.name, company_name(job)) if employer.name else ()
@@ -201,13 +201,16 @@ class History:
         if same_role:
             return self._elsewhere(same_role[0]), False
         agency = normalize_company(employer.agency or "", self.forms)
-        if self._read(job["title"])[0] in self.common:
+        if self._common(job["title"]):
             return None
         title_only = self._same_role(job, "" if companies else agency) if companies or agency else []
         if employer.agency and not companies:
             title_only += self._same_client(job, employer.agency)
-        found = next(self._in(title_only, here), None)
+        found = next((app for app in self._in(title_only, here) if not self._common(app["title"])), None)
         return (self._possible(found), False) if found else None
+
+    def _common(self, title: str) -> bool:
+        return self._read(title)[0] in self.common
 
     def _in(self, apps: list[dict[str, Any]], here: str) -> Iterator[dict[str, Any]]:
         """The applications in municipality here; none when it is unknown."""
@@ -359,7 +362,7 @@ def find_application(conn: sqlite3.Connection, job_id: int | None, named: dict[s
         row = conn.execute("SELECT id FROM applications WHERE job_id = ?", (job_id,)).fetchone()
         if row:
             return int(row["id"])
-    forms, places, _ = matchers(conn)
+    forms, places = matchers(conn)
     roles = index_roles(load_applications(conn), forms, places)
     found = same_role(roles, application_key(named, forms, places))
     if job_id is not None:

@@ -363,6 +363,19 @@ async def test_a_client_described_alike_here_is_a_possible_duplicate_past_one_at
     ]
 
 
+async def test_an_agency_post_naming_its_client_is_no_possible_duplicate_of_a_client_described_alike(
+    in_italy,
+):
+    first = _adzuna(
+        in_italy, "1", title="Carrellista", company="Adecco", description=CLIENT, location="Milano"
+    )
+    track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
+    ad = f"Selezioniamo per conto di Acme un carrellista. {CLIENT}"
+    other = _adzuna(in_italy, "2", title="Carrellista", company="Gi Group", description=ad, location="Milano")
+    shown = await _listed(in_italy, other)
+    assert shown.job["employer"].name == "Acme" and shown.flags == []
+
+
 @pytest.mark.parametrize(
     ("first_ad", "first_location", "title", "location"),
     [

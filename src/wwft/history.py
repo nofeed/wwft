@@ -120,7 +120,7 @@ def parse_history(content: str) -> tuple[list[dict[str, Any]], list[str]]:
 def import_history(store: Store, content: str) -> dict[str, Any]:
     """Fill applications from `content`; a row naming one already there (see same_role) is skipped."""
     entries, unreadable = parse_history(content)
-    forms, places, _ = matchers(store.conn)
+    forms, places = matchers(store.conn)
     roles = index_roles(load_applications(store.conn), forms, places)
     added = 0
     with store.conn:

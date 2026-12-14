@@ -171,8 +171,9 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
     lists = get_lists(conn)
     gender = jobs.gender_forms(installed_packs())
     reapply = current(conn, "applications.reapply_after_days")
+    common = applications.common_titles(conn, gender)
     apps = applications.load_applications(conn)
-    history = applications.History(apps, applications.matchers(conn), gender, reapply)
+    history = applications.History(apps, applications.matchers(conn), gender, common, reapply)
     forms = history.forms
     for candidate in candidates:
         if candidate.set_aside:  # an earlier stage's verdict stands
