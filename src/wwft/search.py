@@ -305,6 +305,7 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
     return filters.model_copy(update=update), applied
 
 
+_RESERVED = frozenset({"l68", "l68_art1", "l68_art18"})  # "open_also" never restricts
 AD_TEXT_UNAVAILABLE = (
     "Not checked: {source} shares only a summary of this ad, so spoken languages, experience, stack and "
     "seniority were not checked. Open the ad to check."
@@ -340,6 +341,7 @@ class Judge:
             self._location,
             *self.rules.checks(),
             self._age,
+            self._reserved,
         )
         for check in checks:
             reason = check(job, flags)
@@ -439,6 +441,19 @@ class Judge:
             return None
         old = date.fromisoformat(jobs.age_day(job)) < self.today - timedelta(days=days)
         return Message.of("job.too_old", "more than {days} days old", days=days) if old else None
+
+    def _reserved(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """Flag only (R2), the same whatever your profile says; once measured, "no" sets it aside."""
+        found = job["extraction"].reserved_category
+        if found and found.value in _RESERVED:
+            flags.append(
+                Message.of(
+                    "job.reserved_category_unknown",
+                    "reserved for the protected categories (L. 68/99)",
+                    found.quote,
+                )
+            )
+        return None
 
 
 def _links(

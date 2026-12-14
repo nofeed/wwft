@@ -13,7 +13,7 @@ ContractType = Literal[
 ]  # fmt: skip
 PayBasis = Literal["employee_gross", "employee_net", "freelance_fee", "day_rate", "hourly", "stipend"]
 WorkingTime = Literal["full_time", "part_time"]
-ReservedCategory = Literal["l68_art1", "l68_art18", "open_also", "none"]
+ReservedCategory = Literal["l68", "l68_art1", "l68_art18", "open_also", "none"]
 CcnlCategory = Literal["operaio", "impiegato", "quadro", "dirigente"]
 Practical = Literal["driving_licence", "own_car", "shifts", "nights_weekends", "travel", "on_call_duty"]
 AgencySignal = Literal[

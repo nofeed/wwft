@@ -713,6 +713,43 @@
     "recruiting": ["ricerchiamo", "cerca", "cerchiamo", "seleziona", "selezioniamo", "sta ricercando",
       "stiamo ricercando", "stiamo cercando", "stiamo selezionando", "assume", "assumiamo"]
   },
+  "reserved_words": {
+    "subject": [
+      "L. 68/99",
+      "L. 68/'99",
+      "L 68/99",
+      "L. 68/1999",
+      "Legge 68/99",
+      "Legge 68/1999",
+      "Legge n. 68/99",
+      "Legge n. 68/1999",
+      "Legge 68 del 1999",
+      "Legge 12 marzo 1999, n. 68",
+      "Legge 12 marzo 1999 n. 68",
+      "categorie protette",
+      "categoria protetta",
+      "protected categories",
+      "prot. categories"
+    ],
+    "open_also": [
+      "rivolta anche",
+      "rivolto anche",
+      "aperta anche",
+      "aperto anche",
+      "estesa anche",
+      "esteso anche",
+      "anche a candidati",
+      "anche ai candidati",
+      "anche a candidate",
+      "anche a persone",
+      "anche alle categorie",
+      "incl.",
+      "including"
+    ],
+    "restricts": ["riservat", "esclusivamente", "iscritt", "iscrizione", "appartenen"],
+    "preference": ["preferenziale", "valutate con interesse", "valutati con interesse", "903/77", "903/1977"],
+    "article": ["art.", "art", "articolo"]
+  },
   "page_words": {
     "apply": ["candidati", "candidatura", "invia il cv", "invia il tuo cv", "candidati ora"],
     "closed": [

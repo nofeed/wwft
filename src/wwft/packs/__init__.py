@@ -192,6 +192,23 @@ class AgencyWords(BaseModel):
     recruiting: list[NonEmpty] = Field(default_factory=list)
 
 
+class ReservedWords(BaseModel):
+    """The words extraction reads a post reserved for the protected categories by, matched literally."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The law or the category it protects ("L. 68/99", "categorie protette").
+    subject: list[NonEmpty] = Field(default_factory=list)
+    # Just before the subject: the post is open to it, not reserved ("rivolta anche").
+    open_also: list[NonEmpty] = Field(default_factory=list)
+    # Word starts that make a sentence naming the subject a restriction ("riservat", "iscritt"), and wording
+    # that makes it a preference or a citation instead ("titolo preferenziale", "903/77").
+    restricts: list[NonEmpty] = Field(default_factory=list)
+    preference: list[NonEmpty] = Field(default_factory=list)
+    # What names the law's article before its number ("art.").
+    article: list[NonEmpty] = Field(default_factory=list)
+
+
 class PageWords(BaseModel):
     """The words the page check reads a job page by, matched literally."""
 
@@ -337,6 +354,7 @@ class MarketPack(BaseModel):
     branch_words: list[NonEmpty] = Field(default_factory=list)
     generic_name_words: list[NonEmpty] = Field(default_factory=list)
     agency_words: AgencyWords = Field(default_factory=AgencyWords)
+    reserved_words: ReservedWords = Field(default_factory=ReservedWords)
     page_words: PageWords = Field(default_factory=PageWords)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
     # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
@@ -436,7 +454,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",
-        "contract_words", "resume_words", "agency_words", "page_words", "area_phrases",
+        "contract_words", "resume_words", "agency_words", "reserved_words", "page_words", "area_phrases",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}
     update |= {name: union_words(getattr(base, name), getattr(extra, name)) for name in word_models}
