@@ -463,7 +463,7 @@
     "evidence": {
       "entry": [
         "alla prima esperienza",
-        "anche prima esperienza",
+        "senza esperienza",
         "neolaureato",
         "neolaureata",
         "neolaureati",
@@ -482,7 +482,20 @@
     },
     "reporting": [
       "riporta a",
-      "a riporto di"
+      "a riporto di",
+      "al",
+      "alla",
+      "del",
+      "della",
+      "dell'",
+      "all'",
+      "allo",
+      "dello",
+      "ai",
+      "dei"
+    ],
+    "welcome_too": [
+      "anche"
     ],
     "not_levels": [
       "quadro elettrico"
