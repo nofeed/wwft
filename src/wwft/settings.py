@@ -389,7 +389,7 @@ DECLARED: tuple[Setting, ...] = (
     ),
     Setting(
         "applications.generic_title_per_week",
-        "times a title may appear in your results in a week before it is too common for a duplicate note",
+        "times a title may be seen in your searches this week before it is too common for a duplicate note",
         TypeAdapter(Annotated[int, Field(ge=1)]),
         _number("applications.generic_title_per_week", int),
         default=10,
