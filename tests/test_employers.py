@@ -240,24 +240,40 @@ async def _listed(store, job_id):
 async def test_an_agency_post_with_no_client_is_only_a_possible_duplicate_at_the_agency(
     in_italy, company, ad
 ):
-    track(in_italy, TrackApplication(company="Adecco", title="Magazziniere", applied_at=date(2026, 11, 3)))
+    adecco = TrackApplication(
+        company="Adecco", title="Carrellista", location="Bergamo", applied_at=date(2026, 11, 3)
+    )
+    track(in_italy, adecco)
     shown = await _listed(
-        in_italy, _adzuna(in_italy, "1", title="Magazziniere", company=company, description=ad)
+        in_italy,
+        _adzuna(in_italy, "1", title="Carrellista", company=company, description=ad, location="Bergamo"),
     )
     assert shown.job["employer"].agency == (company or "Adecco") and shown.set_aside is None
     assert [(flag.code, flag.render()) for flag in shown.flags] == [
         (
             "job.possible_duplicate_agency",
-            'Possible duplicate: on 3 Nov you applied to "Magazziniere" at Adecco',
+            'Possible duplicate: on 3 Nov you applied to "Carrellista" at Adecco',
         )
     ]
 
 
+async def test_an_agency_post_in_another_city_is_no_possible_duplicate_at_the_agency(in_italy):
+    adecco = TrackApplication(
+        company="Adecco", title="Carrellista", location="Bergamo", applied_at=date(2026, 11, 3)
+    )
+    track(in_italy, adecco)
+    ad = "Per azienda cliente."
+    job = _adzuna(in_italy, "1", title="Carrellista", company="Adecco", description=ad, location="Brescia")
+    shown = await _listed(in_italy, job)
+    assert shown.job["employer"].agency == "Adecco" and shown.set_aside is None and shown.flags == []
+
+
 async def test_an_agency_post_naming_its_client_matches_on_the_client(in_italy):
     ad = "Selezioniamo per conto di Acme un analista."
-    track(in_italy, TrackApplication(title="Analista Dati", applied_at=date(2026, 11, 3)))
+    track(in_italy, TrackApplication(title="Analista Dati", location="Milano", applied_at=date(2026, 11, 3)))
     shown = await _listed(
-        in_italy, _adzuna(in_italy, "1", title="Analista Dati", company="Hays", description=ad)
+        in_italy,
+        _adzuna(in_italy, "1", title="Analista Dati", company="Hays", description=ad, location="Milano"),
     )
     assert shown.set_aside is None and [flag.code for flag in shown.flags] == ["job.possible_duplicate"]
     acme = TrackApplication(
@@ -310,21 +326,54 @@ async def test_an_application_at_another_agency_for_a_client_described_alike_is_
     in_italy, ad, location, flagged
 ):
     first = _adzuna(
-        in_italy, "1", title="Magazziniere", company="Adecco", description=CLIENT, location="Milano"
+        in_italy, "1", title="Carrellista", company="Adecco", description=CLIENT, location="Milano"
     )
     track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
     other = _adzuna(
-        in_italy, "2", title="Magazziniere/a", company="Gi Group", description=ad, location=location
+        in_italy, "2", title="Carrellista/a", company="Gi Group", description=ad, location=location
     )
     shown = await _listed(in_italy, other)
     assert shown.set_aside is None
     expected = [
         (
             "job.possible_duplicate_agency",
-            'Possible duplicate: on 3 Nov you applied to "Magazziniere" at Adecco',
+            'Possible duplicate: on 3 Nov you applied to "Carrellista" at Adecco',
         )
     ]
     assert [(flag.code, flag.render()) for flag in shown.flags] == (expected if flagged else [])
+
+
+async def test_a_client_described_alike_here_is_a_possible_duplicate_past_one_at_the_agency_elsewhere(
+    in_italy,
+):
+    gi = TrackApplication(
+        company="Gi Group", title="Carrellista", location="Bergamo", applied_at=date(2026, 11, 2)
+    )
+    track(in_italy, gi)
+    first = _adzuna(
+        in_italy, "1", title="Carrellista", company="Adecco", description=CLIENT, location="Milano"
+    )
+    track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
+    other = _adzuna(
+        in_italy, "2", title="Carrellista", company="Gi Group", description=CLIENT, location="Milano"
+    )
+    shown = await _listed(in_italy, other)
+    assert [flag.render() for flag in shown.flags] == [
+        'Possible duplicate: on 3 Nov you applied to "Carrellista" at Adecco'
+    ]
+
+
+async def test_an_agency_post_naming_its_client_is_no_possible_duplicate_of_a_client_described_alike(
+    in_italy,
+):
+    first = _adzuna(
+        in_italy, "1", title="Carrellista", company="Adecco", description=CLIENT, location="Milano"
+    )
+    track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
+    ad = "Per conto di Acme, azienda del settore alimentare di Lodi, cerchiamo un carrellista."
+    other = _adzuna(in_italy, "2", title="Carrellista", company="Gi Group", description=ad, location="Milano")
+    shown = await _listed(in_italy, other)
+    assert shown.job["employer"].name == "Acme" and shown.flags == []
 
 
 @pytest.mark.parametrize(
@@ -334,17 +383,17 @@ async def test_an_application_at_another_agency_for_a_client_described_alike_is_
         (
             "Per conto di Lodi Alimentare Spa, azienda del settore alimentare di Lodi, cerchiamo.",
             "Milano",
-            "Magazziniere",
+            "Carrellista",
             "Milano",
         ),
-        (CLIENT, None, "Magazziniere", None),
+        (CLIENT, None, "Carrellista", None),
     ],
 )
 async def test_no_possible_duplicate_without_a_close_title_an_unnamed_client_or_a_city(
     in_italy, first_ad, first_location, title, location
 ):
     first = _adzuna(
-        in_italy, "1", title="Magazziniere", company="Adecco", description=first_ad, location=first_location
+        in_italy, "1", title="Carrellista", company="Adecco", description=first_ad, location=first_location
     )
     track(in_italy, TrackApplication(job_id=first, applied_at=date(2026, 11, 3)))
     other = _adzuna(in_italy, "2", title=title, company="Gi Group", description=CLIENT, location=location)
