@@ -454,6 +454,7 @@ async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_inc
 @pytest.mark.parametrize(
     ("value", "flags"),
     [
+        ("l68", ['reserved for the protected categories (L. 68/99): "L. 68/99"']),
         ("l68_art1", ['reserved for the protected categories (L. 68/99): "L. 68/99"']),
         ("l68_art18", ['reserved for the protected categories (L. 68/99): "L. 68/99"']),
         ("open_also", []),

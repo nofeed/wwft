@@ -6,6 +6,7 @@ import pytest
 
 from wwft.extract import remote
 from wwft.extraction import clear_caches, employer, extract, listing_text
+from wwft.extraction.employer import client_description, same_client
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Contract, Extraction, Salary, Stated
 from wwft.extraction.requirements import headings
@@ -1016,6 +1017,134 @@ def test_the_c0b_fields_round_trip_and_give_their_quotes():
     ])  # fmt: skip
 
 
+# The lane B review's examples (ruling B8): a client named after "on behalf of" or "per conto di" is the
+# employer; words like "Our Client" or "Azienda Cliente" name no one.
+@pytest.mark.parametrize(
+    ("description", "company", "employer"),
+    [
+        (
+            "We are recruiting on behalf of The Client Group, a leader in retail.",
+            "Talentia Srl",
+            "The Client Group",
+        ),
+        ("Hiring on behalf of Customer Labs, a SaaS firm.", "Talentia Srl", "Customer Labs"),
+        ("Selezioniamo per conto di Il Sole 24 Ore un giornalista.", "Gi Group", "Il Sole 24 Ore"),
+        ("Recruiting on behalf of Clients, a leading bank.", "Talentia Srl", None),
+        ("Hiring on behalf of Our Customers in retail.", "Talentia Srl", None),
+        (
+            "We are recruiting on behalf of The Walt Disney Company.",
+            "Gi Group",
+            "The Walt Disney Company",
+        ),
+        ("Selezioniamo per conto di Azienda Cliente operante nel settore GDO.", "Gi Group", None),
+        ("Recruiting on behalf of Our Client, a leading bank", "Talentia Srl", None),
+        ("Per conto di IL NOSTRO CLIENTE cerchiamo", "Gi Group", None),
+        ("On behalf of Client Partners Inc, we are hiring.", "Talentia Srl", "Client Partners Inc"),
+        ("Per conto di Clienti Primari selezioniamo", "Gi Group", None),
+        ("On behalf of CUSTOMER we hire", "Gi Group", None),
+        (
+            "Ali Professional, per conto di McDonald’s, seleziona nuovi talenti.",
+            "Ali Professional",
+            "McDonald’s",
+        ),
+        (
+            "Ricerca per conto di Ceresio 7 Pools & Restaurant la figura di:",
+            "Ali Professional",
+            "Ceresio 7 Pools & Restaurant",
+        ),
+        ("Per conto di Acme S.r.l. cerchiamo un tecnico.", "Gi Group", "Acme S.r.l."),
+        ("Per conto di Acme - Sede di Milano cerchiamo.", "Gi Group", "Acme"),
+        ("Selezioniamo per conto di Acme. Cerchiamo un tecnico.", "Gi Group", "Acme"),
+        ("Per conto di Acme Spa. Cerchiamo un tecnico.", "Gi Group", "Acme Spa"),
+        ("Per conto di Primaria Azienda Italiana cerchiamo.", "Gi Group", None),
+        ("Per conto di Importante Gruppo Industriale cerchiamo.", "Gi Group", None),
+        ("Per conto di Multinazionale Leader cerchiamo.", "Gi Group", None),
+    ],
+)
+def test_a_named_client_is_the_employer_and_a_client_word_is_not_a_name(description, company, employer):
+    found = run(description, company=company)
+    assert found.agency_name and found.agency_name.value == company
+    assert (found.employer.value if found.employer else None) == employer
+
+
+@pytest.mark.parametrize(
+    ("description", "agency"),
+    [
+        ("For one of our clients, we are looking for a Java developer.", True),
+        ("On behalf of our client, a leading bank, we are recruiting a developer.", True),
+        ("Our client, a leading bank, is looking for a developer.", True),
+        ("We are looking for a developer for our client in Milan.", True),
+        ("On behalf of a client we seek a Java developer", True),
+        ("We're hiring engineers to deliver projects for our clients across Europe.", False),
+        ("We are looking for passionate people who love working for our customers.", False),
+        ("Looking for a challenge? Join us and build software for our clients.", False),
+        ("Hiring now! Build products for our customers.", False),
+        ("We are a consultancy recruiting talent for the customer success team", False),
+        ("We deliver projects on behalf of our clients.", False),
+        ("You will work for one of our clients.", False),
+        ("We are looking for a Client Success Manager.", False),
+        ("We are hiring engineers who care for our client's success.", False),
+    ],
+)
+def test_a_consultancy_serving_clients_is_not_an_agency_one_recruiting_for_them_is(description, agency):
+    assert (run(description, company="Talentia Srl").agency_name is not None) == agency
+
+
+def test_what_an_agency_does_for_its_client_is_a_signal():
+    text = "Ali Professional, società di ricerca e selezione. Contratto di somministrazione. Staff leasing."
+    found = {signal.value: signal.quote for signal in run(text, company="Ali Professional").agency_signals}
+    assert found == {
+        "somministrazione": "Contratto di somministrazione",
+        "ricerca_selezione": "ricerca e selezione",
+        "staff_leasing": "Staff leasing",
+    }
+
+
+@pytest.mark.parametrize(
+    ("description", "company"),
+    [
+        ("Svolgiamo attività di ricerca per conto di Ferrari nel settore automotive.", "Bottega Rossi"),
+        ("We build apps on behalf of Enel for the energy market.", "Accenture"),
+        ("You will search for defects on behalf of Airbus.", "Testing Lab Srl"),
+        ("Somministrazione della terapia ai pazienti.", "Clinica Rossi"),
+    ],
+)
+def test_a_named_client_or_a_service_word_alone_is_no_agency_post(description, company):
+    found = run(description, company=company)
+    assert found.agency_name is None and found.employer and found.employer.value == company
+    assert not found.agency_signals
+
+
+def test_a_client_description_is_what_follows_the_cue_without_the_agency_title_and_client_words():
+    words = client_description(
+        "Magazziniere",
+        "Ali Professional ricerca, per conto di un'importante azienda cliente del settore alimentare di "
+        "Lodi, un Magazziniere. Altro testo.",
+        "Ali Professional",
+    )
+    assert words == {"settore", "alimentare", "lodi"}
+    assert client_description("Magazziniere", "Cerchiamo un magazziniere.", "Acme") == frozenset()
+    first_cue = "Il nostro cliente: azienda vinicola delle Langhe. Lavorerai per conto di Barolo Spa."
+    assert client_description("Enologo", first_cue, "MCS") == {"vinicola", "langhe"}
+
+
+@pytest.mark.parametrize(
+    ("second", "same"),
+    [
+        ("Per conto di un'azienda cliente del settore alimentare di Lodi cerchiamo un Magazziniere.", True),
+        ("Per conto di un'azienda cliente del settore metalmeccanico di Brescia cerchiamo.", False),
+        ("Cerchiamo un magazziniere.", False),
+        ("Per conto di azienda cliente del settore alimentare di Lodi ricerchiamo un Magazziniere.", True),
+        ("Per conto di azienda cliente cerchiamo un magazziniere.", False),
+    ],
+)
+def test_two_posts_are_for_the_same_client_when_their_descriptions_overlap(second, same):
+    first = client_description(
+        "Magazziniere", "Per conto di azienda cliente del settore alimentare di Lodi.", "Adecco"
+    )
+    assert same_client(first, client_description("Magazziniere", second, "Gi Group")) == same
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -1502,9 +1631,28 @@ def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
 @pytest.mark.parametrize(
     ("title", "description", "value", "quote"),
     [
-        ("Claims Handler - Riservato iscritti ART.1 L. 68/99", "Ruolo.", "l68_art1", "Claims Handler"),
-        ("Front office - Categorie Protette ART 18", "Ruolo.", "l68_art18", "ART 18"),
-        ("Magazziniere", "Requisiti:\n- Appartenenza alle categorie protette L.68/99", "l68_art1", "L.68/99"),
+        (
+            "Claims Handler - Riservato iscritti ART.1 L. 68/99",
+            "Ricerca riservata agli iscritti alla L. 68/99.",
+            "l68_art1",
+            "Claims Handler",
+        ),
+        (
+            "Front office - Categorie Protette ART 18",
+            "Riservata alle categorie protette.",
+            "l68_art18",
+            "ART 18",
+        ),
+        ("Impiegato", "Riservata agli iscritti alla L. 68/99.", "l68", "L. 68/99"),
+        ("Impiegato", "Riservata agli iscritti alla L. 68/99, art. 1.", "l68_art1", "art. 1"),
+        ("Impiegato", "Riservata agli iscritti alla L. 68/99, art. 18.", "l68_art18", "art. 18"),
+        (
+            "Addetto - Categorie Protette",
+            "Risorsa appartenente alle Categorie Protette (Art. 1 L. 68/99).",
+            "l68_art1",
+            "Art. 1",
+        ),
+        ("Magazziniere", "Requisiti:\n- Appartenenza alle categorie protette L.68/99", "l68", "L.68/99"),
         (
             "Tecnico IT",
             "La ricerca è rivolta esclusivamente a candidati appartenenti alle Categorie Protette ai sensi "
@@ -1518,9 +1666,8 @@ def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
             "open_also",
             "rivolta anche a candidati appartenenti alle categorie protette",
         ),
-        ("Impiegato L.68/99", "Ruolo.", "l68_art1", "L.68/99"),
-        ("Impiegato", "Ricerca riservata agli iscritti ex L. 68/'99.", "l68_art1", "L. 68/'99"),
-        ("Impiegato", "Iscritti alla Legge 12 marzo 1999, n. 68.", "l68_art1", "Legge 12 marzo 1999, n. 68"),
+        ("Impiegato", "Ricerca riservata agli iscritti ex L. 68/'99.", "l68", "L. 68/'99"),
+        ("Impiegato", "Iscritti alla Legge 12 marzo 1999, n. 68.", "l68", "Legge 12 marzo 1999, n. 68"),
         ("Impiegato", "Riservata alle categorie protette, art. 1 e art. 18 L. 68/99.", "l68_art1", "art. 18"),
         (
             "Impiegato",
@@ -1531,7 +1678,7 @@ def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
         (
             "Impiegato",
             "Riservata alle categorie protette L. 68/99. L'art. 18 del contratto si applica.",
-            "l68_art1",
+            "l68",
             "Riservata",
         ),
         (
@@ -1540,11 +1687,11 @@ def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
             "l68_art1",
             "art. 1",
         ),
-        ("Impiegato", "Posizione aperta anche part-time, riservata alle categorie protette.", "l68_art1", ""),
+        ("Impiegato", "Posizione aperta anche part-time, riservata alle categorie protette.", "l68", ""),
         (
             "Impiegato",
             "Rivolta anche a neolaureati, purché iscritti alle categorie protette.",
-            "l68_art1",
+            "l68",
             "",
         ),
         (
@@ -1553,7 +1700,7 @@ def test_a_bare_label_before_an_unpriced_number_is_no_pay(text):
             "open_also",
             "rivolta anche\nalle",
         ),
-        ("Impiegato", "Riservata alle categorie protette; rivolta anche a neolaureati.", "l68_art1", ""),
+        ("Impiegato", "Riservata alle categorie protette; rivolta anche a neolaureati.", "l68", ""),
         (
             "Sustainability Manager (incl. prot. categories 68/99)",
             "Role.",
@@ -1588,6 +1735,23 @@ def test_equal_opportunity_and_other_reserved_wording_state_no_reserved_category
     assert run(description, "Impiegato").reserved_category is None
 
 
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Impiegato L.68/99",
+        "Front office - Categorie Protette ART 18",
+        "Addetto - Riservato iscritti ART.1 L. 68/99",
+    ],
+)
+def test_the_law_in_the_title_alone_states_no_reserved_category(title):
+    assert (
+        run(
+            "Ali Lavoro ricerca categorie protette legge 68/99 art.1 per azienda cliente.", title
+        ).reserved_category
+        is None
+    )
+
+
 def test_the_first_open_also_wording_is_the_reserved_category_quote():
     found = run("La ricerca è rivolta anche alle categorie protette (L. 68/99).").reserved_category
     assert found.quote == "rivolta anche alle categorie protette"
@@ -1597,4 +1761,4 @@ def test_one_reserved_mention_beats_an_open_also_one():
     description = (
         "Posizione aperta anche alle categorie protette.\nRequisiti: iscrizione alle categorie protette."
     )
-    assert run(description).reserved_category.value == "l68_art1"
+    assert run(description).reserved_category.value == "l68"

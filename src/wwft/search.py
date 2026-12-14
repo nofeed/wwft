@@ -304,7 +304,7 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
     return filters.model_copy(update=update), applied
 
 
-_RESERVED = frozenset({"l68_art1", "l68_art18"})  # "open_also" never restricts
+_RESERVED = frozenset({"l68", "l68_art1", "l68_art18"})  # "open_also" never restricts
 AD_TEXT_UNAVAILABLE = (
     "Not checked: {source} shares only a summary of this ad, so spoken languages, experience, stack and "
     "seniority were not checked. Open the ad to check."

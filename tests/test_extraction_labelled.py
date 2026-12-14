@@ -69,7 +69,7 @@ def test_reserved_category_is_right_when_said(scored):
         for r in records
         if r["labels"]["ad_language"]["value"] == "IT"
     )
-    assert kinds["l68_art1"] + kinds["l68_art18"] >= RESERVED_MINIMUM
+    assert kinds["l68"] + kinds["l68_art1"] + kinds["l68_art18"] >= RESERVED_MINIMUM
     assert italian["open_also"] < RESERVED_MINIMUM, "open-also is measured now: the set-aside can act (R2)"
     assert counts["reserved_category"].precision >= RESERVED_PRECISION
 

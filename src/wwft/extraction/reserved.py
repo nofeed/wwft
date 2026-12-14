@@ -50,14 +50,15 @@ def _open_also(text: str, start: int) -> str | None:
 
 
 def reserved_category(text: str) -> Stated[ReservedCategory] | None:
-    """Reserved when the title names the law or its categories, or a sentence naming them restricts
-    ("riservata", "esclusivamente", "iscritti"), unless a negator or preference wording goes with it. The
-    article is 18 only when an article 18 is named and no article 1 (lean, 13 Dec)."""
+    """Reserved when a description sentence naming the law or its categories restricts ("riservata",
+    "esclusivamente", "iscritti"), unless a negator or preference wording goes with it; the title alone is
+    not enough but can name the article (ruling 14 Dec). Article 1 wins over 18 when both are named; with
+    neither, the article is not stated (`l68`, Q4 14 Dec)."""
     patterns = _patterns()
     title_end = len(text.partition("\n")[0])
     restricted: list[str] = []  # the sentences of the mentions that restrict
     articles: dict[str, str] = {}  # article number -> the first sentence naming it
-    open_also = None
+    open_also, opened = None, set()  # opened: the starts of sentences an open-also mention opens
     for mention in patterns.subject.finditer(text):
         left, right = clause_bounds(text, mention.start(), mention.end(), _SENTENCE_END)
         sentence = text[left:right].strip()
@@ -65,12 +66,16 @@ def reserved_category(text: str) -> Stated[ReservedCategory] | None:
             continue
         if cue := _open_also(text, mention.start()):
             open_also = open_also or cue + mention[0]
-        elif mention.start() < title_end or patterns.restricts.search(sentence):
-            restricted.append(sentence)
+            opened.add(left)
+        elif left not in opened and (mention.start() < title_end or patterns.restricts.search(sentence)):
+            if mention.start() >= title_end:
+                restricted.append(sentence)
             for article in patterns.article.finditer(sentence):
                 articles.setdefault(article["number"], sentence)
-    if "18" in articles and "1" not in articles:
+    if not restricted:
+        return Stated(value="open_also", quote=open_also, confidence=CONFIDENCE) if open_also else None
+    if "1" in articles:
+        return Stated(value="l68_art1", quote=articles["1"], confidence=CONFIDENCE)
+    if "18" in articles:
         return Stated(value="l68_art18", quote=articles["18"], confidence=CONFIDENCE)
-    if restricted:
-        return Stated(value="l68_art1", quote=articles.get("1", restricted[0]), confidence=CONFIDENCE)
-    return Stated(value="open_also", quote=open_also, confidence=CONFIDENCE) if open_also else None
+    return Stated(value="l68", quote=restricted[0], confidence=CONFIDENCE)

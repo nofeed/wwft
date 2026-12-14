@@ -1,32 +1,52 @@
 """The company named in the listing, and the agency when an agency posted it."""
 
 import re
+from collections.abc import Iterator
 from functools import cache
 from typing import NamedTuple
 
 from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.extraction.agency import agency_signals
+from wwft.extraction.language import FUNCTION_WORDS
 from wwft.extraction.models import Stated
-from wwft.extraction.vocabulary import any_of
+from wwft.extraction.vocabulary import any_of, vocabulary
 from wwft.packs import installed_packs
 
 _BRANCH_WORDS = ("branch", "division", "office")
 _COMPANY_LINE = re.compile(r"^Company:[ \t]*(.+?)[ \t]*$", re.MULTILINE)
 _AGENCY_NAME = r"personalvermittlung|personalberatung|recruit(?:ment|ing)|staffing|headhunt|executive search"
 _CLIENT_PHRASES = re.compile(
-    r"\bour client (?:is|has|are) (?:a|an|one)\b|"
-    r"\bon behalf of (?:our|one of our|a|an|the) (?:client|customer)s?\b|"
+    r"\bour client(?: (?:is|has|are) (?:a|an|one)\b|,)|"
     r"unser(?:en|em|e)? (?:kunden|mandanten|klienten) (?:suchen|ist)|"
     r"im auftrag (?:von|eines|einer)|"
     r"\bnotre client (?:est|recherche|cherche)\b|"
     r"\bper conto di (?:un|una|uno)\s(?:\w+\s){0,3}?(?:cliente|azienda|gruppo|società)\b|"
-    r"\bper (?:un (?:nostro )?)?cliente\b[^.\n]{0,60}\b(?:ricerchiamo|cerchiamo|selezioniamo)\b|"
-    r"\bfor one of our clients\b",
+    r"\bper (?:un (?:nostro )?)?cliente\b[^.\n]{0,60}\b(?:ricerchiamo|cerchiamo|selezioniamo)\b",
     re.IGNORECASE,
 )
+# Clients a consultancy also works for: an agency's only when the sentence recruits.
+_CLIENT_MENTIONS = re.compile(
+    r"\bon behalf of (?:(?:our|one of our|a|an|the) )?(?:client|customer)s?\b|"
+    r"\bfor one of our clients\b|\bfor our client\b(?![’'])",
+    re.IGNORECASE,
+)
+_RECRUITING = r"recruit(?:s|ing)?|hir(?:e|es|ing)|seek(?:s|ing)?|looking for"
+_CLIENT_WORDS = (
+    "the", "a", "an", "one", "of", "our", "client", "clients", "customer", "customers", "leading",
+)  # fmt: skip
+_SENTENCE_END = re.compile(r"[.!?;\n]")
+_ON_BEHALF = r"(?i:per conto di|on behalf of)"
 _GENERIC_NAME_WORDS = ("group", "holding", "international")
-_NAMED_CLIENT = re.compile(r"(?i:per conto di|on behalf of)[ \t]+((?:[A-Z][\w.&-]*)(?:[ \t]+[A-Z][\w.&-]*)*)")
+# Capitalised words joined by spaces, "&" or "–" ("Il Sole 24 Ore"); a full stop ends it, not in "S.r.l.".
+_NAME_WORD = r"[A-Z0-9][\w&'’-]*(?:(?:\.\w+)+\.?)?"
+_NAMED_CLIENT = re.compile(
+    rf"{_ON_BEHALF}[ \t]+((?=[A-Z]){_NAME_WORD}(?:[ \t]+(?:{_NAME_WORD}|[&–](?=[ \t])))*)"
+)
+_ON_BEHALF_CUE = re.compile(rf"\b{_ON_BEHALF}")
+_DESCRIBED = 4  # shortest word of a client description that counts
+_FEWEST_DESCRIBED = 3  # words a description needs to be compared at all
+SAME_CLIENT = 0.6  # share of description words two posts must have in common to be the same client
 CONFIDENCE = 0.85
 
 
@@ -38,6 +58,8 @@ class _PackWords(NamedTuple):
     branch: frozenset[str]
     generic: frozenset[str]
     forms: frozenset[str]
+    client_words: frozenset[str]
+    recruiting: re.Pattern[str]
 
 
 @cache
@@ -48,6 +70,7 @@ def _pack_words() -> _PackWords:
     phrases = [w for pack in packs for w in pack.agency_phrases]
     branch = [w for pack in packs for w in pack.branch_words]
     generic = [w for pack in packs for w in pack.generic_name_words + pack.country_names]
+    words = vocabulary().agency
     return _PackWords(
         phrases=re.compile(rf"(?<!\w)(?:{any_of(phrases)})(?!\w)", re.IGNORECASE),
         agency_name=re.compile(
@@ -57,6 +80,8 @@ def _pack_words() -> _PackWords:
         branch=frozenset(normalize(w) for w in (*_BRANCH_WORDS, *branch)),
         generic=frozenset(normalize(w) for w in (*_GENERIC_NAME_WORDS, *generic)),
         forms=forms,
+        client_words=frozenset(normalize(w) for w in (*_CLIENT_WORDS, *words.client_words)),
+        recruiting=re.compile(rf"(?<!\w)(?:{_RECRUITING}|{any_of(words.recruiting)})(?!\w)", re.IGNORECASE),
     )
 
 
@@ -71,14 +96,57 @@ def _is_agency_name(company: str) -> bool:
     return False
 
 
+def _sentence(text: str, match: re.Match[str]) -> tuple[int, int]:
+    """Where the sentence around a match starts and ends."""
+    start = max((m.end() for m in _SENTENCE_END.finditer(text, 0, match.start())), default=0)
+    end = _SENTENCE_END.search(text, match.end())
+    return start, end.start() if end else len(text)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", normalize(text))
+
+
+def _named_clients(text: str) -> Iterator[re.Match[str]]:
+    """Each "per conto di Acme": a name made only of words like "Azienda Cliente" names no client."""
+    known = _pack_words().client_words
+    return (match for match in _NAMED_CLIENT.finditer(text) if not set(_words(match[1])) <= known)
+
+
+def _recruits_for_a_client(text: str) -> bool:
+    """A client a consultancy might also serve, in a sentence that recruits."""
+    recruiting = _pack_words().recruiting
+    return any(recruiting.search(text, *_sentence(text, m)) for m in _CLIENT_MENTIONS.finditer(text))
+
+
 def is_agency_post(text: str, company: str | None) -> bool:
     known = _pack_words()
     return bool(
         _CLIENT_PHRASES.search(text)
         or known.phrases.search(text)
+        or _recruits_for_a_client(text)
         or any(signal.value == "authorisation_line" for signal in agency_signals(text))
         or (company and (known.agency_name.search(company) or _is_agency_name(company)))
     )
+
+
+def client_description(title: str, description: str, company: str) -> frozenset[str]:
+    """The words describing an agency's unnamed client, from the first client cue to its sentence's end,
+    minus client words ("importante azienda cliente"), recruiting verbs, function words, agency and title."""
+    known = _pack_words()
+    patterns = (_CLIENT_PHRASES, known.phrases, _CLIENT_MENTIONS, _ON_BEHALF_CUE)
+    cues = [found for pattern in patterns if (found := pattern.search(description))]
+    if not cues:
+        return frozenset()
+    cue = min(cues, key=lambda found: found.start())
+    dropped = known.client_words.union(*FUNCTION_WORDS.values(), _words(f"{company} {title}"))
+    words = _words(known.recruiting.sub(" ", description[cue.end() : _sentence(description, cue)[1]]))
+    return frozenset(w for w in words if len(w) >= _DESCRIBED and w not in dropped)
+
+
+def same_client(first: frozenset[str], second: frozenset[str]) -> bool:
+    enough = min(len(first), len(second)) >= _FEWEST_DESCRIBED
+    return enough and len(first & second) / len(first | second) >= SAME_CLIENT
 
 
 def company_of(text: str, company: str | None) -> str | None:
@@ -96,6 +164,7 @@ def employer_and_agency(text: str, company: str | None) -> tuple[Stated[str] | N
     if not is_agency_post(text, name):
         return Stated(value=name, quote=name, confidence=CONFIDENCE), None
     agency = Stated(value=name, quote=name, confidence=CONFIDENCE)
-    client = _NAMED_CLIENT.search(text)
-    employer = Stated(value=client[1], quote=client[1], confidence=0.7) if client else None
-    return employer, agency
+    client = next(_named_clients(text), None)
+    if client is None:
+        return None, agency
+    return Stated(value=client[1], quote=client[1], confidence=0.7), agency
