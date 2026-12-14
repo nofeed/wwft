@@ -1343,6 +1343,23 @@ def test_an_allowance_is_a_stipend_only_for_an_internship_and_never_beside_a_ral
     assert pay and pay.pay_basis == basis
 
 
+@pytest.mark.parametrize(
+    ("title", "text", "basis"),
+    [
+        (
+            "Marketing Intern",
+            "Tirocinio formativo (stage) di 6 mesi.\n\nCompenso: Rimborso spese di €800-1000/mese",
+            "stipend",
+        ),
+        ("Marketing", "Offriamo uno stage di 6 mesi.\n\nRAL 24.000 €", "employee_gross"),
+        ("Marketing", "Contratto a tempo indeterminato.\n\nRimborso spese 300 € al mese", None),
+    ],
+)
+def test_pay_in_an_internship_ad_is_a_stipend_unless_its_clause_says_otherwise(title, text, basis):
+    pay = run(text, title=title).salary
+    assert pay and pay.pay_basis == basis
+
+
 def test_a_payment_count_after_the_amount_drops_only_that_end():
     pay = run("RAL 30.000 € e 14 mensilità").salary
     assert pay and (pay.min, pay.max) == (30000, 30000)

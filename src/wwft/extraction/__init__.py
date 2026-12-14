@@ -83,7 +83,8 @@ def extract(job: Mapping[str, Any]) -> Extraction:
     employer, agency = employer_and_agency(text, company)
     years = experience(text)
     found = skills(title, description, company)
-    pay, target = salary(_with(text, _pay_line(job)), pay_country(job))
+    contracts = contract_type(text)
+    pay, target = salary(_with(text, _pay_line(job)), pay_country(job), {c.value for c in contracts})
     return Extraction(
         salary=pay,
         target_pay=target,
@@ -91,7 +92,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         seniority_inferred=seniority_inferred(title, text, company, years),
         min_experience_years=min_experience_years(years),
         ad_language=ad_language(description),
-        contract_type=contract_type(text),
+        contract_type=contracts,
         working_time=working_time(text),
         hours_per_week=hours_per_week(text),
         conversion_prospect=conversion_prospect(text),
