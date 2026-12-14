@@ -726,15 +726,30 @@
       "da remoto",
       "lavoro da remoto",
       "telelavoro",
+      "smart working",
+      "smartworking",
       "full smart working",
-      "100% smart working"
+      "100% smart working",
+      "lavoro agile"
     ],
     "hybrid": [
       "hybrid",
       "ibrido",
       "ibrida",
-      "smart working",
-      "lavoro agile"
+      "smart working parziale",
+      "smartworking parziale",
+      "giorno di smart working",
+      "giorni di smart working",
+      "giorni in smart working",
+      "giorni a settimana in smart working",
+      "giorni di smartworking",
+      "giorni in smartworking",
+      "giorni a settimana in smartworking",
+      "smart working 1 giorno",
+      "smart working 2 giorni",
+      "smart working 3 giorni",
+      "smart working 4 giorni",
+      "giorni di lavoro agile"
     ]
   },
   "companies": [

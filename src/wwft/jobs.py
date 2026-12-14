@@ -28,8 +28,8 @@ EMPTY = (None, "", "unknown")
 def phrase_work_mode(text: str, phrases: WorkModePhrases) -> tuple[WorkMode, list[str]]:
     """The work mode explicit wording states, and every phrase matched.
 
-    Hybrid wins over remote ("ibrida: 2 giorni da remoto"), unless the hybrid words sit inside a remote
-    phrase ("full smart working" is remote).
+    Hybrid wins over remote ("2 giorni di smart working", "ibrida: 2 giorni da remoto"), unless the hybrid
+    words sit inside a remote phrase.
     """
     haystack = normalize(text)
     found = {

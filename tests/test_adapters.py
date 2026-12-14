@@ -163,17 +163,28 @@ async def test_lever_board_not_found():
         ("Full remote role", "remote", ["full remote"]),
         ("Lavoro da remoto", "remote", ["lavoro da remoto", "da remoto"]),
         ("Ibrido, Milano", "hybrid", ["ibrido"]),
-        ("Smart working 2 giorni", "hybrid", ["smart working"]),
-        ("Lavoro agile", "hybrid", ["lavoro agile"]),
+        ("Smart working", "remote", ["smart working"]),
+        ("Smartworking", "remote", ["smartworking"]),
+        ("Lavoro agile", "remote", ["lavoro agile"]),
         ("100% smart working", "remote", ["100% smart working", "smart working"]),
         ("Full smart working", "remote", ["full smart working", "smart working"]),
+        ("Smart working 2 giorni", "hybrid", ["smart working", "smart working 2 giorni"]),
+        ("2 giorni di smart working", "hybrid", ["giorni di smart working", "smart working"]),
+        (
+            "3 giorni a settimana in smart working",
+            "hybrid",
+            ["giorni a settimana in smart working", "smart working"],
+        ),
+        ("Smart working parziale", "hybrid", ["smart working", "smart working parziale"]),
+        ("Alcuni giorni di smart working", "hybrid", ["giorni di smart working", "smart working"]),
         ("Milano", "unknown", None),
-        # Hybrid wins over remote wording, unless it sits inside a remote phrase.
+        ("Orario: lavoro in sede", "unknown", None),
+        # Hybrid wins over remote wording.
         ("Modalità di lavoro ibrida: 2 giorni da remoto", "hybrid", ["ibrida", "da remoto"]),
         ("Hybrid role, remote first culture", "hybrid", ["hybrid", "remote first"]),
         (
             "Smart working: possibilità di lavoro da remoto",
-            "hybrid",
+            "remote",
             ["smart working", "lavoro da remoto", "da remoto"],
         ),
         # Whole words only.
@@ -184,6 +195,14 @@ def test_work_mode_only_from_explicit_wording(text, mode, evidence):
     job = Job(source="x", source_id="1", url="https://x.example/1", title="Job", description=text)
     tagged = tag_work_mode(job, italy().work_mode_phrases)
     assert (tagged.remote, tagged.remote_evidence) == (mode, evidence)
+
+
+def test_hybrid_words_inside_a_remote_phrase_are_remote():
+    job = Job(
+        source="x", source_id="1", url="https://x.example/1", title="Job", description="Remote hybrid team"
+    )
+    tagged = tag_work_mode(job, WorkModePhrases(remote=["remote hybrid"], hybrid=["hybrid"]))
+    assert (tagged.remote, tagged.remote_evidence) == ("remote", ["remote hybrid", "hybrid"])
 
 
 def test_a_work_mode_from_the_source_is_kept():
