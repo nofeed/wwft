@@ -31,7 +31,7 @@ def _add_evidence(conn: sqlite3.Connection) -> None:
         "SELECT id, title, description FROM jobs WHERE remote = 'unknown' AND remote_evidence IS NULL"
     ).fetchall()
     for row in rows:
-        _, evidence = phrase_work_mode(f"{row['title']} {row['description']}", phrases)
+        _, evidence = phrase_work_mode(row["title"], row["description"], phrases)
         if evidence:
             conn.execute(
                 "UPDATE jobs SET remote_evidence = ? WHERE id = ?", (json.dumps(evidence), row["id"])
