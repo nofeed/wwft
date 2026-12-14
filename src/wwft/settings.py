@@ -35,6 +35,7 @@ from wwft.packs import (
     all_families,
     installed_packs,
     load_packs,
+    union_words,
 )
 from wwft.paths import Paths, resolve_paths
 from wwft.sources import discover_sources
@@ -574,10 +575,7 @@ def work_mode_phrases(conn: sqlite3.Connection, packs: list[MarketPack]) -> Work
     own = current(conn, "work_mode.phrases")
     if own is not None:
         return WorkModePhrases.model_validate(own)
-    return WorkModePhrases(
-        remote=list(dict.fromkeys(p for pack in packs for p in pack.work_mode_phrases.remote)),
-        hybrid=list(dict.fromkeys(p for pack in packs for p in pack.work_mode_phrases.hybrid)),
-    )
+    return union_words(WorkModePhrases(), *(pack.work_mode_phrases for pack in packs))
 
 
 def resolve(conn: sqlite3.Connection, name: str) -> tuple[str, Any, str]:

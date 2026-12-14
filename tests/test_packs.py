@@ -68,7 +68,7 @@ def test_the_italy_pack():
     assert {"S.p.A.", "S.r.l.", "Srl", "S.a.s.", "S.n.c.", "S.c.a.r.l."} <= set(pack.legal_suffixes)
     assert "azienda cliente" in pack.agency_phrases and "per conto di" not in pack.agency_phrases
     assert "Adecco" in pack.agency_names
-    assert "smart working" in pack.work_mode_phrases.remote
+    assert "smart working" in pack.work_mode_phrases.partial_remote
     regions = [place for place in pack.places if place.region is None]
     capitals = [place for place in pack.places if place.region is not None]
     assert (len(regions), len(capitals)) == (20, 109)

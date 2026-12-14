@@ -4,12 +4,11 @@ import re
 from functools import cache
 from typing import NamedTuple
 
+from wwft.claims import SENTENCE_END
 from wwft.extraction.models import ReservedCategory, Stated
 from wwft.extraction.requirements import clause_bounds
 from wwft.extraction.vocabulary import any_spelling, negator_before, vocabulary
 
-# A sentence ends at a line break, a semicolon, or a full stop before a capital ("L. 68/99" goes on).
-_SENTENCE_END = re.compile(r"[;\n]|\.\s+(?=[A-ZÀ-Ý])")
 _BREAK = re.compile(r"[,;:.]")
 OPEN_ALSO_GAP = 40  # "rivolta anche" counts only this close before the categories
 CONFIDENCE = 0.9
@@ -60,7 +59,7 @@ def reserved_category(text: str) -> Stated[ReservedCategory] | None:
     articles: dict[str, str] = {}  # article number -> the first sentence naming it
     open_also, opened = None, set()  # opened: the starts of sentences an open-also mention opens
     for mention in patterns.subject.finditer(text):
-        left, right = clause_bounds(text, mention.start(), mention.end(), _SENTENCE_END)
+        left, right = clause_bounds(text, mention.start(), mention.end(), SENTENCE_END)
         sentence = text[left:right].strip()
         if negator_before(text, mention.start()) or patterns.preference.search(sentence):
             continue

@@ -168,15 +168,10 @@ async def test_lever_board_not_found():
         ("Lavoro agile", "remote", ["lavoro agile"]),
         ("100% smart working", "remote", ["100% smart working", "smart working"]),
         ("Full smart working", "remote", ["full smart working", "smart working"]),
-        ("Smart working 2 giorni", "hybrid", ["smart working", "smart working 2 giorni"]),
-        ("2 giorni di smart working", "hybrid", ["giorni di smart working", "smart working"]),
-        (
-            "3 giorni a settimana in smart working",
-            "hybrid",
-            ["giorni a settimana in smart working", "smart working"],
-        ),
-        ("Smart working parziale", "hybrid", ["smart working", "smart working parziale"]),
-        ("Alcuni giorni di smart working", "hybrid", ["giorni di smart working", "smart working"]),
+        ("Smart working 2 giorni", "hybrid", ["smart working", "2", "giorni"]),
+        ("Smart working al 50%", "hybrid", ["smart working", "50%"]),
+        ("Due giorni di smart working", "hybrid", ["due", "giorni", "smart working"]),
+        ("Non è previsto lo smart working", "unknown", None),
         ("Milano", "unknown", None),
         ("Orario: lavoro in sede", "unknown", None),
         # Hybrid wins over remote wording.
@@ -197,12 +192,45 @@ def test_work_mode_only_from_explicit_wording(text, mode, evidence):
     assert (tagged.remote, tagged.remote_evidence) == (mode, evidence)
 
 
-def test_hybrid_words_inside_a_remote_phrase_are_remote():
+@pytest.mark.parametrize(
+    ("text", "mode"),
+    [
+        ("Smart working: 2 giorni a settimana", "hybrid"),
+        ("Smart working 2/3 giorni", "hybrid"),
+        ("Smart working 2gg", "hybrid"),
+        ("Due giorni di smart working", "hybrid"),
+        ("Lavoro agile 2 giorni", "hybrid"),
+        ("Smart working al 50%", "hybrid"),
+        ("3 giorni a settimana in smart working", "hybrid"),
+        ("Alcuni giorni di smart working", "hybrid"),
+        ("Smart working parziale", "hybrid"),
+        ("Smartworking un giorno a settimana", "hybrid"),
+        ("Full smart working, 2 giorni in sede", "hybrid"),
+        ("Smart working", "remote"),
+        ("Possibilità di smart working", "remote"),
+        ("Smart working occasionale", "remote"),
+        ("100% smart working", "remote"),
+        # A share counts only in the sentence that names smart working.
+        ("Smart working. Sede: Milano, 2 piani", "remote"),
+        ("Non è previsto lo smart working", "unknown"),
+        ("Nessuno smart working", "unknown"),
+        ("Nessun lavoro agile, sede a Milano", "unknown"),
+        ("Niente smartworking. Ufficio a Roma", "unknown"),
+        ("Ibrido", "hybrid"),
+        ("Orario: lavoro in sede", "unknown"),
+    ],
+)
+def test_smart_working_is_hybrid_when_its_sentence_states_a_share(text, mode):
+    job = Job(source="x", source_id="1", url="https://x.example/1", title="Job", description=text)
+    assert tag_work_mode(job, italy().work_mode_phrases).remote == mode
+
+
+def test_hybrid_words_at_the_start_of_a_remote_phrase_are_remote():
     job = Job(
-        source="x", source_id="1", url="https://x.example/1", title="Job", description="Remote hybrid team"
+        source="x", source_id="1", url="https://x.example/1", title="Job", description="Hybrid remote team"
     )
-    tagged = tag_work_mode(job, WorkModePhrases(remote=["remote hybrid"], hybrid=["hybrid"]))
-    assert (tagged.remote, tagged.remote_evidence) == ("remote", ["remote hybrid", "hybrid"])
+    tagged = tag_work_mode(job, WorkModePhrases(remote=["hybrid remote"], hybrid=["hybrid"]))
+    assert (tagged.remote, tagged.remote_evidence) == ("remote", ["hybrid remote"])
 
 
 def test_a_work_mode_from_the_source_is_kept():

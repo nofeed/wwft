@@ -45,7 +45,8 @@ from wwft.sources.adzuna import Adzuna
         (
             "work_mode.phrases",
             "remote: full remote, da remoto; hybrid: ibrido",
-            {"remote": ["full remote", "da remoto"], "hybrid": ["ibrido"]},
+            {"remote": ["full remote", "da remoto"], "hybrid": ["ibrido"]}
+            | dict.fromkeys(("partial_remote", "share_words", "share_starts", "negations"), []),
         ),
         ("sources.companies", "lever:acme", ["lever:acme"]),
         ("driving_licence", "yes", True),

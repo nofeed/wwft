@@ -763,31 +763,22 @@
       "da remoto",
       "lavoro da remoto",
       "telelavoro",
-      "smart working",
-      "smartworking",
       "full smart working",
-      "100% smart working",
-      "lavoro agile"
+      "100% smart working"
     ],
     "hybrid": [
       "hybrid",
       "ibrido",
-      "ibrida",
-      "smart working parziale",
-      "smartworking parziale",
-      "giorno di smart working",
-      "giorni di smart working",
-      "giorni in smart working",
-      "giorni a settimana in smart working",
-      "giorni di smartworking",
-      "giorni in smartworking",
-      "giorni a settimana in smartworking",
-      "smart working 1 giorno",
-      "smart working 2 giorni",
-      "smart working 3 giorni",
-      "smart working 4 giorni",
-      "giorni di lavoro agile"
-    ]
+      "ibrida"
+    ],
+    "partial_remote": [
+      "smart working",
+      "smartworking",
+      "lavoro agile"
+    ],
+    "share_words": ["uno", "due", "tre", "quattro", "cinque", "un", "una"],
+    "share_starts": ["giorn", "gg", "parzial"],
+    "negations": ["non", "nessun", "nessuno", "nessuna", "niente"]
   },
   "companies": [
     {

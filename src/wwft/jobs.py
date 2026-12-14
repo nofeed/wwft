@@ -7,7 +7,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from wwft.claims import normalize, phrase_pattern
+from wwft.claims import SENTENCE_END, normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
@@ -23,27 +23,55 @@ MERGED = (
 )  # fmt: skip
 CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
 EMPTY = (None, "", "unknown")
+_SHARE = r"\d[\w%]*|%"  # "2", "2gg", "50%": any language
+
+type Span = tuple[int, int, str]
 
 
 def phrase_work_mode(text: str, phrases: WorkModePhrases) -> tuple[WorkMode, list[str]]:
     """The work mode explicit wording states, and every phrase matched.
 
-    Hybrid wins over remote ("2 giorni di smart working", "ibrida: 2 giorni da remoto"), unless the hybrid
-    words sit inside a remote phrase.
+    A partial-remote phrase is remote ("smart working"), or hybrid when its sentence states a share ("2 giorni
+    di smart working", "smart working al 50%"). Hybrid wins over remote ("ibrida: 2 giorni da remoto"),
+    unless the hybrid words sit inside a remote phrase ("100% smart working" is remote).
     """
-    haystack = normalize(text)
-    found = {
-        mode: [
-            (match.start(), match.end(), phrase)
-            for phrase in getattr(phrases, mode)
-            for match in phrase_pattern(phrase).finditer(haystack)
-        ]
-        for mode in ("remote", "hybrid")
-    }
-    hybrid = [h for h in found["hybrid"] if not any(r[0] <= h[0] and h[1] <= r[1] for r in found["remote"])]
-    evidence = list(dict.fromkeys(phrase for _, _, phrase in sorted(found["remote"] + found["hybrid"])))
-    mode: WorkMode = "hybrid" if hybrid else "remote" if found["remote"] else "unknown"
-    return mode, evidence if mode != "unknown" else []
+    remote: list[Span] = []
+    hybrid: list[Span] = []
+    evidence: list[str] = []
+    for sentence in SENTENCE_END.split(text):
+        found_remote, found_hybrid = _sentence_modes(normalize(sentence), phrases)
+        remote, hybrid = remote + found_remote, hybrid + found_hybrid
+        evidence += [phrase for _, _, phrase in sorted(found_remote + found_hybrid)]
+    mode: WorkMode = "hybrid" if hybrid else "remote" if remote else "unknown"
+    return mode, list(dict.fromkeys(evidence)) if mode != "unknown" else []
+
+
+def _spans(haystack: str, phrases: list[str]) -> list[Span]:
+    return [
+        (m.start(), m.end(), phrase) for phrase in phrases for m in phrase_pattern(phrase).finditer(haystack)
+    ]
+
+
+def _sentence_modes(haystack: str, phrases: WorkModePhrases) -> tuple[list[Span], list[Span]]:
+    """The remote and the hybrid wording one sentence states."""
+    negated_from = min((start for start, _, _ in _spans(haystack, phrases.negations)), default=len(haystack))
+    partial = _spans(haystack, phrases.partial_remote)
+    negated = [span for span in partial if span[0] > negated_from]
+    remote = [span for span in partial if span not in negated] + [
+        span for span in _spans(haystack, phrases.remote) if not any(_overlap(span, n) for n in negated)
+    ]
+    hybrid = _spans(haystack, phrases.hybrid)
+    if len(negated) < len(partial):
+        starts = [rf"(?<!\w){re.escape(normalize(start))}\w*" for start in phrases.share_starts]
+        shares = re.compile("|".join([_SHARE, *starts]))
+        hybrid += _spans(haystack, phrases.share_words)
+        hybrid += [(m.start(), m.end(), m.group()) for m in shares.finditer(haystack)]
+    inside = [h for h in hybrid if any(r[0] <= h[0] and h[1] <= r[1] for r in remote)]
+    return remote, [h for h in hybrid if h not in inside]
+
+
+def _overlap(one: Span, other: Span) -> bool:
+    return one[0] < other[1] and other[0] < one[1]
 
 
 def tag_work_mode(job: Job, phrases: WorkModePhrases) -> Job:

@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 
 _DASHES = dict.fromkeys(map(ord, "‐‑‒–—−"), "-") | dict.fromkeys(map(ord, "‘’ʼ´`"), "'")
 _LINE_BREAK_HYPHEN = re.compile(r"(\w)-[ \t]*\n\s*(\w)")
+# A sentence ends at a line break, a semicolon, or a full stop before a capital ("L. 68/99" goes on).
+SENTENCE_END = re.compile(r"[;\n]|\.\s+(?=[A-ZÀ-Ý])")
 
 
 class Claim(BaseModel):
