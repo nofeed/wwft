@@ -18,7 +18,8 @@ import wwft.search as search
 from wwft import embeddings
 from wwft.db import set_notice
 from wwft.eligibility import hiring_places
-from wwft.extraction import extract
+from wwft.extraction import Extraction, extract
+from wwft.extraction.models import Stated
 from wwft.jobs import save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
@@ -424,7 +425,7 @@ def test_own_companies_add_boards(in_italy):
 
 def _judged(judge, job):
     """The verdict as the user reads it."""
-    reason, flags = judge.verdict(job)
+    reason, flags = judge.verdict({"extraction": Extraction()} | job)
     return (reason.render() if reason else None), [flag.render() for flag in flags]
 
 
@@ -448,6 +449,22 @@ async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_inc
         save_job(store, Remotive.info, job, f"2026-12-{seen}T08:00:00+00:00")
     ctx = SimpleNamespace(store=store, ids={1, 2, 3})
     assert [c.job["title"] for c in await search._normalise([], ctx)] == ["B", "C", "A"]
+
+
+@pytest.mark.parametrize(
+    ("value", "flags"),
+    [
+        ("l68", ['reserved for the protected categories (L. 68/99): "L. 68/99"']),
+        ("l68_art1", ['reserved for the protected categories (L. 68/99): "L. 68/99"']),
+        ("l68_art18", ['reserved for the protected categories (L. 68/99): "L. 68/99"']),
+        ("open_also", []),
+    ],
+)
+def test_a_reserved_post_is_flagged_never_set_aside(value, flags):
+    reserved = Extraction(reserved_category=Stated(value=value, quote="L. 68/99", confidence=0.9))
+    job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "disagree": [], "listings": [],
+           "salary_min": None, "salary_max": None, "description": "x", "extraction": reserved}  # fmt: skip
+    assert _judged(_judge(SearchFilters()), job) == (None, flags)
 
 
 def test_age_and_work_mode_checks():

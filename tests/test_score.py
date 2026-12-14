@@ -496,3 +496,12 @@ async def test_search_sorts_by_match_or_date_and_sets_aside_below_min_match(read
     below = sum(score < max(scores) for score in scores)
     assert strict["set_aside"][f"match below {max(scores)}"] == below
     assert strict["total"] == by_match["total"] - below
+
+
+async def test_the_reserved_flag_is_the_same_whatever_the_protected_category(ready):
+    job_id = _save(ready, "Ricerca riservata alle categorie protette (L. 68/99).", "p")
+    unset = await match_job(ready, job_id)
+    assert any("reserved for the protected categories (L. 68/99)" in flag for flag in unset["red_flags"])
+    for value in ("no", "yes", "prefer_not_to_say"):
+        set_setting(ready, "protected_category", value, "user")
+        assert await match_job(ready, job_id) == unset
