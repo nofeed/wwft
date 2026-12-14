@@ -19,11 +19,13 @@ PUBLIC = DIR / "listings.jsonl"
 LEGAL_FORMS = legal_forms(load_packs(["it"])) | {"se"}
 SCALARS = (
     "salary", "seniority_stated", "seniority_inferred", "min_experience_years", "ad_language",
-    "working_time", "employer", "agency_name",
+    "working_time", "employer", "agency_name", "reserved_category",
 )  # fmt: skip
 SALARY_PARTS = ("min", "max", "currency", "period", "ral", "includes_variable")
 # Scored apart from the amount, from the salary label: its basis, payments a year and the target beside it.
 PAY_DETAILS = ("pay_basis", "payments_per_year", "target_pay")
+# reserved_category is labelled only on the records that state it: a record without the label states none.
+UNSTATED = {"value": "unknown", "quote": None}
 
 
 def load(path: Path) -> list[dict[str, Any]]:
@@ -123,7 +125,7 @@ def _said(name: str, found: Extraction) -> Any:
 
 
 def _labelled(name: str, labels: dict[str, Any]) -> Any:
-    value = labels[name]["value"]
+    value = labels.get(name, UNSTATED)["value"]
     if value == "unknown":
         return None
     if name == "salary":

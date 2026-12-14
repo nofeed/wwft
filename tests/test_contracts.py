@@ -13,6 +13,7 @@ import wwft
 from wwft import db, embeddings, messages, pipeline, scoring, search
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.eligibility import hiring_places
+from wwft.extraction import Extraction
 from wwft.extraction.models import ContractType
 from wwft.messages import Message, t
 from wwft.packs import Seniority
@@ -219,7 +220,7 @@ def _row_job(number):
         "id": number, "title": f"Job {number}", "company": None, "location": None, "remote": "remote",
         "remote_evidence": None, "salary_min": None, "salary_max": None, "currency": None,
         "posted_at": None, "updated_at": None, "first_seen_at": "2026-12-04T00:00:00+00:00", "listings": [],
-        "description": "x",
+        "description": "x", "extraction": Extraction(),
     }  # fmt: skip
 
 
