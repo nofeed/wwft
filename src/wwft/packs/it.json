@@ -246,7 +246,9 @@
     }
   },
   "age_words": [
-    "età"
+    "età",
+    "eta'",
+    "anni di età"
   ],
   "requirement_words": {
     "optional": [
@@ -331,7 +333,9 @@
       "esclusa",
       "esclusi",
       "escluse"
-    ]
+    ],
+    "next_word_negations": ["nessun", "nessuna", "nessuno", "senza", "zero", "niente"],
+    "articles": ["il", "lo", "la", "i", "gli", "le", "un", "una", "l'", "un'"]
   },
   "language_words": {
     "names": {
@@ -784,6 +788,39 @@
     "restricts": ["riservat", "esclusivamente", "iscritt", "iscrizione", "appartenen"],
     "preference": ["preferenziale", "valutate con interesse", "valutati con interesse", "903/77", "903/1977"],
     "article": ["art.", "art", "articolo"]
+  },
+  "compliance_words": {
+    "maximum": ["max", "max.", "massimo", "massima", "non superiore a", "non superiore ai", "non oltre i"],
+    "young": ["giovani"],
+    "exempt": ["garanzia giovani"],
+    "no_unit": ["under"],
+    "not_limit": ["media", "medio"],
+    "since": ["da", "da oltre", "da più di", "dal"],
+    "not_age_after": [
+      "di esperienza", "d'esperienza", "di anzianità", "nel ruolo", "nel settore", "nella mansione",
+      "nella posizione", "in ruoli", "in ruolo", "nel campo"
+    ],
+    "appearance": ["bella presenza", "gradevole presenza", "presenza gradevole", "bell'aspetto", "aspetto gradevole"],
+    "photo": [
+      "cv con foto", "cv con fotografia", "curriculum con foto", "curriculum con fotografia",
+      "curriculum vitae con foto", "curriculum vitae con fotografia", "cv corredato di foto",
+      "cv corredato da foto", "cv corredato di fotografia", "cv completo di foto", "cv munito di foto",
+      "allegare foto", "allegare una foto", "allegando foto", "foto allegata", "foto in allegato",
+      "fotografia allegata", "foto a figura intera"
+    ],
+    "current_salary": [
+      "ral attuale", "attuale ral", "retribuzione attuale", "attuale retribuzione", "stipendio attuale",
+      "attuale stipendio", "pacchetto retributivo attuale", "current salary", "current compensation",
+      "salary history"
+    ],
+    "asks_candidate_to_pay": [
+      "quota di iscrizione", "quota d'iscrizione", "quota di adesione",
+      "costo di iscrizione", "contributo di iscrizione", "quota a carico del candidato",
+      "quota a carico della candidata", "quota a carico dei candidati", "costo a carico del candidato",
+      "costo a carico della candidata", "costo a carico dei candidati", "costi a carico del candidato",
+      "costi a carico della candidata", "costi a carico dei candidati", "versamento iniziale",
+      "investimento iniziale", "registration fee", "application fee"
+    ]
   },
   "page_words": {
     "apply": ["candidati", "candidatura", "invia il cv", "invia il tuo cv", "candidati ora"],

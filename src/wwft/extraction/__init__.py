@@ -5,6 +5,7 @@ from typing import Any
 
 from wwft.extraction import (
     agency,
+    compliance,
     contract,
     employer,
     evergreen,
@@ -16,6 +17,7 @@ from wwft.extraction import (
 )
 from wwft.extraction import salary as pay
 from wwft.extraction.agency import agency_signals
+from wwft.extraction.compliance import compliance_issues
 from wwft.extraction.contract import contract_type, conversion_prospect, hours_per_week, working_time
 from wwft.extraction.employer import employer_and_agency
 from wwft.extraction.evergreen import open_application
@@ -48,6 +50,7 @@ def clear_caches() -> None:
         evergreen._patterns,
         pay._patterns,
         reserved._patterns,
+        compliance._patterns,
     ):
         cached.cache_clear()
 
@@ -122,4 +125,5 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         spoken_languages=spoken_languages(text),
         primary_stack=primary_stack(found, title, company),
         region_restriction=region_restriction(text),
+        compliance=compliance_issues(text, contracts),
     )

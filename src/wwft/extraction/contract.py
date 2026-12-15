@@ -7,8 +7,8 @@ from typing import Literal, NamedTuple, get_args
 
 from wwft.extraction.models import Contract, ContractType, Stated, WorkingTime
 from wwft.extraction.profile import CONFIDENCE
-from wwft.extraction.requirements import CLAUSE_END, clause_bounds
-from wwft.extraction.vocabulary import any_of, vocabulary
+from wwft.extraction.requirements import clause_bounds
+from wwft.extraction.vocabulary import CLAUSE_END, any_of, vocabulary
 
 type AgencyTerm = Literal["fixed", "open_ended"]
 _CORE: dict[ContractType, str] = {
