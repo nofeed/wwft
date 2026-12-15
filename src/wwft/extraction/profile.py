@@ -33,13 +33,15 @@ _DUTY_WORDS: dict[Seniority, str] = {
     r"(?:others|(?:more\s+)?junior|colleagues|team members|\w+\s+engineers)",
     "lead": r"(?:lead|manage) a team of",
 }
-# A level word after these names whom the job reports to, not its own level (ruling, 13 Dec).
-_REPORTING = r"reporting to"
+# A level word after these names whom the job reports to, not its own level (rulings, 13 and 14 Dec); a boss
+# is never early-career, so "alla prima esperienza" still states entry.
+_REPORTING = r"reporting to|to the|for the"
 _DUTY_PARTS = ("required", "duties")
-# An assistant's title names the boss's level, not its own (ruling, 12 Dec).
+# An assistant's title names the boss's level, not its own; its own grade counts (rulings, 12 and 14 Dec).
 _ASSISTANTS = r"assistant|secretary|pa|ea"
 _EARLY: tuple[Seniority, ...] = ("intern", "entry", "junior")
 _MANAGEMENT: tuple[Seniority, ...] = ("manager", "director", "executive")
+_ASSISTED: tuple[Seniority, ...] = ("lead", *_MANAGEMENT)
 _LEVEL_LABEL = r"(?:(?:seniority|job|experience|career)\s+)?level|seniority"
 _YEARS = r"years?|yrs?|jahre?n?|ans?"
 _EXPERIENCE_WORDS = r"experien|erfahrung|expérience|praxis|track record"
@@ -93,16 +95,21 @@ def _patterns() -> _Patterns:
     found = vocabulary()
     words = found.profile
     ages = any_of(word for pack in installed_packs() for word in pack.age_words)
-    levels = _by_level(_LEVEL_WORDS, words.levels)
+    base = _by_level(_LEVEL_WORDS, words.levels)
+    entry = f"{base['entry']}|{any_of(words.evidence.get('entry', []))}"
+    # "Anche alla prima esperienza": first-timers are welcome too, so the job is junior (ruling, 14 Dec).
+    welcome = rf"(?:{any_of(words.welcome_too)})\s+(?:[\w']+\s+){{0,2}}?(?:{entry})"
+    levels = {**base, "junior": f"{base['junior']}|{welcome}"}
     roles = _by_level(_ROLE_WORDS, words.roles)
+    later = "|".join(words for level, words in base.items() if level not in _EARLY)
     return _Patterns(
         levels=_word(named_groups(levels)),
         roles=_word(named_groups(roles)),
-        evidence=_word(named_groups(_by_level({}, words.evidence))),
+        evidence=_word(named_groups(_by_level({"junior": welcome}, words.evidence))),
         duties=_word(named_groups(_by_level(_DUTY_WORDS, words.duties))),
         not_levels=_word(
             f"{'|'.join(roles.values())}|{any_of(words.not_levels)}|"
-            rf"(?:{_REPORTING}|{any_of(words.reporting)})\s+(?:the\s+)?(?:{'|'.join(levels.values())})"
+            rf"(?:{_REPORTING}|{any_of(words.reporting)})(?:\s+|(?<='))(?:the\s+)?(?:{later})"
         ),
         assistants=_word(f"{_ASSISTANTS}|{any_of(words.assistants)}"),
         level_label=re.compile(
@@ -148,7 +155,10 @@ def _wording(text: str) -> dict[Seniority, str]:
         *patterns.evidence.finditer(text),
         *(m for m in patterns.duties.finditer(text) if section_at(marks, m.start()) in _DUTY_PARTS),
     ]
-    return _named(m for m in found if not negator_before(text, m.start()))
+    named = _named(m for m in found if not negator_before(text, m.start()))
+    if "entry" in named:  # "Neolaureati, anche alla prima esperienza": the lowest early level wins (14 Dec)
+        named.pop("junior", None)
+    return named
 
 
 def _conflicting(found: dict[Seniority, str]) -> bool:
@@ -160,21 +170,27 @@ def _conflicting(found: dict[Seniority, str]) -> bool:
 def seniority_stated(title: str, text: str, company: str | None) -> Stated[Seniority] | None:
     """A level word in the title, or else a "Level:" label in the text.
 
-    An assistant's title, or an ad whose wording suggests both an early and a later level, states none.
+    An assistant's title states no management or lead level; an ad whose wording suggests both an early and a
+    later level states none.
     """
     patterns = _patterns()
     bare = without_company(title, company)
-    if patterns.assistants.search(bare) or _conflicting(_wording(text)):
+    if _conflicting(_wording(text)):
         return None
     masks = [m.span() for m in patterns.not_levels.finditer(bare)]
+    masked = set(_ASSISTED) if patterns.assistants.search(bare) else set()
+
+    def own(matches: Iterable[re.Match[str]]) -> dict[Seniority, str]:
+        return _named(m for m in matches if m.lastgroup not in masked)
+
     # A level word inside a role word states nothing ("Direttore Lavori").
-    found = _named(
+    found = own(
         m
         for m in patterns.levels.finditer(bare)
         if not any(a <= m.start() and m.end() <= b for a, b in masks)
     )
     if not found and (label := patterns.level_label.search(text)):
-        found = _named(patterns.levels.finditer(label[1]))
+        found = own(patterns.levels.finditer(label[1]))
     level = _one_level(found)
     return Stated(value=level[0], quote=level[1], confidence=CONFIDENCE) if level else None
 

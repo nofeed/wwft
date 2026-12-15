@@ -3,11 +3,22 @@
 from collections.abc import Mapping
 from typing import Any
 
-from wwft.extraction import agency, contract, employer, profile, requirements, reserved, spoken, vocabulary
+from wwft.extraction import (
+    agency,
+    contract,
+    employer,
+    evergreen,
+    profile,
+    requirements,
+    reserved,
+    spoken,
+    vocabulary,
+)
 from wwft.extraction import salary as pay
 from wwft.extraction.agency import agency_signals
 from wwft.extraction.contract import contract_type, conversion_prospect, hours_per_week, working_time
 from wwft.extraction.employer import employer_and_agency
+from wwft.extraction.evergreen import open_application
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Extraction
 from wwft.extraction.profile import experience, min_experience_years, seniority_inferred, seniority_stated
@@ -34,6 +45,7 @@ def clear_caches() -> None:
         profile._patterns,
         contract._patterns,
         employer._pack_words,
+        evergreen._patterns,
         pay._patterns,
         reserved._patterns,
     ):
@@ -88,7 +100,8 @@ def extract(job: Mapping[str, Any]) -> Extraction:
     employer, agency = employer_and_agency(text, company)
     years = experience(text)
     found = skills(title, description, company)
-    pay, target = salary(_with(text, _pay_line(job)), pay_country(job))
+    contracts = contract_type(text)
+    pay, target = salary(_with(text, _pay_line(job)), pay_country(job), {c.value for c in contracts})
     return Extraction(
         salary=pay,
         target_pay=target,
@@ -96,11 +109,12 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         seniority_inferred=seniority_inferred(title, text, company, years),
         min_experience_years=min_experience_years(years),
         ad_language=ad_language(description),
-        contract_type=contract_type(text),
+        contract_type=contracts,
         working_time=working_time(text),
         hours_per_week=hours_per_week(text),
         conversion_prospect=conversion_prospect(text),
         reserved_category=reserved_category(text),
+        evergreen=open_application(title, text),
         employer=employer,
         agency_name=agency,
         agency_signals=agency_signals(text),
