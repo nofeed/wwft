@@ -151,7 +151,7 @@ def _score_values(
     counts: dict[str, Counts], name: str, record_id: str, found: Extraction, labels: dict[str, Any]
 ) -> None:
     """Per value of a list field: found or not, overall and for each value alone. A record without the
-    label (compliance, T19) states none."""
+    label (compliance, T19; practical and certificates, T15) states none."""
     said = {item.value for item in getattr(found, name)}
     label = {entry["value"] for entry in labels.get(name, [])}
     for value in sorted(said | label):
@@ -197,7 +197,7 @@ def evaluate(records: list[dict[str, Any]]) -> tuple[dict[str, Counts], float]:
         for name in SCALARS:
             counts[name].add(record["id"], _said(name, result), _labelled(name, record["labels"]))
         _score_levels(counts, record["id"], result, record["labels"])
-        for name in ("contract_type", "compliance"):
+        for name in ("contract_type", "compliance", "practical", "certificates"):
             _score_values(counts, name, record["id"], result, record["labels"])
         for name in PAY_DETAILS:
             said, label = _said_detail(name, result), _labelled_detail(name, record["labels"]["salary"])

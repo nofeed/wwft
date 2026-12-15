@@ -20,6 +20,7 @@ from wwft.contracts import ResultRow, SearchFilters
 from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
 from wwft.employers import Employer, ats_listings, employer_stage
+from wwft.extraction.models import Practical
 from wwft.extraction.stage import extract_stage
 from wwft.hard_filters import Rules, main_stack, named
 from wwft.layers import layers_for, using
@@ -305,6 +306,14 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
 
 
 _RESERVED = frozenset({"l68", "l68_art1", "l68_art18"})  # "open_also" never restricts
+_PRACTICAL: dict[Practical, str] = {
+    "driving_licence": "a driving licence",
+    "own_car": "your own car",
+    "shifts": "shift work",
+    "nights_weekends": "nights or weekends",
+    "travel": "work travel",
+    "on_call_duty": "on-call duty",
+}
 _PAYS = "job.asks_candidate_to_pay"
 AD_TEXT_UNAVAILABLE = (
     "Not checked: {source} shares only a summary of this ad, so spoken languages, experience, stack and "
@@ -342,6 +351,7 @@ class Judge:
             *self.rules.checks(),
             self._age,
             self._reserved,
+            self._practical,
             self._compliance,
             self._evergreen,
         )
@@ -452,6 +462,19 @@ class Judge:
                     "job.reserved_category_unknown",
                     "reserved for the protected categories (L. 68/99)",
                     found.quote,
+                )
+            )
+        return None
+
+    def _practical(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """Flag only: the spec gives these no filter or score effect."""
+        found = job["extraction"]
+        asked = [(_PRACTICAL[item.value], item.quote) for item in found.practical]
+        asked += [(item.value, item.quote) for item in found.certificates]
+        for requirement, quote in asked:
+            flags.append(
+                Message.of(
+                    "job.practical_requirement", "asks for {requirement}", quote, requirement=requirement
                 )
             )
         return None

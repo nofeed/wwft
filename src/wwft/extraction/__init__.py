@@ -9,6 +9,7 @@ from wwft.extraction import (
     contract,
     employer,
     evergreen,
+    practical,
     profile,
     requirements,
     reserved,
@@ -50,6 +51,7 @@ def clear_caches() -> None:
         evergreen._patterns,
         pay._patterns,
         reserved._patterns,
+        practical._patterns,
         compliance._patterns,
     ):
         cached.cache_clear()
@@ -117,6 +119,8 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         hours_per_week=hours_per_week(text),
         conversion_prospect=conversion_prospect(text),
         reserved_category=reserved_category(text),
+        practical=practical.practical(text),
+        certificates=practical.certificates(text),
         evergreen=open_application(title, text),
         employer=employer,
         agency_name=agency,

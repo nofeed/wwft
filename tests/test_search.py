@@ -474,6 +474,18 @@ def test_an_evergreen_post_is_flagged_never_set_aside():
     assert flags[0].render() == 'open application, not a specific vacancy: "Candidatura spontanea"'
 
 
+def test_practical_requirements_are_flagged_with_their_quote_never_set_aside():
+    found = Extraction(
+        practical=[Stated(value="driving_licence", quote="Patente B", confidence=0.9)],
+        certificates=[Stated(value="HACCP", quote="HACCP", confidence=0.9)],
+    )
+    job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "disagree": [], "listings": [],
+           "salary_min": None, "salary_max": None, "description": "x", "extraction": found}  # fmt: skip
+    assert _judged(_judge(SearchFilters()), job) == (
+        None, ['asks for a driving licence: "Patente B"', 'asks for HACCP: "HACCP"']
+    )  # fmt: skip
+
+
 def test_compliance_issues_are_flagged_never_set_aside():
     issues = [
         Stated(value="photo", quote="CV con foto", confidence=0.9),
