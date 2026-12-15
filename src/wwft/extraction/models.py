@@ -41,6 +41,7 @@ class Salary(Quoted):
     pay_basis: PayBasis | None = None
     pay_basis_assumed: bool = False  # an unstated basis taken from the market's convention
     payments_per_year: Stated[PaymentsPerYear] | None = None
+    part_time_pay: Quoted | None = None  # wording that makes a part-time ad's RAL its actual pay
     includes_variable: bool = False  # a target or OTE figure, not the fixed base
     doubtful: bool = False  # implausible figure, or a unit the ad does not state
     field_disagrees: str | None = None  # the source's pay field, when the ad's own words say otherwise
@@ -101,6 +102,7 @@ class Extraction(BaseModel):
         """Every quote the extraction rests on; each is an exact substring of the listing text."""
         single: list[Quoted | None] = [self.salary, self.target_pay, self.seniority_stated]
         single += [self.min_experience_years, self.salary and self.salary.payments_per_year]
+        single += [self.salary and self.salary.part_time_pay]
         single += [self.ad_language, self.employer, self.agency_name, self.region_restriction]
         single += [self.working_time, self.hours_per_week, self.conversion_prospect, self.reserved_category]
         single += [self.evergreen, self.ccnl, self.ccnl_level, self.ccnl_category]

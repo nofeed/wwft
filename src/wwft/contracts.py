@@ -11,7 +11,8 @@ from wwft.settings import Remote, ShownVerification
 class ReasonCode(StrEnum):
     """Why a job is set aside or flagged; a search Message for it has the code `job.<value>`."""
 
-    # Set aside, with the lane that produces the code.
+    # Set aside, with the lane that produces the code. Under R2 a code here is also emitted as a flag when the
+    # value behind it is not measured, or the pay figure was annualised or pro-rated.
     DEAL_BREAKER = "deal_breaker"  # later
     EXCLUDED_ROLE_FAMILY = "excluded_role_family"  # F
     EXCLUDED_STACK = "excluded_stack"  # F
@@ -20,10 +21,12 @@ class ReasonCode(StrEnum):
     NOT_ELIGIBLE = "not_eligible"  # later
     REQUIRED_LANGUAGE = "required_language"  # F
     AD_LANGUAGE = "ad_language"  # F: only the explicit "hide this language" override
-    BELOW_SALARY_FLOOR = "below_salary_floor"  # F: set aside, not a flag
+    # F: a flag when the figure was annualised or pro-rated, read through part-time pay wording, or compared
+    # with part_time_floor
+    BELOW_SALARY_FLOOR = "below_salary_floor"
     BELOW_DAY_RATE_FLOOR = "below_day_rate_floor"  # F
-    EXCLUDED_SENIORITY = "excluded_seniority"  # F
-    EXCLUDED_CONTRACT_TYPE = "excluded_contract_type"  # F
+    EXCLUDED_SENIORITY = "excluded_seniority"  # F: a flag on an unmeasured level
+    EXCLUDED_CONTRACT_TYPE = "excluded_contract_type"  # F: a flag on an unmeasured contract value
     BLACKLISTED = "blacklisted"  # C
     ALREADY_APPLIED = "already_applied"  # C
     ALREADY_REJECTED = "already_rejected"  # C
