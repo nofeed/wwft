@@ -1861,3 +1861,47 @@ def test_one_reserved_mention_beats_an_open_also_one():
         "Posizione aperta anche alle categorie protette.\nRequisiti: iscrizione alle categorie protette."
     )
     assert run(description).reserved_category.value == "l68"
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "quote"),
+    [
+        ("Candidatura Spontanea - Alias", "In Alias crediamo nelle persone.", "Candidatura Spontanea"),
+        ("Open Application", "Didn't find a position?", "Open Application"),
+        ("Impiegato", "Inviaci la tua autocandidatura.", "autocandidatura"),
+        ("Talent Pool – Sales", "Join us.", "Talent Pool"),
+        ("Cuoco - Cerchiamo sempre", "Unisciti a noi.", "Cerchiamo sempre"),
+        ("Impiegato", "Accettiamo candidature spontanee.", "candidature spontanee"),
+        ("Talent Pool – Sales", "Inviaci la tua autocandidatura.", "Talent Pool"),
+        ("Candidatura  spontanea", "Unisciti a noi.", "Candidatura  spontanea"),
+        ("Candidatura spontanea - Talent Pool", "x", "Candidatura spontanea"),
+        ("Open Applications 2027", "x", "Open Applications"),
+        ("Talent Pools - Engineering", "x", "Talent Pools"),
+        ("Join our Talent Communities", "x", "Talent Communities"),
+    ],
+)
+def test_an_open_application_is_evergreen(title, description, quote):
+    found = run(description, title).evergreen
+    assert found and found.value is True and found.quote == quote
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Application deadline: 1 March.",
+        "Open applications to the pool are closed.",
+        "Il talento conta.",
+        "We'll keep your CV for future opportunities.",
+        "Join our talent community.",
+        "Cerchiamo sempre di innovare.",
+        "Submit an open application through our careers page.",
+        "Reopen application window",
+    ],
+)
+def test_a_specific_vacancy_is_not_evergreen(description):
+    assert run(description, "Backend Developer").evergreen is None
+
+
+@pytest.mark.parametrize("title", ["Reopen Application", "Talent Pooling Lead"])
+def test_a_phrase_inside_a_longer_word_in_the_title_is_not_evergreen(title):
+    assert run("x", title).evergreen is None

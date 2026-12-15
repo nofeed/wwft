@@ -21,10 +21,13 @@ CONTRACT_VALUE_MINIMUM = 5
 MEAN_MILLISECONDS = 250
 REQUIRED_LANGUAGE_PRECISION = 0.9  # the pass bar; measured 92%
 REQUIRED_LANGUAGE_MINIMUM = 30
-RESERVED_PRECISION = 0.95
+MEASURED_PRECISION = 0.95  # "measured" (13 Dec): at least 95% precision
 # Pass bar 11: 5 reserved and 5 open-also ads. Open-also is below it, so reserved_category is not measured
 # and the reserved set-aside ships as a flag (R2).
 RESERVED_MINIMUM = 5
+# Pass bar 11: 5 evergreen Italian ads. Below it, filters.hide_evergreen only flags (R2).
+EVERGREEN_MINIMUM = 5
+EVERGREEN_SAID = 4  # the public set's labels today: a quieter extractor fails
 # Reported only: skills.requirement has no pass bar; payments a year and target pay have too few examples to
 # measure.
 REPORTED_ONLY = (
@@ -72,7 +75,15 @@ def test_reserved_category_is_right_when_said(scored):
     )
     assert kinds["l68"] + kinds["l68_art1"] + kinds["l68_art18"] >= RESERVED_MINIMUM
     assert italian["open_also"] < RESERVED_MINIMUM, "open-also is measured now: the set-aside can act (R2)"
-    assert counts["reserved_category"].precision >= RESERVED_PRECISION
+    assert counts["reserved_category"].precision >= MEASURED_PRECISION
+
+
+def test_evergreen_is_right_when_said(scored):
+    _, records, counts, _ = scored
+    italian = sum("evergreen" in r["labels"] for r in records if r["labels"]["ad_language"]["value"] == "IT")
+    assert italian < EVERGREEN_MINIMUM, "evergreen is measured now: filters.hide_evergreen can set aside (R2)"
+    assert counts["evergreen"].said >= EVERGREEN_SAID
+    assert counts["evergreen"].precision >= MEASURED_PRECISION
 
 
 def test_no_value_without_its_quote_in_the_listing(scored):

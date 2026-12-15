@@ -341,6 +341,7 @@ class Judge:
             *self.rules.checks(),
             self._age,
             self._reserved,
+            self._evergreen,
         )
         for check in checks:
             reason = check(job, flags)
@@ -451,6 +452,13 @@ class Judge:
                     found.quote,
                 )
             )
+        return None
+
+    def _evergreen(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """Flag only (R2) until measured; then filters.hide_evergreen sets it aside."""
+        found = job["extraction"].evergreen
+        if found:
+            flags.append(Message.of("job.evergreen", "open application, not a specific vacancy", found.quote))
         return None
 
 

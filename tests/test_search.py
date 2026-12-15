@@ -429,6 +429,12 @@ def _judged(judge, job):
     return (reason.render() if reason else None), [flag.render() for flag in flags]
 
 
+def _extracted(extraction):
+    """A job the judge reads only for its extraction."""
+    return {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "disagree": [], "listings": [],
+            "salary_min": None, "salary_max": None, "description": "x", "extraction": extraction}  # fmt: skip
+
+
 async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_included(store):
     for title, posted, seen in (
         ("A", date(2026, 11, 1), "04"),
@@ -458,9 +464,14 @@ async def test_candidates_come_newest_first_by_age_a_job_with_no_stated_date_inc
 )
 def test_a_reserved_post_is_flagged_never_set_aside(value, flags):
     reserved = Extraction(reserved_category=Stated(value=value, quote="L. 68/99", confidence=0.9))
-    job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "disagree": [], "listings": [],
-           "salary_min": None, "salary_max": None, "description": "x", "extraction": reserved}  # fmt: skip
-    assert _judged(_judge(SearchFilters()), job) == (None, flags)
+    assert _judged(_judge(SearchFilters()), _extracted(reserved)) == (None, flags)
+
+
+def test_an_evergreen_post_is_flagged_never_set_aside():
+    evergreen = Extraction(evergreen=Stated(value=True, quote="Candidatura spontanea", confidence=0.9))
+    reason, flags = _judge(SearchFilters()).verdict(_extracted(evergreen))
+    assert reason is None and [flag.code for flag in flags] == ["job.evergreen"]
+    assert flags[0].render() == 'open application, not a specific vacancy: "Candidatura spontanea"'
 
 
 def test_age_and_work_mode_checks():
