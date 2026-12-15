@@ -514,3 +514,11 @@ async def test_asking_the_candidate_to_pay_leads_the_red_flags(ready):
         'asks the candidate to pay, a common sign of a scam: "È richiesta una quota di iscrizione al corso"',
         'may not comply with employment law: "Bella presenza"',
     ]
+
+
+async def test_hide_evergreen_only_flags_until_evergreen_is_measured(ready):
+    job_id = _save(ready, "Candidatura spontanea: inviaci il tuo CV.", "p")
+    shown = await match_job(ready, job_id)
+    assert any("open application, not a specific vacancy" in flag for flag in shown["red_flags"])
+    set_setting(ready, "filters.hide_evergreen", "on", "user")
+    assert await match_job(ready, job_id) == shown

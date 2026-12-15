@@ -8,6 +8,7 @@ from wwft.extraction import (
     compliance,
     contract,
     employer,
+    evergreen,
     profile,
     requirements,
     reserved,
@@ -19,6 +20,7 @@ from wwft.extraction.agency import agency_signals
 from wwft.extraction.compliance import compliance_issues
 from wwft.extraction.contract import contract_type, conversion_prospect, hours_per_week, working_time
 from wwft.extraction.employer import employer_and_agency
+from wwft.extraction.evergreen import open_application
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Extraction
 from wwft.extraction.profile import experience, min_experience_years, seniority_inferred, seniority_stated
@@ -45,6 +47,7 @@ def clear_caches() -> None:
         profile._patterns,
         contract._patterns,
         employer._pack_words,
+        evergreen._patterns,
         pay._patterns,
         reserved._patterns,
         compliance._patterns,
@@ -114,6 +117,7 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         hours_per_week=hours_per_week(text),
         conversion_prospect=conversion_prospect(text),
         reserved_category=reserved_category(text),
+        evergreen=open_application(title, text),
         employer=employer,
         agency_name=agency,
         agency_signals=agency_signals(text),

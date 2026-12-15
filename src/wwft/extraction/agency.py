@@ -5,7 +5,7 @@ import re
 from functools import cache
 
 from wwft.extraction.models import AgencySignal, Stated
-from wwft.extraction.vocabulary import any_spelling, vocabulary
+from wwft.extraction.vocabulary import any_spelling, vocabulary, whole_words
 
 CONFIDENCE = 0.9
 
@@ -23,7 +23,7 @@ def _patterns() -> dict[AgencySignal, re.Pattern[str]]:
         "staff_leasing": words.staff_leasing,
     }
     for signal, listed in found.items():
-        patterns[signal] = re.compile(rf"(?<!\w)(?:{any_spelling(listed)})(?!\w)", re.IGNORECASE)
+        patterns[signal] = whole_words(listed)
     return patterns
 
 

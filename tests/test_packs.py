@@ -159,6 +159,8 @@ def test_plugins_add_extraction_words():
             "language_words": LanguageWords(names={"en": ["inglese", "anglosassone"]}),
             "profile_words": ProfileWords(years=["anni", "annualità"]),
             "contract_words": ContractWords(on_call=["lavoro a chiamata", "job on call"]),
+            "evergreen_phrases": ["autocandidatura", "candidatura libera"],
+            "evergreen_title_phrases": ["talent pool", "vivaio talenti"],
         }
     )
     merged = packs._merge(pack, extra)
@@ -168,6 +170,8 @@ def test_plugins_add_extraction_words():
     assert merged.language_words.native == pack.language_words.native
     assert merged.profile_words.years == ["anni", "anno", "annualità"]
     assert merged.contract_words.on_call[-2:] == ["contratto intermittente", "job on call"]
+    assert merged.evergreen_phrases == [*pack.evergreen_phrases, "candidatura libera"]
+    assert merged.evergreen_title_phrases == [*pack.evergreen_title_phrases, "vivaio talenti"]
 
 
 def test_word_models_join_every_pack():

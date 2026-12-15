@@ -20,9 +20,9 @@ SCALAR = {
 }
 FIELDS = SCALAR | {"seniority_inferred", "contract_type", "skills", "spoken_languages", "sources_disagree"}
 CONTRACT_TYPES = set(get_args(ContractType))
-# One-value fields only some records label: working_time in the public set only, reserved_category where the
-# ad states it.
-OPTIONAL = {"working_time", "reserved_category"}
+# One-value fields only some records label: working_time in the public set only, reserved_category and
+# evergreen where the ad states them.
+OPTIONAL = {"working_time", "reserved_category", "evergreen"}
 RESERVED = set(get_args(ReservedCategory))
 # List fields only some records label: compliance where the ad has an issue (T19).
 LIST_OPTIONAL = {"compliance"}
@@ -120,6 +120,8 @@ def test_schema(any_records: list[dict]) -> None:
             assert set(issue) == {"value", "quote"} and issue["value"] in COMPLIANCE, record["id"]
         if "reserved_category" in labels:
             assert labels["reserved_category"]["value"] in RESERVED, record["id"]
+        if "evergreen" in labels:
+            assert labels["evergreen"]["value"] is True, record["id"]
         for contract in labels["contract_type"]:
             assert set(contract) - {"agency_term"} == {"value", "quote"}, record["id"]
             assert contract["value"] in CONTRACT_TYPES, record["id"]
