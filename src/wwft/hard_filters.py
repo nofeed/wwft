@@ -122,8 +122,9 @@ class Rules:
         return _measured(reason, stated.value in MEASURED_SENIORITY, flags)
 
     def languages(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
-        """A required spoken language you lack, or an ad language you hide, sets the job aside; a language
-        maybe required, or an ad in one you don't speak, flags."""
+        """Only a language the ad requires in words, not as one of an or-list, that you don't speak sets the
+        job aside, as does an ad language you hide; a level above yours, a language maybe required, or an
+        ad in one you don't speak, flags."""
         if not job["description"]:
             return None
         extraction = job["extraction"]
@@ -133,16 +134,23 @@ class Rules:
         if self.spoken is None:
             return None
         for found in extraction.spoken_languages:
-            if found.required == "required" and not rank.speaks(self.spoken, found.language, found.level):
-                level = f" {found.level}" if found.level else ""
-                message = "requires {language}{level}"
-                return Message.of(
-                    "job.required_language", message, found.quote, language=found.language, level=level
-                )
-            if found.required == "unknown" and rank.language_code(found.language) not in self.spoken:
-                message = "may require {language}"
+            known, quote, language = (
+                rank.language_code(found.language) in self.spoken,
+                found.quote,
+                found.language,
+            )
+            if found.required == "required" and not known:
+                return Message.of("job.required_language", "requires {language}", quote, language=language)
+            if found.required == "required" and not rank.speaks(self.spoken, language, found.level):
+                message = "requires {language} {level}, above your level"
                 flags.append(
-                    Message.of("job.required_language_unknown", message, found.quote, language=found.language)
+                    Message.of("job.required_language", message, quote, language=language, level=found.level)
+                )
+            if found.required == "unknown" and not known:
+                flags.append(
+                    Message.of(
+                        "job.required_language_unknown", "may require {language}", quote, language=language
+                    )
                 )
         if ad and ad not in self.spoken:
             flags.append(Message.of("job.ad_language_foreign", "ad in {language}", language=ad))

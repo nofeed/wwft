@@ -300,8 +300,6 @@ class LanguageWords(BaseModel):
     # Level words, each at the lowest level it spans ("fluente": C1); C2 is native wording.
     levels: dict[CefrLevel, list[NonEmpty]] = Field(default_factory=dict)
     proficiency: list[NonEmpty] = Field(default_factory=list)
-    # Wording that makes a language required ("ottimo").
-    required: list[NonEmpty] = Field(default_factory=list)
     headings: list[NonEmpty] = Field(default_factory=list)
     # What splits a sentence into two claims ("ma").
     contrast: list[NonEmpty] = Field(default_factory=list)

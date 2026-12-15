@@ -362,7 +362,9 @@ async def test_on_a_rails_resume_a_rails_job_outranks_a_go_job_of_the_same_senio
 
 async def test_an_onsite_job_in_italy_stating_no_language_is_flagged_and_ranks_lower(ready):
     set_setting(ready, "spoken_languages", [{"language": "en", "level": "C1"}], "user")
-    silent = await match_job(ready, _save(ready, "Our stack: Ruby on Rails.", "s"))
+    silent = await match_job(
+        ready, _save(ready, "Azienda italiana offre bonus annuale e buoni pasto. Ruby on Rails.", "s")
+    )
     stated = await match_job(ready, _save(ready, "Our stack: Ruby on Rails. Italian is not required.", "n"))
     assert "Italian likely required, not stated" in silent["red_flags"]
     assert "Italian likely required, not stated" not in stated["red_flags"]

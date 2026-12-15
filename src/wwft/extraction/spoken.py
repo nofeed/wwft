@@ -14,7 +14,7 @@ _PROFICIENCY = (
     r"native|mother tongue|muttersprach|\b[ABC][12]\b|level|niveau|competen|languages?\b|"
     r"advanced|intermediate|conversational|business|professional|pratique|maîtrise|connaissance|sprachen"
 )
-_REQUIRED = r"need|necessary|fluen|proficien|excellent|very good|sehr gut|native"
+_REQUIRED = r"need|necessary"
 _CEFR = re.compile(rf"(?<!\w)({CEFR})(?!\w)")
 _HEADING = r"languages?|sprachen|langues|idiomas"
 _BOILERPLATE = re.compile(r"Find more .{0,60} Jobs in .{0,40} on Arbeitnow")
@@ -23,6 +23,7 @@ _BARE = re.compile(r"[\s,&]*(?:(?:and|or|e|und|oder)[\s,]*)*")
 # Not "or": "Buona o ottima conoscenza", "native or C1" each state one language's level.
 _JOIN = re.compile(r"(?<!\w)(?:and|e|ed|und)(?!\w)", re.IGNORECASE)
 _GAP = r"[\s:–-]*"
+_OR = re.compile(r"\s*(?:and/|e/)?(?:or|o|oder|/)\s*", re.IGNORECASE)
 CONFIDENCE = 0.8
 
 
@@ -33,7 +34,7 @@ class _Patterns(NamedTuple):
     required: re.Pattern[str]
     needs: re.Pattern[str]  # what a negator can govern to say a language is not needed
     named_before: re.Pattern[str]
-    governs_after: re.Pattern[str]
+    named_after: re.Pattern[str]
     heading: re.Pattern[str]
     market: re.Pattern[str]
     contrast: re.Pattern[str]
@@ -47,7 +48,7 @@ def _patterns() -> _Patterns:
     names = {name: any_of(spelled) for name, spelled in found.languages.values()}
     language = r"(?<![\w-])(" + named_groups(names) + r")(?:kenntnisse\w*|sprachig\w*)?(?![\w-])"
     proficiency = rf"{_PROFICIENCY}|{any_of(words.proficiency)}"
-    required = rf"{found.required_words}|{_REQUIRED}|{any_of(words.required)}"
+    required = rf"{found.required_words}|{_REQUIRED}"
     return _Patterns(
         names=list(names),
         language=re.compile(language, re.IGNORECASE),
@@ -55,7 +56,7 @@ def _patterns() -> _Patterns:
         required=re.compile(required, re.IGNORECASE),
         needs=re.compile(rf"{required}|{proficiency}", re.IGNORECASE),
         named_before=re.compile(rf"{language}{_GAP}$", re.IGNORECASE),
-        governs_after=re.compile(rf"{_GAP}(?:{language}|{proficiency})", re.IGNORECASE),
+        named_after=re.compile(rf"{_GAP}{language}", re.IGNORECASE),
         heading=re.compile(rf"(?:^|\s)(?:{_HEADING}|{any_of(words.headings)})\s*:", re.IGNORECASE),
         market=re.compile(
             rf"{language}[- ]speaking (?:market|countr|region|customer|client|audience|world|area)\w*",
@@ -106,11 +107,16 @@ def _parts(text: str) -> list[tuple[int, str]]:
     return _merged(text, parts)
 
 
-def _clauses(part: str) -> list[str]:
+def _clauses(part: str) -> list[tuple[int, str]]:
     """The part split before each "and", "e"; a piece of language names only joins the next:
     "Livello Italiano: Madrelingua | e Livello Inglese: B1", but "Italian and English at C1"."""
-    cuts = list(itertools.pairwise([0, *(m.start() for m in _JOIN.finditer(part)), len(part)]))
-    return [clause for _, clause in _merged(part, cuts)]
+    return _merged(part, list(itertools.pairwise([0, *(m.start() for m in _JOIN.finditer(part)), len(part)])))
+
+
+def _alternatives(names: list[re.Match[str]], part: str) -> set[int]:
+    """Where the languages of an or-list start ("Inglese o tedesco"): none of them alone is required."""
+    pairs = itertools.pairwise(names)
+    return {m.start() for pair in pairs if _OR.fullmatch(part, pair[0].end(), pair[1].start()) for m in pair}
 
 
 def _negated(text: str) -> list[bool]:
@@ -122,14 +128,13 @@ def _negated(text: str) -> list[bool]:
 
 
 def _marker(
-    part: str, clause: str, section: str | None, heading: bool
+    part: str, clause: str, alternative: bool, listed: bool
 ) -> Literal["required", "optional", "unknown"]:
-    """A plus in the part, or "not needed" in the language's own clause, is optional."""
+    """Required by a required word, or listed under a requirements heading, but never as one of an or-list;
+    a plus in the part, or "not needed" in the language's own clause, is optional."""
     if vocabulary().optional.search(part) or any(_negated(clause)):
         return "optional"
-    if _patterns().required.search(part) or heading or section == "required":
-        return "required"
-    return "unknown"
+    return "required" if (_patterns().required.search(part) or listed) and not alternative else "unknown"
 
 
 def _level(text: str) -> str | None:
@@ -140,50 +145,49 @@ def _level(text: str) -> str | None:
 
 
 def _modifies(part: str) -> bool:
-    """A level word right beside a language's name, or before a word that governs it: "Inglese: buono",
-    "Ottimo inglese", "Buone conoscenze della lingua inglese"; not "Ottima azienda italiana"."""
+    """A level word right beside a language's name: "Inglese: buono", "Ottimo inglese"; not "Ottima azienda
+    italiana"."""
     patterns = _patterns()
     return any(
-        patterns.named_before.search(part, 0, m.start()) or patterns.governs_after.match(part, m.end())
+        patterns.named_before.search(part, 0, m.start()) or patterns.named_after.match(part, m.end())
         for m in vocabulary().levels.finditer(part)
     )
 
 
-def _entries(part: str, quote: str, section: str | None, heading: bool) -> list[SpokenLanguage]:
+def _entries(part: str, quote: str, listed: bool) -> list[SpokenLanguage]:
     """One entry per language the part names, with its own clause's level and marker."""
     patterns = _patterns()
-    entries = []
-    for clause in _clauses(part):
-        for m in patterns.language.finditer(clause):
-            entries.append(
-                SpokenLanguage(
-                    quote=quote,
-                    confidence=CONFIDENCE,
-                    language=next(n for n in patterns.names if m[n]),
-                    level=_level(clause),
-                    required=_marker(part, clause, section, heading),
-                )
-            )
-    return entries
+    alternatives = _alternatives(list(patterns.language.finditer(part)), part)
+    return [
+        SpokenLanguage(
+            quote=quote,
+            confidence=CONFIDENCE,
+            language=next(n for n in patterns.names if m[n]),
+            level=_level(clause),
+            required=_marker(part, clause, begin + m.start() in alternatives, listed),
+        )
+        for begin, clause in _clauses(part)
+        for m in patterns.language.finditer(clause)
+    ]
 
 
 def spoken_languages(text: str) -> list[SpokenLanguage]:
     marks = headings(text)
     patterns, optional = _patterns(), vocabulary().optional
     found: dict[str, SpokenLanguage] = {}
+    previous_valid = False
     for start, part in _parts(_blanked(text)):
-        names = list(patterns.language.finditer(part))
         heading = patterns.heading.search(part) is not None
-        valid = bool(names) and bool(
+        valid = bool(patterns.language.search(part)) and bool(
             heading
             or patterns.proficiency.search(part)
             or any(_negated(part))
             or _modifies(part)
-            or optional.search(part)
+            or (previous_valid and optional.search(part))
         )
-        if not valid:
-            continue
-        quote = text[start : start + len(part)].strip()
-        for entry in _entries(part, quote, section_at(marks, start), heading):
-            found.setdefault(entry.language, entry)
+        previous_valid = valid
+        if valid:
+            listed = heading or section_at(marks, start) == "required"
+            for entry in _entries(part, text[start : start + len(part)].strip(), listed):
+                found.setdefault(entry.language, entry)
     return list(found.values())
