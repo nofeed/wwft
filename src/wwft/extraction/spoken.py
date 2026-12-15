@@ -128,8 +128,9 @@ def _marker(
 
 
 def _level(text: str) -> str | None:
-    """The lowest level the text states, as a code or in words ("buona": B2, native: C2)."""
-    words = (m.lastgroup for m in vocabulary().levels.finditer(text))
+    """The lowest level the text states, as a code or in words ("buona": B2, native: C2); "non madrelingua"
+    states none."""
+    words = (m.lastgroup for m in vocabulary().levels.finditer(text) if not negator_before(text, m.start()))
     return min((*(m[1] for m in _CEFR.finditer(text)), *filter(None, words)), default=None)
 
 

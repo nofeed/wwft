@@ -8,9 +8,9 @@ from typing import NamedTuple, cast, get_args
 
 from wwft.companies import without_company
 from wwft.extraction.models import Inferred, Stated
-from wwft.extraction.requirements import BULLETS, CLAUSE_END, clause_bounds, headings, section_at
-from wwft.extraction.vocabulary import any_of, named_groups, negator_before, vocabulary
-from wwft.packs import Seniority, installed_packs
+from wwft.extraction.requirements import BULLETS, clause_bounds, headings, section_at
+from wwft.extraction.vocabulary import CLAUSE_END, any_of, named_groups, negator_before, vocabulary
+from wwft.packs import Seniority
 
 _WORD = r"(?<![\w-]){}(?![\w-])"
 _LEVEL_WORDS: dict[Seniority, str] = {
@@ -94,7 +94,6 @@ def _patterns() -> _Patterns:
     """Core's words and the installed packs'."""
     found = vocabulary()
     words = found.profile
-    ages = any_of(word for pack in installed_packs() for word in pack.age_words)
     base = _by_level(_LEVEL_WORDS, words.levels)
     entry = f"{base['entry']}|{any_of(words.evidence.get('entry', []))}"
     # "Anche alla prima esperienza": first-timers are welcome too, so the job is junior (ruling, 14 Dec).
@@ -124,7 +123,7 @@ def _patterns() -> _Patterns:
         experience_words=re.compile(
             rf"{_EXPERIENCE_WORDS}|{any_of(words.experience)}|{found.required_words}", re.IGNORECASE
         ),
-        age=re.compile(rf"(?<!\w)(?:{_AGE}|{ages})(?!\w)", re.IGNORECASE),
+        age=re.compile(rf"(?<!\w)(?:{_AGE}|{found.ages})(?!\w)", re.IGNORECASE),
         company_age=re.compile(rf"(?:{_COMPANY_AGE}|{any_of(words.company_age)})\s+$", re.IGNORECASE),
         company_history=re.compile(rf"{_COMPANY_HISTORY}|{any_of(words.company_history)}", re.IGNORECASE),
     )

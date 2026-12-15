@@ -9,6 +9,7 @@ from wwft.claims import normalize
 from wwft.companies import without_company
 from wwft.extraction.models import Requirement, Skill
 from wwft.extraction.vocabulary import (
+    CLAUSE_END,
     PROSE_SKILLS,
     TECH_AFTER,
     TECH_BEFORE,
@@ -42,7 +43,6 @@ _REQUIRED_HEADING = (
     rf"what we(?:{_APOSTROPHE}re| are) looking for|who we look for|what we look for|what you will need|"
     r"lo que estamos buscando|^[\W_]*skills?\b|you(?:['’]ll)? have\b|you bring|must[- ]have"
 )
-CLAUSE_END = re.compile(r"[.;\n•]|\s-\s")
 CLAUSE_REACH = 250
 MENTIONS_PER_SKILL = 20
 _LIST_GAP = 70

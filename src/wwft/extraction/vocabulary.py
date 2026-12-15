@@ -14,6 +14,7 @@ from typing import NamedTuple
 from wwft.languages import LANGUAGES
 from wwft.packs import (
     AgencyWords,
+    ComplianceWords,
     ContractWords,
     LanguageWords,
     ProfileWords,
@@ -30,7 +31,13 @@ _OPTIONAL_WORDS = (
 )
 _REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
 _NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
-NEGATION_REACH = 40
+CLAUSE_END = re.compile(r"[.;\n•?!]|\s-\s")
+_NEGATION_END = re.compile(rf"{CLAUSE_END.pattern}|[,:]")  # a negator's reach also ends at a comma or colon
+NEGATION_REACH = 80
+NEGATION_WORDS = 4  # a negator reaches this many words ahead, within its clause
+_WORD = r"[\w'’]+"
+_ARTICLES = r"the|an|a"
+_BETWEEN = r"[^\w'’]+"
 # Native-speaker wording, which counts as C2, and a CEFR level.
 _NATIVE = r"native(?: speaker)?|mother tongue|muttersprach\w*|langue maternelle|lengua materna|nativo"
 CEFR = r"[ABC][12]"
@@ -78,12 +85,14 @@ class Vocabulary(NamedTuple):
     resume: ResumeWords
     agency: AgencyWords
     reserved: ReservedWords
+    compliance: ComplianceWords
     optional_words: str
     optional: re.Pattern[str]
     required_words: str
     native: str  # the C2 level wording
     levels: re.Pattern[str]  # level wording, in a group named by its CEFR level; native wording is C2
-    negation: re.Pattern[str]  # a negator ending the text before a mention, in the same sentence
+    ages: str  # the packs' words that make a number of years an age (età)
+    negation: re.Pattern[str]  # a negator a few words before a mention, in the same clause
     required_start: re.Pattern[str]
     required_end: re.Pattern[str]
     # code: (name, the words that name it)
@@ -119,13 +128,19 @@ def vocabulary() -> Vocabulary:
         resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
         agency=union_words(AgencyWords(), *(pack.agency_words for pack in packs)),
         reserved=union_words(ReservedWords(), *(pack.reserved_words for pack in packs)),
+        compliance=union_words(ComplianceWords(), *(pack.compliance_words for pack in packs)),
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
         native=levels["C2"],
         levels=re.compile(named_groups(levels), re.IGNORECASE),
+        ages=any_spelling(word for pack in packs for word in pack.age_words),
         negation=re.compile(
-            rf"(?s:.*)(?:{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))(?P<rest>[^.;\n]{{0,20}})$",
+            rf"(?s:.*)(?:(?<!\w)(?P<next>{any_of(requirement.next_word_negations)})(?!\w)|"
+            rf"{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))"
+            rf"(?P<rest>(?(next)(?:['’][^\w'’]*|{_BETWEEN}(?:(?:{_ARTICLES}|{any_spelling(requirement.articles)})"
+            rf"(?:{_BETWEEN}|(?<=['’])))?)|"
+            rf"(?:{_BETWEEN}{_WORD}){{0,{NEGATION_WORDS}}}{_BETWEEN}?))$",
             re.IGNORECASE,
         ),
         required_start=re.compile(
@@ -140,5 +155,8 @@ def vocabulary() -> Vocabulary:
 
 
 def negator_before(text: str, start: int) -> re.Match[str] | None:
-    """The nearest negator ("not", "non", "escluso") shortly before a position, in its sentence."""
-    return vocabulary().negation.search(text[max(0, start - NEGATION_REACH) : start])
+    """The nearest negator ("not", "non", "escluso") at most NEGATION_WORDS words before a position, or one
+    that negates only the next word ("senza") right before it, past an article; in its clause (_NEGATION_END).
+    The window starts at a word boundary, so a word cut by it is no negator."""
+    found = vocabulary().negation.search(text, max(0, start - NEGATION_REACH), start)
+    return None if found is None or _NEGATION_END.search(found["rest"]) else found
