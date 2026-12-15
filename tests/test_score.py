@@ -447,6 +447,19 @@ async def test_the_stage_reads_the_implied_italian_flag(ready):
     assert out[0].score["score"] > out[1].score["score"]
 
 
+async def test_the_stage_lowers_the_score_for_the_implied_language_the_flag_names(ready):
+    set_setting(ready, "spoken_languages", [{"language": "it", "level": "native"}], "user")
+    flag = {
+        name: Message.of("job.italian_likely_required", "x", language=name) for name in ("Italian", "German")
+    }
+    out = await scoring.score_stage(
+        [_candidate(1, "Ruby.", [flag["Italian"]]), _candidate(2, "Ruby.", [flag["German"]])],
+        _context(ready, SearchFilters()),
+    )
+    assert [c.job["id"] for c in out] == [1, 2]
+    assert out[0].score["score"] > out[1].score["score"]
+
+
 async def test_scoring_runs_without_the_embeddings_extra(ready, monkeypatch):
     monkeypatch.setitem(sys.modules, "fastembed", None)
     out = await scoring.score_stage([_candidate(1, "Ruby.")], _context(ready, SearchFilters()))

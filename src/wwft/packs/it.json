@@ -265,7 +265,8 @@
       "apprezzato",
       "apprezzata",
       "apprezzati",
-      "apprezzate"
+      "apprezzate",
+      "opzionale"
     ],
     "required": [
       "richiesto",
@@ -282,7 +283,11 @@
       "necessari",
       "necessarie",
       "necessariamente",
-      "requisito"
+      "requisito",
+      "indispensabile",
+      "indispensabili",
+      "serve",
+      "requirement"
     ],
     "required_headings": [
       "requisiti richiesti",
@@ -406,7 +411,9 @@
       "conoscenza",
       "madrelingua",
       "livello",
-      "lingue"
+      "lingue",
+      "conoscenze",
+      "padronanza"
     ],
     "required": [
       "ottima",

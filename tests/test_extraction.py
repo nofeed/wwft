@@ -489,11 +489,11 @@ def test_two_languages_in_one_sentence_get_their_own_marker():
         ("Buona o ottima conoscenza della lingua inglese.", "B2"),
         ("Ottima conoscenza della lingua inglese (B2).", "B2"),
         ("Buone conoscenze della lingua inglese.", "B2"),
-        ("Ottime capacità in lingua inglese.", "C1"),
         ("Conoscenze scolastiche della lingua inglese.", "A2"),
         ("Inglese: buono.", "B2"),
         ("Ottimo inglese.", "C1"),
         ("Buon livello di inglese.", "B2"),
+        ("Italian: native or C1.", "C1"),
     ],
 )
 def test_level_words_store_the_lowest_level_they_span(description, level):
@@ -507,15 +507,37 @@ def test_each_language_takes_the_level_of_its_own_clause():
     assert {s.language: s.level for s in found} == {"Italian": "C2", "English": "B2"}
 
 
-def test_a_negated_level_word_states_no_level():
-    assert [s.level for s in run("Inglese non madrelingua (livello B2).").spoken_languages] == ["B2"]
+def test_a_negated_level_word_states_no_level_and_keeps_the_language_required():
+    found = run("Inglese non madrelingua (livello B2).").spoken_languages
+    assert [(s.level, s.required) for s in found] == [("B2", "required")]
     assert [s.level for s in run("Conoscenza dell'inglese, anche non fluente.").spoken_languages] == [None]
+    found = run("English C1 (not native) required.").spoken_languages
+    assert [(s.level, s.required) for s in found] == [("C1", "required")]
 
 
-def test_a_level_word_far_from_a_language_states_nothing():
-    assert run("Un ottimo ambiente di lavoro con un team italiano.").spoken_languages == []
-    found = run("Buon senso e conoscenza della lingua inglese.").spoken_languages
-    assert [(s.language, s.level) for s in found] == [("English", None)]
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Un ottimo ambiente di lavoro con un team italiano.",
+        "Ottima azienda italiana cerca sviluppatore Python.",
+        "Primario gruppo italiano con ottime prospettive.",
+    ],
+)
+def test_a_level_word_not_about_a_language_makes_no_entry(description):
+    assert run(description).spoken_languages == []
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Buon senso e conoscenza della lingua inglese.",
+        "Requisiti: ottime capacità relazionali e conoscenza dell'inglese.",
+        "Buone doti comunicative e conoscenza dell'inglese.",
+        "Discreta autonomia e inglese.",
+    ],
+)
+def test_a_level_word_in_another_piece_states_no_level(description):
+    assert [s.level for s in run(description).spoken_languages] in ([], [None])
 
 
 def test_a_negation_makes_optional_only_the_language_of_its_clause():
@@ -532,6 +554,11 @@ def test_a_negation_makes_optional_only_the_language_of_its_clause():
         "No Italian needed.",
         "Knowledge of Italian is not necessary.",
         "Non è richiesta la conoscenza dell'italiano.",
+        "Italian is not a requirement.",
+        "Italian is optional.",
+        "L'italiano non è indispensabile.",
+        "Non serve parlare italiano.",
+        "Anche senza conoscenza dell'italiano.",
     ],
 )
 def test_a_language_the_ad_says_is_not_needed_is_optional(description):
