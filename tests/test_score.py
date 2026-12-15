@@ -505,3 +505,11 @@ async def test_the_reserved_flag_is_the_same_whatever_the_protected_category(rea
     for value in ("no", "yes", "prefer_not_to_say"):
         set_setting(ready, "protected_category", value, "user")
         assert await match_job(ready, job_id) == unset
+
+
+async def test_hide_evergreen_only_flags_until_evergreen_is_measured(ready):
+    job_id = _save(ready, "Candidatura spontanea: inviaci il tuo CV.", "p")
+    shown = await match_job(ready, job_id)
+    assert any("open application, not a specific vacancy" in flag for flag in shown["red_flags"])
+    set_setting(ready, "filters.hide_evergreen", "on", "user")
+    assert await match_job(ready, job_id) == shown
