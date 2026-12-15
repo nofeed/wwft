@@ -59,6 +59,11 @@ def any_spelling(words: Iterable[str]) -> str:
     return any_of(words).replace(r"\ ", r"\s*").replace("'", "['’]")
 
 
+def whole_words(words: Iterable[str]) -> re.Pattern[str]:
+    """Any of the words, spelled as any_spelling allows, not inside a longer word; case ignored."""
+    return re.compile(rf"(?<!\w)(?:{any_spelling(words)})(?!\w)", re.IGNORECASE)
+
+
 def named_groups[K: str](groups: Mapping[K, str]) -> str:
     """One named group per key, so a match's `lastgroup` says which key it found; none matching nothing."""
     return "|".join(f"(?P<{key}>{words})" for key, words in groups.items()) or r"(?!)"

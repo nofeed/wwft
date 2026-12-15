@@ -113,11 +113,20 @@ def test_a_raw_pay_field_without_a_unit_is_doubtful_and_the_ads_words_beat_it():
      ("Director’s Assistant", None), ("PA to the Chief Operating Officer", None),
      ("Vice Direttore Generale", "executive"), ("Vicedirettore Generale", "executive"),
      ("Direttore Punto Vendita", None), ("Direttore di sala", None), ("Secretary to the Director", None),
-     ("Senior Executive Assistant", None), ("Assistente dell'Amministratore Delegato", None),
-     ("Segretario Junior", None), ("EA to CEO", None), ("Neolaureati in Economia", "entry"),
+     ("Senior Executive Assistant", "senior"), ("Assistente dell'Amministratore Delegato", None),
+     ("Segretario Junior", "junior"), ("EA to CEO", None), ("Neolaureati in Economia", "entry"),
      ("Reporting to Head of Engineering - Senior Developer", "senior"),
-     ("Senior Developer to the Director", "director"), ("Contabile Senior a riporto di Direttore", "senior"),
-     ("Impiegato Junior, riporta a Dirigente", "junior")],
+     ("Senior Developer to the Director", "senior"), ("Contabile Senior a riporto di Direttore", "senior"),
+     ("Impiegato Junior, riporta a Dirigente", "junior"), ("Junior Analyst for the Head of Sales", "junior"),
+     ("Contabile Senior al Direttore", "senior"), ("Impiegata Senior alla Direttrice", "senior"),
+     ("Analista Senior del Direttore", "senior"), ("Contabile Junior della Direttrice", "junior"),
+     ("Head of Sales", "director"), ("Direttore del personale", "director"),
+     ("Impiegato alla Prima Esperienza", "entry"), ("Junior Customer Operations Assistant", "junior"),
+     ("Executive Assistant", None), ("Assistant to the CEO", None),
+     ("Impiegato anche prima esperienza", "junior"),
+     ("Contabile Senior dell'Amministratore Delegato", "senior"),
+     ("Impiegata Senior all'Amministratore Delegato", "senior"), ("Lead Assistant", None),
+     ("Analyst to the Senior Partner", None), ("Developer for the Junior Team", "junior")],
 )  # fmt: skip
 def test_seniority_stated_is_a_level_word_in_the_title(title, level):
     found = run("", title).seniority_stated
@@ -141,6 +150,12 @@ def test_a_level_label_opens_a_line(text, level):
     assert (found.value if found else None) == level
 
 
+@pytest.mark.parametrize(("text", "level"), [("Level: Director", None), ("Livello: Senior", "senior")])
+def test_an_assistants_level_label_states_only_its_own_grade(text, level):
+    found = run(text, "Executive Assistant").seniority_stated
+    assert (found.value if found else None) == level
+
+
 @pytest.mark.parametrize(
     ("title", "description", "level"),
     [("Capo Turno Pressofusione", "", "lead"), ("Coordinatrice di sala", "", "lead"),
@@ -150,7 +165,7 @@ def test_a_level_label_opens_a_line(text, level):
      ("Addetto vendite", "Sarai responsabile di gestire il punto vendita.", None),
      ("Engineer", "Responsibilities\n- Mentor more junior engineers.", "senior"),
      ("Engineer", "Access to learning resources and mentorship.", None),
-     ("Commerciale", "Valutiamo anche candidati alla prima esperienza.", "entry"),
+     ("Commerciale", "Valutiamo anche candidati alla prima esperienza.", "junior"),
      ("Trade Marketing Manager", "Una prima esperienza di gestione di un team.", None),
      ("Team Leader Customer Care", "", "lead"), ("Team-Lead Support", "", "lead"), ("Shift Lead", "", "lead"),
      ("Capi Reparto Montaggio", "", "lead"), ("Capo-reparto", "", "lead"),
@@ -191,7 +206,29 @@ def test_inferred_seniority_quotes_every_evidence_that_agrees():
     assert found and found.value == "senior"
     assert found.quotes == ["Mentor others", "- 5+ years of experience in backend work"]
     in_title = run("", "Impiegato anche prima esperienza").seniority_inferred
-    assert in_title and in_title.value == "entry"
+    assert in_title and in_title.value == "junior"
+
+
+@pytest.mark.parametrize(
+    ("description", "level", "quote"),
+    [("Il ruolo è aperto anche alla prima esperienza.", "junior", "anche alla prima esperienza"),
+     ("Valutiamo anche neolaureati in Economia.", "junior", "anche neolaureati"),
+     ("Aperto anche senza esperienza precedente.", "junior", "anche senza esperienza"),
+     ("Aperto anche a neolaureati.", "junior", "anche a neolaureati"),
+     ("Valutiamo anche candidati senza esperienza.", "junior", "anche candidati senza esperienza"),
+     ("Cerchiamo candidati senza esperienza.", "entry", "senza esperienza"),
+     ("Valutiamo anche due candidati alla prima esperienza.", "junior",
+      "anche due candidati alla prima esperienza"),
+     ("Valutiamo anche tre bravi candidati alla prima esperienza.", "entry", "alla prima esperienza"),
+     ("Cerchiamo neolaureati, anche alla prima esperienza.", "entry", "neolaureati"),
+     ("Aperto anche alla prima esperienza; ideale per neolaureati.", "entry", "neolaureati"),
+     ("Valutiamo anche candidati senza esperienza. Cerchiamo neolaureati.", "entry", "neolaureati"),
+     ("Cerchiamo un neolaureato in Economia.", "entry", "neolaureato"),
+     ("Il ruolo è per chi è alla prima esperienza.", "entry", "alla prima esperienza")],
+)  # fmt: skip
+def test_first_timers_welcome_too_suggests_junior_not_entry(description, level, quote):
+    found = run(description, "Commerciale").seniority_inferred
+    assert found and (found.value, found.quotes) == (level, [quote])
 
 
 @pytest.mark.parametrize(
@@ -1225,7 +1262,7 @@ def test_an_annual_figure_without_a_basis_word_is_assumed_gross_in_italy_only(de
 def test_the_payments_a_year_come_with_their_quote():
     pay = run("RAL 30.000 €, 13° e 14° mensilità").salary
     assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
-    assert pay.payments_per_year.quote == "14° mensilità"
+    assert pay.payments_per_year.quote == "13° e 14°"
 
 
 def test_a_target_beside_the_fixed_pay_is_kept_apart():
@@ -1351,6 +1388,25 @@ def test_an_allowance_is_a_stipend_only_for_an_internship_and_never_beside_a_ral
     assert pay and pay.pay_basis == basis
 
 
+@pytest.mark.parametrize(
+    ("title", "text", "basis"),
+    [
+        (
+            "Marketing Intern",
+            "Tirocinio formativo (stage) di 6 mesi.\n\nCompenso: Rimborso spese di €800-1000/mese",
+            "stipend",
+        ),
+        ("Marketing", "Offriamo uno stage di 6 mesi.\n\nRAL 24.000 €", "employee_gross"),
+        ("Marketing", "Contratto a tempo indeterminato.\n\nRimborso spese 300 € al mese", None),
+        ("Marketing", "Tirocinio di 6 mesi.\n\n1.000 € al mese con partita IVA", "freelance_fee"),
+        ("Marketing", "Tirocinio di 6 mesi.\n\nRetribuzione 25.000 € annui", "stipend"),
+    ],
+)
+def test_pay_in_an_internship_ad_is_a_stipend_unless_its_clause_says_otherwise(title, text, basis):
+    pay = run(text, title=title).salary
+    assert pay and pay.pay_basis == basis
+
+
 def test_a_payment_count_after_the_amount_drops_only_that_end():
     pay = run("RAL 30.000 € e 14 mensilità").salary
     assert pay and (pay.min, pay.max) == (30000, 30000)
@@ -1360,6 +1416,18 @@ def test_a_payment_count_after_the_amount_drops_only_that_end():
 def test_the_payment_count_is_the_highest_stated():
     pay = run("RAL 30.000 €, tredicesima e quattordicesima").salary
     assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
+
+
+@pytest.mark.parametrize("months", ["13a e 14a", "13ª e 14ª", "13° e 14°", "13esima e 14esima"])
+def test_paired_thirteenth_and_fourteenth_make_fourteen_payments(months):
+    pay = run(f"Netto mensile 1.400 €, con {months}").salary
+    assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
+
+
+@pytest.mark.parametrize("address", ["Via Roma 14a", "Via Roma 13a e 14ab"])
+def test_an_address_number_is_not_a_payment_count(address):
+    pay = run(f"Netto mensile 1.400 €. Sede: {address}, Milano").salary
+    assert pay and pay.payments_per_year is None
 
 
 @pytest.mark.parametrize(
@@ -1770,6 +1838,50 @@ def test_one_reserved_mention_beats_an_open_also_one():
         "Posizione aperta anche alle categorie protette.\nRequisiti: iscrizione alle categorie protette."
     )
     assert run(description).reserved_category.value == "l68"
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "quote"),
+    [
+        ("Candidatura Spontanea - Alias", "In Alias crediamo nelle persone.", "Candidatura Spontanea"),
+        ("Open Application", "Didn't find a position?", "Open Application"),
+        ("Impiegato", "Inviaci la tua autocandidatura.", "autocandidatura"),
+        ("Talent Pool – Sales", "Join us.", "Talent Pool"),
+        ("Cuoco - Cerchiamo sempre", "Unisciti a noi.", "Cerchiamo sempre"),
+        ("Impiegato", "Accettiamo candidature spontanee.", "candidature spontanee"),
+        ("Talent Pool – Sales", "Inviaci la tua autocandidatura.", "Talent Pool"),
+        ("Candidatura  spontanea", "Unisciti a noi.", "Candidatura  spontanea"),
+        ("Candidatura spontanea - Talent Pool", "x", "Candidatura spontanea"),
+        ("Open Applications 2027", "x", "Open Applications"),
+        ("Talent Pools - Engineering", "x", "Talent Pools"),
+        ("Join our Talent Communities", "x", "Talent Communities"),
+    ],
+)
+def test_an_open_application_is_evergreen(title, description, quote):
+    found = run(description, title).evergreen
+    assert found and found.value is True and found.quote == quote
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Application deadline: 1 March.",
+        "Open applications to the pool are closed.",
+        "Il talento conta.",
+        "We'll keep your CV for future opportunities.",
+        "Join our talent community.",
+        "Cerchiamo sempre di innovare.",
+        "Submit an open application through our careers page.",
+        "Reopen application window",
+    ],
+)
+def test_a_specific_vacancy_is_not_evergreen(description):
+    assert run(description, "Backend Developer").evergreen is None
+
+
+@pytest.mark.parametrize("title", ["Reopen Application", "Talent Pooling Lead"])
+def test_a_phrase_inside_a_longer_word_in_the_title_is_not_evergreen(title):
+    assert run("x", title).evergreen is None
 
 
 def test_practical_requirements_are_flags_with_their_quote_never_skills():

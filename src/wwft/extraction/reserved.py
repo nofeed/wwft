@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 from wwft.extraction.models import ReservedCategory, Stated
 from wwft.extraction.requirements import clause_bounds
-from wwft.extraction.vocabulary import any_spelling, negator_before, vocabulary
+from wwft.extraction.vocabulary import any_spelling, negator_before, vocabulary, whole_words
 
 # A sentence ends at a line break, a semicolon, or a full stop before a capital ("L. 68/99" goes on).
 _SENTENCE_END = re.compile(r"[;\n]|\.\s+(?=[A-ZÀ-Ý])")
@@ -31,7 +31,7 @@ def _starts(words: list[str]) -> re.Pattern[str]:
 def _patterns() -> _Patterns:
     words = vocabulary().reserved
     return _Patterns(
-        subject=re.compile(rf"(?<!\w)(?:{any_spelling(words.subject)})(?!\w)", re.IGNORECASE),
+        subject=whole_words(words.subject),
         open_also=_starts(words.open_also),
         restricts=_starts(words.restricts),
         preference=_starts(words.preference),

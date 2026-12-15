@@ -158,6 +158,7 @@ def test_declared_defaults_are_the_ones_from_before_c0():
         "travel_ok": None, "protected_category": None, "salary.floor_tolerance_pct": 0,
         "salary.assume_gross_annual": True, "filters.hide_evergreen": False, "location.max_commute_km": None,
         "applications.reapply_after_days": 180, "applications.no_response_days": 30,
+        "applications.generic_title_per_week": 10,
         "ranking.weights.remote": {"skill": 50, "seniority": 20, "location": 15, "language": 10, "salary": 5},
         "ranking.weights.onsite": {
             "skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10,

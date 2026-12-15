@@ -19,13 +19,14 @@ PUBLIC = DIR / "listings.jsonl"
 LEGAL_FORMS = legal_forms(load_packs(["it"])) | {"se"}
 SCALARS = (
     "salary", "seniority_stated", "seniority_inferred", "min_experience_years", "ad_language",
-    "working_time", "employer", "agency_name", "reserved_category",
+    "working_time", "employer", "agency_name", "reserved_category", "evergreen",
 )  # fmt: skip
 SALARY_PARTS = ("min", "max", "currency", "period", "ral", "includes_variable")
 # Scored apart from the amount, from the salary label: its basis, payments a year and the target beside it.
 PAY_DETAILS = ("pay_basis", "payments_per_year", "target_pay")
 VALUE_LISTS = ("contract_type", "practical", "certificates")
-# reserved_category is labelled only on the records that state it: a record without the label states none.
+# reserved_category and evergreen are labelled only on the records that state them: a record without the
+# label states none.
 UNSTATED = {"value": "unknown", "quote": None}
 
 
