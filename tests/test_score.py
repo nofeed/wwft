@@ -507,6 +507,15 @@ async def test_the_reserved_flag_is_the_same_whatever_the_protected_category(rea
         assert await match_job(ready, job_id) == unset
 
 
+async def test_asking_the_candidate_to_pay_leads_the_red_flags(ready):
+    job_id = _save(ready, "Bella presenza. È richiesta una quota di iscrizione al corso.", "q")
+    flags = (await match_job(ready, job_id))["red_flags"]
+    assert flags[:2] == [
+        'asks the candidate to pay, a common sign of a scam: "È richiesta una quota di iscrizione al corso"',
+        'may not comply with employment law: "Bella presenza"',
+    ]
+
+
 async def test_hide_evergreen_only_flags_until_evergreen_is_measured(ready):
     job_id = _save(ready, "Candidatura spontanea: inviaci il tuo CV.", "p")
     shown = await match_job(ready, job_id)

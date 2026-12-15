@@ -19,6 +19,7 @@ Practical = Literal["driving_licence", "own_car", "shifts", "nights_weekends", "
 AgencySignal = Literal[
     "somministrazione", "ricerca_selezione", "direct_hire", "staff_leasing", "authorisation_line"
 ]  # fmt: skip
+Compliance = Literal["age_limit", "appearance", "photo", "current_salary", "asks_candidate_to_pay"]
 AdLanguage = Literal["IT", "EN", "DE", "FR", "ES", "PT", "NL"]
 
 
@@ -94,6 +95,7 @@ class Extraction(BaseModel):
     spoken_languages: list[SpokenLanguage] = Field(default_factory=list)
     primary_stack: list[Skill] = Field(default_factory=list)  # required stack skills of a tech role
     region_restriction: Stated[str] | None = None
+    compliance: list[Stated[Compliance]] = Field(default_factory=list)  # flags only (finding 19)
 
     def quotes(self) -> list[str]:
         """Every quote the extraction rests on; each is an exact substring of the listing text."""
@@ -106,5 +108,5 @@ class Extraction(BaseModel):
         found += [self.salary.field_disagrees] if self.salary and self.salary.field_disagrees else []
         found += self.seniority_inferred.quotes if self.seniority_inferred else []
         many: list[Quoted] = [*self.contract_type, *self.skills, *self.spoken_languages, *self.practical]
-        many += [*self.certificates, *self.agency_signals]
+        many += [*self.certificates, *self.agency_signals, *self.compliance]
         return found + [item.quote for item in many]

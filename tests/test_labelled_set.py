@@ -5,7 +5,7 @@ from typing import get_args
 
 import pytest
 
-from wwft.extraction.models import ContractType, Practical, ReservedCategory
+from wwft.extraction.models import Compliance, ContractType, Practical, ReservedCategory
 from wwft.packs import italy
 
 DIR = Path(__file__).parent / "fixtures" / "labelled"
@@ -25,8 +25,13 @@ CONTRACT_TYPES = set(get_args(ContractType))
 # evergreen where the ad states them.
 OPTIONAL = {"working_time", "reserved_category", "evergreen"}
 RESERVED = set(get_args(ReservedCategory))
-# List fields only the Italian ads that state them label (T15): their values, by field.
-LISTED = {"practical": set(get_args(Practical)), "certificates": set(italy().practical_words.certificates)}
+# List fields only some records label, with their values: compliance where the ad has an issue (T19),
+# practical and certificates in the Italian ads that state them (T15).
+LIST_OPTIONAL = {
+    "compliance": set(get_args(Compliance)),
+    "practical": set(get_args(Practical)),
+    "certificates": set(italy().practical_words.certificates),
+}
 CEFR = {"A1", "A2", "B1", "B2", "C1", "C2"}
 SALARY = {
     "min", "max", "currency", "period", "ral", "includes_variable", "pay_basis", "pay_basis_assumed",
@@ -66,7 +71,7 @@ def quotes(record: dict) -> list[tuple[str, str | None]]:
     found = [(f, labels[f]["quote"]) for f in scalars(labels) if labels[f]["value"] != "unknown"]
     found += [("seniority_inferred", q) for q in labels["seniority_inferred"]["quotes"]]
     found += [("contract_type", item["quote"]) for item in labels["contract_type"]]
-    found += [(field, item["quote"]) for field in LISTED for item in labels.get(field, [])]
+    found += [(field, item["quote"]) for field in LIST_OPTIONAL for item in labels.get(field, [])]
     found += [("skills", item["quote"]) for item in labels["skills"]]
     found += [("spoken_languages", item["quote"]) for item in labels["spoken_languages"]]
     found += [("sources_disagree", q) for item in labels["sources_disagree"] for q in item["quotes"]]
@@ -115,10 +120,10 @@ def test_no_personal_name_in_public_urls(records: list[dict]) -> None:
 def test_schema(any_records: list[dict]) -> None:
     for record in any_records:
         labels = record["labels"]
-        assert FIELDS <= set(labels) <= FIELDS | OPTIONAL | set(LISTED), record["id"]
-        for field, values in LISTED.items():
-            assert all(set(item) == {"value", "quote"} for item in labels.get(field, [])), record["id"]
-            assert {item["value"] for item in labels.get(field, [])} <= values, record["id"]
+        assert FIELDS <= set(labels) <= FIELDS | OPTIONAL | set(LIST_OPTIONAL), record["id"]
+        listed = [(field, item) for field in LIST_OPTIONAL for item in labels.get(field, [])]
+        for field, item in listed:
+            assert set(item) == {"value", "quote"} and item["value"] in LIST_OPTIONAL[field], record["id"]
         if "reserved_category" in labels:
             assert labels["reserved_category"]["value"] in RESERVED, record["id"]
         if "evergreen" in labels:

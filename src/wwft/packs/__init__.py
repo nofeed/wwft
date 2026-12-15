@@ -230,6 +230,29 @@ class PracticalWords(BaseModel):
     certificates: dict[str, list[NonEmpty]] = Field(default_factory=dict)
 
 
+class ComplianceWords(BaseModel):
+    """The words extraction reads wording an ad may not lawfully use by, matched literally (finding 19)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Beside the age words, what starts an age limit here only ("giovani"; "under 30" needs no unit); a
+    # maximum ("massima") makes a lone 18 one. Programmes the law ties to an age, like apprenticeship, are
+    # exempt ("Garanzia Giovani").
+    young: list[NonEmpty] = Field(default_factory=list)
+    no_unit: list[NonEmpty] = Field(default_factory=list)
+    maximum: list[NonEmpty] = Field(default_factory=list)
+    exempt: list[NonEmpty] = Field(default_factory=list)
+    # No limit: right after an age word ("età media"), right before a lone number ("giovani da 15 anni"), or
+    # after the years ("max 10 anni nel ruolo").
+    not_limit: list[NonEmpty] = Field(default_factory=list)
+    since: list[NonEmpty] = Field(default_factory=list)
+    not_age_after: list[NonEmpty] = Field(default_factory=list)
+    appearance: list[NonEmpty] = Field(default_factory=list)
+    photo: list[NonEmpty] = Field(default_factory=list)
+    current_salary: list[NonEmpty] = Field(default_factory=list)
+    asks_candidate_to_pay: list[NonEmpty] = Field(default_factory=list)
+
+
 class PageWords(BaseModel):
     """The words the page check reads a job page by, matched literally."""
 
@@ -254,8 +277,11 @@ class RequirementWords(BaseModel):
     # What opens a list of examples ("ad esempio"), and words that address the candidate ("hai").
     examples: list[NonEmpty] = Field(default_factory=list)
     candidate_cues: list[NonEmpty] = Field(default_factory=list)
-    # Negators that cancel what follows them ("escluso").
+    # Negators that cancel what follows them ("escluso"), and those that cancel only the next word, past an
+    # article ("senza esperienza", "nessuna quota").
     negations: list[NonEmpty] = Field(default_factory=list)
+    next_word_negations: list[NonEmpty] = Field(default_factory=list)
+    articles: list[NonEmpty] = Field(default_factory=list)
     # A title word that names a developer role.
     title_roles: list[NonEmpty] = Field(default_factory=list)
 
@@ -379,6 +405,7 @@ class MarketPack(BaseModel):
     agency_words: AgencyWords = Field(default_factory=AgencyWords)
     reserved_words: ReservedWords = Field(default_factory=ReservedWords)
     practical_words: PracticalWords = Field(default_factory=PracticalWords)
+    compliance_words: ComplianceWords = Field(default_factory=ComplianceWords)
     # A post that is an open application, not a specific vacancy: anywhere ("candidatura spontanea"), or only
     # in the title, where footers use the words too ("talent pool").
     evergreen_phrases: list[NonEmpty] = Field(default_factory=list)
@@ -395,7 +422,7 @@ class MarketPack(BaseModel):
     profile_words: ProfileWords = Field(default_factory=ProfileWords)
     contract_words: ContractWords = Field(default_factory=ContractWords)
     resume_words: ResumeWords = Field(default_factory=ResumeWords)
-    # Words that make a number of years an age limit, not experience (età).
+    # Words that make a number of years an age, not experience (età).
     age_words: list[NonEmpty] = Field(default_factory=list)
     places_source: str | None = None
     municipalities: list[Municipality] = Field(default_factory=list)
@@ -485,7 +512,8 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",
-        "contract_words", "resume_words", "agency_words", "reserved_words", "practical_words", "page_words",
+        "contract_words", "resume_words", "agency_words", "reserved_words", "practical_words",
+        "compliance_words", "page_words",
         "area_phrases",
     )  # fmt: skip
     update: dict[str, Any] = {name: _union(getattr(base, name), getattr(extra, name)) for name in lists}

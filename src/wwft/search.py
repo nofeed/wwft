@@ -314,6 +314,7 @@ _PRACTICAL: dict[Practical, str] = {
     "travel": "work travel",
     "on_call_duty": "on-call duty",
 }
+_PAYS = "job.asks_candidate_to_pay"
 AD_TEXT_UNAVAILABLE = (
     "Not checked: {source} shares only a summary of this ad, so spoken languages, experience, stack and "
     "seniority were not checked. Open the ad to check."
@@ -350,6 +351,7 @@ class Judge:
             self._age,
             self._reserved,
             self._practical,
+            self._compliance,
             self._evergreen,
         )
         for check in checks:
@@ -485,6 +487,20 @@ class Judge:
                 Message.of(
                     "job.practical_requirement", "asks for {requirement}", quote, requirement=requirement
                 )
+            )
+        return None
+
+    def _compliance(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """Flags only (finding 19)."""
+        for issue in job["extraction"].compliance:
+            flags.append(
+                Message.of(
+                    "job.asks_candidate_to_pay",
+                    "asks the candidate to pay, a common sign of a scam",
+                    issue.quote,
+                )
+                if f"job.{issue.value}" == _PAYS
+                else Message.of("job.may_not_comply", "may not comply with employment law", issue.quote)
             )
         return None
 
@@ -720,6 +736,7 @@ async def _filters(candidates: list[Candidate], ctx: PipelineContext) -> list[Ca
             continue
         candidate.set_aside, flags = ctx.judge.verdict(candidate.job)
         candidate.flags.extend(flags)
+        candidate.flags.sort(key=lambda flag: flag.code != _PAYS)  # the stronger flag leads (finding 19)
     return candidates
 
 
