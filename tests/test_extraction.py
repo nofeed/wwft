@@ -1918,3 +1918,14 @@ def test_practical_requirements_are_flags_with_their_quote_never_skills():
 def test_negated_or_other_wording_states_no_practical_requirement(description):
     found = run(description, "Operaio")
     assert (found.practical, found.certificates) == ([], [])
+
+
+def test_a_negated_mention_is_skipped_and_the_next_one_quoted():
+    found = run("Non è richiesta la patente B per il colloquio.\nRequisiti: patente di guida.", "Autista")
+    assert [(item.value, item.quote) for item in found.practical] == [("driving_licence", "patente di guida")]
+
+
+@pytest.mark.parametrize("quote", ["PatenteB", "patente  B"])
+def test_a_practical_phrase_matches_with_any_spacing(quote):
+    found = run(f"Requisiti: {quote}.", "Autista")
+    assert [(item.value, item.quote) for item in found.practical] == [("driving_licence", quote)]

@@ -5,7 +5,7 @@ import re
 from functools import cache
 
 from wwft.extraction.models import AgencySignal, Stated
-from wwft.extraction.vocabulary import any_spelling, vocabulary, whole_words
+from wwft.extraction.vocabulary import any_spelling, first_mentions, vocabulary, whole_words
 
 CONFIDENCE = 0.9
 
@@ -28,8 +28,4 @@ def _patterns() -> dict[AgencySignal, re.Pattern[str]]:
 
 
 def agency_signals(text: str) -> list[Stated[AgencySignal]]:
-    found: list[Stated[AgencySignal]] = []
-    for signal, pattern in _patterns().items():
-        if match := pattern.search(text):
-            found.append(Stated(value=signal, quote=match[0], confidence=CONFIDENCE))
-    return found
+    return first_mentions(text, _patterns(), CONFIDENCE)

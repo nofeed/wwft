@@ -7,10 +7,11 @@ freelance) and the ad-language stopwords.
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from functools import cache
 from typing import NamedTuple
 
+from wwft.extraction.models import Stated
 from wwft.languages import LANGUAGES
 from wwft.packs import (
     AgencyWords,
@@ -140,3 +141,22 @@ def vocabulary() -> Vocabulary:
 def negator_before(text: str, start: int) -> re.Match[str] | None:
     """The nearest negator ("not", "non", "escluso") shortly before a position, in its sentence."""
     return vocabulary().negation.search(text[max(0, start - NEGATION_REACH) : start])
+
+
+def _never(text: str, start: int) -> None:
+    return None
+
+
+def first_mentions[K: str](
+    text: str,
+    patterns: Mapping[K, re.Pattern[str]],
+    confidence: float,
+    cancels: Callable[[str, int], object] = _never,
+) -> list[Stated[K]]:
+    """Each key whose pattern matches, quoting its first mention that `cancels` (a negator) does not."""
+    found: list[Stated[K]] = []
+    for key, pattern in patterns.items():
+        quote = next((m[0] for m in pattern.finditer(text) if not cancels(text, m.start())), None)
+        if quote:
+            found.append(Stated(value=key, quote=quote, confidence=confidence))
+    return found

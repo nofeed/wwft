@@ -319,8 +319,7 @@
       "escluso",
       "esclusa",
       "esclusi",
-      "escluse",
-      "senza"
+      "escluse"
     ]
   },
   "language_words": {
@@ -790,7 +789,7 @@
     ],
     "nights_weekends": [
       "turni notturni", "turno notturno", "turni di notte", "turno di notte", "lavoro notturno",
-      "orario notturno", "i weekend", "nei weekend", "nel weekend", "weekend e festivi", "nel fine settimana",
+      "orario notturno", "nei weekend", "nel weekend", "weekend e festivi", "nel fine settimana",
       "nei fine settimana", "domenica e festivi", "domeniche e festivi", "nei festivi"
     ],
     "travel": [

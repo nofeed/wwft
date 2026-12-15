@@ -20,6 +20,7 @@ from wwft.contracts import ResultRow, SearchFilters
 from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
 from wwft.employers import Employer, ats_listings, employer_stage
+from wwft.extraction.models import Practical
 from wwft.extraction.stage import extract_stage
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
@@ -305,7 +306,7 @@ def _apply_preferences(store: Store, filters: SearchFilters) -> tuple[SearchFilt
 
 
 _RESERVED = frozenset({"l68", "l68_art1", "l68_art18"})  # "open_also" never restricts
-_PRACTICAL = {
+_PRACTICAL: dict[Practical, str] = {
     "driving_licence": "a driving licence",
     "own_car": "your own car",
     "shifts": "shift work",
