@@ -8,12 +8,13 @@ import pytest
 import respx
 from conftest import RESUMES
 from mcp import Client
+from support.rules import NO_FLOORS, floors
 from support.source_mocks import mock_sources
 from support.stored import save_job
 
 from wwft import embeddings, rank, scoring
 from wwft.contracts import SearchFilters
-from wwft.extraction.models import Extraction, Salary, SpokenLanguage, Stated
+from wwft.extraction.models import Extraction, Quoted, Salary, SpokenLanguage, Stated
 from wwft.jobs import age_day, load_jobs
 from wwft.messages import Message
 from wwft.onboarding import import_resume
@@ -49,9 +50,7 @@ def _profile(**changes):
         preferred_stack=[],
         remote=None,
         spoken=None,
-        salary_floor=None,
-        part_time_floor=None,
-        floor_tolerance_pct=0.0,
+        floors=NO_FLOORS,
         commute=None,
     )
     return replace(profile, **changes)
@@ -83,8 +82,8 @@ def test_with_only_skills_known_the_score_is_the_skill_fit():
 
 def test_unknowns_neither_add_nor_subtract():
     unknown = _score(_job("Ruby."))
-    paid = _score(_job("Ruby.", Extraction(salary=_pay(50000, 60000))), _profile(salary_floor=FLOOR))
-    low = _score(_job("Ruby.", Extraction(salary=_pay(30000, 40000))), _profile(salary_floor=FLOOR))
+    paid = _score(_job("Ruby.", Extraction(salary=_pay(50000, 60000))), _profile(floors=floors(salary=FLOOR)))
+    low = _score(_job("Ruby.", Extraction(salary=_pay(30000, 40000))), _profile(floors=floors(salary=FLOOR)))
     assert low < unknown < paid
     no_floor = _score(_job("Ruby.", Extraction(salary=_pay(30000, 40000))))
     languages_unknown = _score(_job("Ruby.", Extraction(spoken_languages=[_required("de")])))
@@ -194,26 +193,47 @@ def test_nearer_jobs_rank_higher_with_onsite_weights():
     ],
 )
 def test_salary_fit_compares_yearly_gross_pay_in_the_floor_currency(pay, fit):
-    assert rank.salary_fit(Extraction(salary=pay), _profile(salary_floor=FLOOR)) == fit
+    assert (
+        rank.salary_fit(_job("Annuncio.", Extraction(salary=pay)), _profile(floors=floors(salary=FLOOR)))
+        == fit
+    )
 
 
 def test_no_floor_no_salary_fit():
-    assert rank.salary_fit(Extraction(salary=_pay(50000, 60000)), _profile()) is None
+    assert rank.salary_fit(_job("Annuncio.", Extraction(salary=_pay(50000, 60000))), _profile()) is None
+
+
+def test_pay_in_a_job_with_no_ad_text_is_not_scored():
+    assert (
+        rank.salary_fit(
+            _job("", Extraction(salary=_pay(50000, 60000))), _profile(floors=floors(salary=FLOOR))
+        )
+        is None
+    )
 
 
 def test_part_time_pay_is_compared_only_with_the_part_time_floor():
     part_time = Extraction(
-        salary=_pay(25000, 28000), working_time=Stated(value="part_time", quote="part time", confidence=0.9)
+        salary=_pay(25000, 28000, part_time_pay=Quoted(quote="RAL part time", confidence=0.85)),
+        working_time=Stated(value="part_time", quote="part time", confidence=0.9),
     )
-    assert rank.salary_fit(part_time, _profile(salary_floor=FLOOR)) is None
+    assert rank.salary_fit(_job("Annuncio.", part_time), _profile(floors=floors(salary=FLOOR))) is None
     part_floor = {"amount": 24000, "currency": "EUR"}
-    assert rank.salary_fit(part_time, _profile(salary_floor=FLOOR, part_time_floor=part_floor)) == 1.0
+    assert (
+        rank.salary_fit(
+            _job("Annuncio.", part_time), _profile(floors=floors(salary=FLOOR, part_time=part_floor))
+        )
+        == 1.0
+    )
 
 
 def test_the_floor_allows_its_tolerance():
     near = Extraction(salary=_pay(41000, 44000))
-    assert rank.salary_fit(near, _profile(salary_floor=FLOOR)) == 0.0
-    assert rank.salary_fit(near, _profile(salary_floor=FLOOR, floor_tolerance_pct=10)) == 1.0
+    assert rank.salary_fit(_job("Annuncio.", near), _profile(floors=floors(salary=FLOOR))) == 0.0
+    assert (
+        rank.salary_fit(_job("Annuncio.", near), _profile(floors=floors(salary=FLOOR, tolerance_pct=10)))
+        == 1.0
+    )
 
 
 def test_required_languages_count_at_their_level():
@@ -259,7 +279,8 @@ def test_the_score_stays_at_most_100():
     ],
 )
 def test_the_weight_set_follows_the_remote_preference(store, remote, weights):
-    profile = scoring.profile(store.conn, SearchFilters(remote=remote), set(), None)
+    filters = SearchFilters(remote=remote)
+    profile = scoring.profile(store.conn, filters, _judge(store, filters, [], set()))
     assert profile.weights == SETTINGS[weights].default
     assert scoring.weights_name(remote) == weights
 
@@ -277,15 +298,14 @@ def test_the_profile_reads_the_settings_and_the_search_floor(store):
         set_setting(store, name, value, "user")
     near = rank.Commute(ITALY, [MILANO], 25)
     filters = SearchFilters(remote="onsite", salary_min=45000, currency="EUR")
-    assert scoring.profile(store.conn, filters, {"ruby"}, near) == rank.Profile(
+    judge = replace(_judge(store, filters, [], set()), skills={"ruby"}, commute=near)
+    assert scoring.profile(store.conn, filters, judge) == rank.Profile(
         weights={"skill": 1, "seniority": 0, "location": 0, "language": 0, "salary": 0},
         skills=frozenset({"ruby"}),
         preferred_stack=["ruby", "elixir"],
         remote="onsite",
         spoken={"it": "native"},
-        salary_floor=FLOOR,
-        part_time_floor={"amount": 30000, "currency": "EUR"},
-        floor_tolerance_pct=5,
+        floors=floors(salary=FLOOR, part_time={"amount": 30000, "currency": "EUR"}, tolerance_pct=5),
         commute=near,
     )
 

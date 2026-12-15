@@ -2,7 +2,7 @@
 
 import asyncio
 import sqlite3
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wwft import embeddings, rank
 from wwft.contracts import ReasonCode, SearchFilters
@@ -12,6 +12,9 @@ from wwft.packs.localities import Gazetteer
 from wwft.pipeline import Candidate, PipelineContext
 from wwft.resume import latest_resume_text
 from wwft.settings import Store, current
+
+if TYPE_CHECKING:
+    from wwft.search import Judge
 
 ITALIAN_IMPLIED = f"job.{ReasonCode.ITALIAN_LIKELY_REQUIRED}"
 
@@ -33,23 +36,15 @@ def commute(
     return rank.Commute(gazetteer, places, max_km) if places else None
 
 
-def profile(
-    conn: sqlite3.Connection, filters: SearchFilters, mine: set[str], near: rank.Commute | None
-) -> rank.Profile:
-    spoken = current(conn, "spoken_languages")
-    floor = (
-        None if filters.salary_min is None else {"amount": filters.salary_min, "currency": filters.currency}
-    )
+def profile(conn: sqlite3.Connection, filters: SearchFilters, judge: "Judge") -> rank.Profile:
     return rank.Profile(
         weights=current(conn, weights_name(filters.remote)),
-        skills=frozenset(mine),
+        skills=frozenset(judge.skills),
         preferred_stack=current(conn, "preferred_stack") or [],
         remote=filters.remote,
-        spoken=None if spoken is None else {item["language"]: item["level"] for item in spoken},
-        salary_floor=floor,
-        part_time_floor=current(conn, "part_time_floor"),
-        floor_tolerance_pct=current(conn, "salary.floor_tolerance_pct"),
-        commute=near,
+        spoken=judge.rules.spoken,
+        floors=judge.rules.floors,
+        commute=judge.commute,
     )
 
 
@@ -104,7 +99,7 @@ async def score_stage(candidates: list[Candidate], ctx: PipelineContext) -> list
     wanted = [family for family in ctx.families if family.id in wanted_ids]
     semantic, ctx.ranking = await _semantic(ctx.store, [c.job for c in candidates], wanted)
     ctx.ranking["weights"] = weights_name(ctx.filters.remote)
-    mine = profile(ctx.store.conn, ctx.filters, ctx.judge.skills, ctx.judge.commute)
+    mine = profile(ctx.store.conn, ctx.filters, ctx.judge)
     for c in candidates:
         implied = any(flag.code == ITALIAN_IMPLIED for flag in c.flags)
         c.score = rank.score(c.job, mine, semantic.get(c.job["id"]), implied)

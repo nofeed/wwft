@@ -173,6 +173,9 @@ class PayWords(BaseModel):
     labels: list[NonEmpty] = Field(default_factory=list)
     # Anywhere in the ad: the pay is a self-employed fee ("partita IVA").
     freelance: list[NonEmpty] = Field(default_factory=list)
+    # Anywhere in the ad: a yearly figure is the actual part-time pay, not its full-time equivalent. A space
+    # also matches a hyphen; {hours} is any number.
+    part_time_pay: list[NonEmpty] = Field(default_factory=list)
     # The stated number of payments a year ("14 mensilità").
     payments: dict[Annotated[PaymentsPerYear, BeforeValidator(int)], list[NonEmpty]] = Field(
         default_factory=dict

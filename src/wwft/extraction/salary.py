@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Any, Literal, NamedTuple
 
-from wwft.extraction.models import ContractType, PayBasis, Salary, Stated
-from wwft.extraction.vocabulary import any_of
+from wwft.extraction.models import ContractType, PayBasis, Quoted, Salary, Stated
+from wwft.extraction.vocabulary import any_of, negator_before
 from wwft.packs import (
     MarketPack,
     PaymentsPerYear,
@@ -18,6 +18,7 @@ from wwft.packs import (
     markets_for,
     union_words,
 )
+from wwft.pay import FULL_TIME_HOURS
 from wwft.sources import market_of
 
 _CODES = {
@@ -117,6 +118,7 @@ class _Patterns(NamedTuple):
     freelance: re.Pattern[str]
     label: re.Pattern[str]
     payments: dict[PaymentsPerYear, re.Pattern[str]]
+    part_time_pay: re.Pattern[str]
     conventions: dict[str, SalaryConvention]  # country: the pay convention its market pack states
     packs: list[MarketPack]
 
@@ -195,6 +197,7 @@ def _patterns() -> _Patterns:
         payments={
             n: re.compile(rf"(?<!\w)(?:{any_of(words)})(?!\w)", re.I) for n, words in pay.payments.items()
         },
+        part_time_pay=re.compile(rf"(?<!\w)(?:{_part_time_words(pay.part_time_pay)})(?!\w)", re.I),
         conventions={pack.country: pack.salary for pack in packs if pack.salary},
         packs=packs,
     )
@@ -416,6 +419,23 @@ def pay_country(job: Mapping[str, Any]) -> str | None:
     return countries.pop() if len(countries) == 1 else None
 
 
+_HOURS = r"\d+(?:[.,]\d+)?"
+
+
+def _part_time_words(words: list[str]) -> str:
+    return any_of(words).replace(r"\ ", r"[\s-]+").replace(re.escape("{hours}"), _HOURS)
+
+
+def _part_time_pay(text: str) -> Quoted | None:
+    """Pay scaled to a full-time week ("sulle 40 ore") is the full-time figure, not part-time pay."""
+    for found in _patterns().part_time_pay.finditer(text):
+        hours = re.search(_HOURS, found[0])
+        full_time = hours is not None and parse_number(hours[0]) >= FULL_TIME_HOURS
+        if not full_time and not negator_before(text, found.start()):
+            return Quoted(quote=found[0], confidence=0.85)
+    return None
+
+
 def salary(text: str, country: str | None, offered: set[ContractType]) -> tuple[Salary | None, Salary | None]:
     """The fixed pay a listing states and the target pay beside it, from its words before its "Salary:" field.
 
@@ -440,4 +460,5 @@ def salary(text: str, country: str | None, offered: set[ContractType]) -> tuple[
     fixed = _choose([[s for s in tier if not s.includes_variable] for tier in tiers])
     target = _choose([[s for s in tier if s.includes_variable] for tier in tiers])
     pay, target = (fixed, target) if fixed else (target, None)
-    return pay and pay.model_copy(update={"payments_per_year": _payments(text)}), target
+    update = {"payments_per_year": _payments(text), "part_time_pay": _part_time_pay(text)}
+    return pay and pay.model_copy(update=update), target
