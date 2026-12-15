@@ -827,6 +827,62 @@
     "preference": ["preferenziale", "valutate con interesse", "valutati con interesse", "903/77", "903/1977"],
     "article": ["art.", "art", "articolo"]
   },
+  "practical_words": {
+    "driving_licence": [
+      "patente B", "patente C", "patente CE", "patente D", "patente di guida", "patente di tipo B",
+      "patente cat. B", "patente categoria B", "patente di categoria B"
+    ],
+    "own_car": [
+      "automunito/a", "automunita/o", "automunito", "automunita", "automuniti", "auto propria", "propria auto",
+      "mezzo proprio", "mezzo di trasporto proprio"
+    ],
+    "shifts": [
+      "su turni", "a turni", "turni a rotazione", "turni avvicendati", "turni nella fascia", "due turni",
+      "tre turni", "2 turni", "3 turni", "turno 1", "turni a ciclo continuo", "in turnazione", "a turnazione",
+      "su turnazione", "turnazione su"
+    ],
+    "nights_weekends": [
+      "turni notturni", "turno notturno", "turni di notte", "turno di notte", "lavoro notturno",
+      "orario notturno", "turni diurni e notturni", "anche notturni", "lavoro nel weekend",
+      "lavorare nel weekend", "lavorare nei weekend", "lavorare anche nel weekend", "lavorare anche nei weekend",
+      "disponibilità nel weekend", "disponibilità nei weekend", "disponibilità a lavorare nel weekend",
+      "disponibilità a lavorare nei weekend", "weekend e festivi", "nel fine settimana", "nei fine settimana",
+      "domenica e festivi", "domeniche e festivi", "nei festivi", "il sabato e la domenica", "giorni festivi"
+    ],
+    "travel": [
+      "disponibilità a trasferte", "disponibilità alle trasferte", "disponibilità per trasferte",
+      "disponibilità a frequenti trasferte", "disponibilità a brevi trasferte", "frequenti trasferte",
+      "trasferte frequenti", "disponibilità a viaggiare", "disponibile a viaggiare",
+      "disponibile a trasferte", "disponibilità a effettuare trasferte", "disponibilità a svolgere trasferte"
+    ],
+    "on_call_duty": [
+      "reperibilità a rotazione", "turni di reperibilità", "servizio di reperibilità", "svolgere reperibilità",
+      "disponibilità alla reperibilità"
+    ],
+    "certificates": {
+      "HACCP": [
+        "attestato HACCP", "attestato di formazione HACCP", "corso HACCP", "certificazione HACCP",
+        "certificato HACCP", "formazione HACCP", "conoscenza HACCP", "conoscenza delle procedure HACCP",
+        "conoscenza delle normative HACCP", "conoscenza della normativa HACCP"
+      ],
+      "muletto": [
+        "patentino muletto", "patentino del muletto", "patentino per il muletto", "patentino per muletto",
+        "abilitazione muletto", "abilitazione al muletto", "uso del muletto", "utilizzo del muletto",
+        "utilizzo muletto", "conduzione del muletto", "patentino carrellista", "patentino del carrello elevatore",
+        "patentino per carrello elevatore", "patentino carrelli elevatori", "patentino per i carrelli elevatori",
+        "patentino per i carelli elevatori", "carrello elevatore e relativo patentino",
+        "abilitazione alla conduzione di carrelli elevatori", "abilitazione all'uso del carrello elevatore",
+        "conduzione di carrelli elevatori", "conduzione del carrello elevatore", "utilizzo del carrello elevatore",
+        "utilizzo di carrelli elevatori", "uso del carrello elevatore", "uso di carrelli elevatori"
+      ],
+      "PLE": [
+        "patentino PLE", "patentino per PLE", "abilitazione PLE", "abilitazione all'uso di PLE",
+        "conduzione di PLE", "utilizzo di PLE", "uso di PLE", "patentino piattaforme di lavoro elevabili",
+        "abilitazione all'uso di piattaforme di lavoro elevabili", "utilizzo di piattaforme di lavoro elevabili",
+        "conduzione di piattaforme di lavoro elevabili"
+      ]
+    }
+  },
   "compliance_words": {
     "maximum": ["max", "max.", "massimo", "massima", "non superiore a", "non superiore ai", "non oltre i"],
     "young": ["giovani"],

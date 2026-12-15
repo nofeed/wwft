@@ -7,16 +7,18 @@ freelance) and the ad-language stopwords.
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from functools import cache
 from typing import NamedTuple
 
+from wwft.extraction.models import Stated
 from wwft.languages import LANGUAGES
 from wwft.packs import (
     AgencyWords,
     ComplianceWords,
     ContractWords,
     LanguageWords,
+    PracticalWords,
     ProfileWords,
     RequirementWords,
     ReservedWords,
@@ -85,6 +87,7 @@ class Vocabulary(NamedTuple):
     resume: ResumeWords
     agency: AgencyWords
     reserved: ReservedWords
+    practical: PracticalWords
     compliance: ComplianceWords
     optional_words: str
     optional: re.Pattern[str]
@@ -128,6 +131,7 @@ def vocabulary() -> Vocabulary:
         resume=union_words(ResumeWords(), *(pack.resume_words for pack in packs)),
         agency=union_words(AgencyWords(), *(pack.agency_words for pack in packs)),
         reserved=union_words(ReservedWords(), *(pack.reserved_words for pack in packs)),
+        practical=union_words(PracticalWords(), *(pack.practical_words for pack in packs)),
         compliance=union_words(ComplianceWords(), *(pack.compliance_words for pack in packs)),
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
@@ -160,3 +164,22 @@ def negator_before(text: str, start: int) -> re.Match[str] | None:
     The window starts at a word boundary, so a word cut by it is no negator."""
     found = vocabulary().negation.search(text, max(0, start - NEGATION_REACH), start)
     return None if found is None or _NEGATION_END.search(found["rest"]) else found
+
+
+def _never(text: str, start: int) -> None:
+    return None
+
+
+def first_mentions[K: str](
+    text: str,
+    patterns: Mapping[K, re.Pattern[str]],
+    confidence: float,
+    cancels: Callable[[str, int], object] = _never,
+) -> list[Stated[K]]:
+    """Each key whose pattern matches, quoting its first mention that `cancels` (a negator) does not."""
+    found: list[Stated[K]] = []
+    for key, pattern in patterns.items():
+        quote = next((m[0] for m in pattern.finditer(text) if not cancels(text, m.start())), None)
+        if quote:
+            found.append(Stated(value=key, quote=quote, confidence=confidence))
+    return found

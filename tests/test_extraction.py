@@ -2179,3 +2179,90 @@ def test_a_specific_vacancy_is_not_evergreen(description):
 @pytest.mark.parametrize("title", ["Reopen Application", "Talent Pooling Lead"])
 def test_a_phrase_inside_a_longer_word_in_the_title_is_not_evergreen(title):
     assert run("x", title).evergreen is None
+
+
+def test_practical_requirements_are_flags_with_their_quote_never_skills():
+    description = (
+        "Requisiti:\n- Patente B, automunito/a\n"
+        "- Disponibilità a lavorare su turni, anche notturni\n"
+        "- Disponibilità a trasferte\n- Reperibilità a rotazione\n"
+        "- Attestato HACCP, patentino muletto e patentino PLE\n- Conoscenza di SAP"
+    )
+    found = run(description, "Magazziniere")
+    assert [(item.value, item.quote) for item in found.practical] == [
+        ("driving_licence", "Patente B"), ("own_car", "automunito/a"), ("shifts", "su turni"),
+        ("nights_weekends", "anche notturni"), ("travel", "Disponibilità a trasferte"),
+        ("on_call_duty", "Reperibilità a rotazione"),
+    ]  # fmt: skip
+    assert [(item.value, item.quote) for item in found.certificates] == [
+        ("HACCP", "Attestato HACCP"), ("muletto", "patentino muletto"), ("PLE", "patentino PLE"),
+    ]  # fmt: skip
+    assert [skill.id for skill in found.skills] == ["sap"]
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Orario di giornata, senza turni notturni.",
+        "Non è richiesta la patente B.",
+        "Turni unici, servizio in turno unico.",
+        "Capo Turno di reparto.",
+        "Rimborso spese per le trasferte.",
+        "Le informazioni sono reperibili sul sito.",
+        "We are looking for people who like simple tools.",
+        "Azienda leader nella produzione di carrelli elevatori cerca impiegato.",
+        "Il nostro magazzino dispone di carrelli elevatori di ultima generazione.",
+        "Azienda produttrice di piattaforme di lavoro elevabili cerca tecnico.",
+        "Azienda certificata HACCP cerca cuoco.",
+        "Ottima reperibilità dei ricambi.",
+        "Gestirai la pianificazione dei turni del reparto.",
+        "Il primo dei turni di colloqui si terrà a maggio.",
+        "Crediamo in un ciclo continuo di miglioramento.",
+        "Servizio clienti attivo anche nel weekend.",
+        "Non è richiesto un attestato HACCP.",
+    ],
+)
+def test_negated_or_other_wording_states_no_practical_requirement(description):
+    found = run(description, "Operaio")
+    assert (found.practical, found.certificates) == ([], [])
+
+
+def test_a_negated_mention_is_skipped_and_the_next_one_quoted():
+    found = run("Non è richiesta la patente B per il colloquio.\nRequisiti: patente di guida.", "Autista")
+    assert [(item.value, item.quote) for item in found.practical] == [("driving_licence", "patente di guida")]
+
+
+@pytest.mark.parametrize("quote", ["PatenteB", "patente  B"])
+def test_a_practical_phrase_matches_with_any_spacing(quote):
+    found = run(f"Requisiti: {quote}.", "Autista")
+    assert [(item.value, item.quote) for item in found.practical] == [("driving_licence", quote)]
+
+
+@pytest.mark.parametrize(
+    ("description", "value", "quote"),
+    [
+        ("Disponibilità a effettuare trasferte in Italia.", "travel", "Disponibilità a effettuare trasferte"),
+        ("Disponibilità a svolgere trasferte.", "travel", "Disponibilità a svolgere trasferte"),
+        ("Disponibilità a turni notturni.", "nights_weekends", "turni notturni"),
+        ("Lavoro su turni diurni e notturni.", "nights_weekends", "turni diurni e notturni"),
+        ("Orario: lavoro in turnazione.", "shifts", "in turnazione"),
+        ("Disponibilità a lavorare il sabato e la domenica.", "nights_weekends", "il sabato e la domenica"),
+        ("Disponibilità a lavorare nei giorni festivi.", "nights_weekends", "giorni festivi"),
+        ("Requisiti: patente di categoria B.", "driving_licence", "patente di categoria B"),
+    ],
+)
+def test_common_practical_wording(description, value, quote):
+    found = run(description, "Operaio").practical
+    assert (value, quote) in [(item.value, item.quote) for item in found]
+
+
+def test_a_forklift_operator_licence_is_the_muletto_certificate():
+    found = run("Requisiti: patentino carrellista in corso di validità.", "Magazziniere").certificates
+    assert [(item.value, item.quote) for item in found] == [("muletto", "patentino carrellista")]
+
+
+def test_an_agency_signal_is_never_cancelled_by_a_negator():
+    text = "Non è un contratto di somministrazione."
+    found = run(text, "Operaio", company="Ali Professional").agency_signals
+    quote = "contratto di somministrazione"
+    assert [(item.value, item.quote) for item in found] == [("somministrazione", quote)]

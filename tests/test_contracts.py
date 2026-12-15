@@ -338,7 +338,7 @@ def test_the_shared_codes_and_scales_are_pinned():
         "ad_text_unavailable", "pay_not_compared", "below_floor_at_entry", "reserved_category_unknown",
         "evergreen", "italian_likely_required", "may_not_comply", "asks_candidate_to_pay",
         "applied_same_role_elsewhere", "rejected_before", "whitelisted", "possible_duplicate",
-        "possible_duplicate_agency",
+        "possible_duplicate_agency", "practical_requirement",
     }  # fmt: skip
     assert get_args(Seniority) == (
         "intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive",
