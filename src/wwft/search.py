@@ -469,9 +469,9 @@ class Judge:
     def _practical(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """Flag only: the spec gives these no filter or score effect."""
         found = job["extraction"]
-        named = [(_PRACTICAL[item.value], item.quote) for item in found.practical]
-        named += [(item.value, item.quote) for item in found.certificates]
-        for requirement, quote in named:
+        asked = [(_PRACTICAL[item.value], item.quote) for item in found.practical]
+        asked += [(item.value, item.quote) for item in found.certificates]
+        for requirement, quote in asked:
             flags.append(
                 Message.of(
                     "job.practical_requirement", "asks for {requirement}", quote, requirement=requirement

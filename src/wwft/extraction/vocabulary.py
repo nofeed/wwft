@@ -32,7 +32,7 @@ _OPTIONAL_WORDS = (
     r"preferably|ideally|desirable|optional|would be great|deseable|von vorteil|w[üu]nschenswert"
 )
 _REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
-_NEGATION = r"\bnot\b|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
+_NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
 CLAUSE_END = re.compile(r"[.;\n•?!]|\s-\s")
 _NEGATION_END = re.compile(rf"{CLAUSE_END.pattern}|[,:]")  # a negator's reach also ends at a comma or colon
 NEGATION_REACH = 80
