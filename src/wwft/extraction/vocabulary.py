@@ -128,7 +128,8 @@ def vocabulary() -> Vocabulary:
         negation=re.compile(
             rf"(?s:.*)(?:(?<!\w)(?P<next>{any_of(requirement.next_word_negations)})(?!\w)|"
             rf"{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))"
-            rf"(?P<rest>(?(next){_BETWEEN}(?:(?:{_ARTICLES}|{any_spelling(requirement.articles)})(?:{_BETWEEN}|(?<=['’])))?|"
+            rf"(?P<rest>(?(next)(?:['’][^\w'’]*|{_BETWEEN}(?:(?:{_ARTICLES}|{any_spelling(requirement.articles)})"
+            rf"(?:{_BETWEEN}|(?<=['’])))?)|"
             rf"(?:{_BETWEEN}{_WORD}){{0,{NEGATION_WORDS}}}{_BETWEEN}?))$",
             re.IGNORECASE,
         ),

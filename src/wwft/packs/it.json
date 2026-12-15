@@ -225,6 +225,9 @@
         "14ª mensilità",
         "14° mensilità",
         "14a mensilità",
+        "13a e 14a",
+        "13ª e 14ª",
+        "13° e 14°",
         "14esima",
         "quattordicesima",
         "quattordici mensilità"
@@ -761,7 +764,8 @@
   },
   "compliance_words": {
     "maximum": ["max", "max.", "massimo", "massima", "non superiore a", "non superiore ai", "non oltre i"],
-    "limit": ["giovani", "superiore a", "superiore ai", "non inferiore a", "non inferiore ai"],
+    "young": ["giovani"],
+    "exempt": ["garanzia giovani"],
     "no_unit": ["under"],
     "not_limit": ["media", "medio"],
     "since": ["da", "da oltre", "da più di", "dal"],
@@ -779,14 +783,16 @@
     ],
     "current_salary": [
       "ral attuale", "attuale ral", "retribuzione attuale", "attuale retribuzione", "stipendio attuale",
-      "attuale stipendio", "compenso attuale", "pacchetto retributivo attuale", "retribuzione percepita",
-      "ral percepita", "current salary", "current compensation", "salary history"
+      "attuale stipendio", "pacchetto retributivo attuale", "current salary", "current compensation",
+      "salary history"
     ],
     "asks_candidate_to_pay": [
       "quota di iscrizione", "quota d'iscrizione", "quota di adesione",
-      "costo di iscrizione", "contributo di iscrizione", "a carico del candidato", "a carico della candidata",
-      "a carico dei candidati", "versamento iniziale", "investimento iniziale", "registration fee",
-      "application fee"
+      "costo di iscrizione", "contributo di iscrizione", "quota a carico del candidato",
+      "quota a carico della candidata", "quota a carico dei candidati", "costo a carico del candidato",
+      "costo a carico della candidata", "costo a carico dei candidati", "costi a carico del candidato",
+      "costi a carico della candidata", "costi a carico dei candidati", "versamento iniziale",
+      "investimento iniziale", "registration fee", "application fee"
     ]
   },
   "page_words": {

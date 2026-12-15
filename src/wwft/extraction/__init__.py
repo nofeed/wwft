@@ -100,8 +100,8 @@ def extract(job: Mapping[str, Any]) -> Extraction:
     employer, agency = employer_and_agency(text, company)
     years = experience(text)
     found = skills(title, description, company)
-    pay, target = salary(_with(text, _pay_line(job)), pay_country(job))
     contracts = contract_type(text)
+    pay, target = salary(_with(text, _pay_line(job)), pay_country(job), {c.value for c in contracts})
     return Extraction(
         salary=pay,
         target_pay=target,

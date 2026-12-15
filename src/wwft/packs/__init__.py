@@ -220,11 +220,13 @@ class ComplianceWords(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Before a number of years, words that make it an age limit: a maximum ("massima"), other limits
-    # ("giovani"), and limits that need no unit ("under 30").
-    maximum: list[NonEmpty] = Field(default_factory=list)
-    limit: list[NonEmpty] = Field(default_factory=list)
+    # Beside the age words, what starts an age limit here only ("giovani"; "under 30" needs no unit); a
+    # maximum ("massima") makes a lone 18 one. Programmes the law ties to an age, like apprenticeship, are
+    # exempt ("Garanzia Giovani").
+    young: list[NonEmpty] = Field(default_factory=list)
     no_unit: list[NonEmpty] = Field(default_factory=list)
+    maximum: list[NonEmpty] = Field(default_factory=list)
+    exempt: list[NonEmpty] = Field(default_factory=list)
     # No limit: right after an age word ("età media"), right before a lone number ("giovani da 15 anni"), or
     # after the years ("max 10 anni nel ruolo").
     not_limit: list[NonEmpty] = Field(default_factory=list)

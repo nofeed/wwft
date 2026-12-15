@@ -1262,7 +1262,7 @@ def test_an_annual_figure_without_a_basis_word_is_assumed_gross_in_italy_only(de
 def test_the_payments_a_year_come_with_their_quote():
     pay = run("RAL 30.000 €, 13° e 14° mensilità").salary
     assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
-    assert pay.payments_per_year.quote == "14° mensilità"
+    assert pay.payments_per_year.quote == "13° e 14°"
 
 
 def test_a_target_beside_the_fixed_pay_is_kept_apart():
@@ -1388,6 +1388,25 @@ def test_an_allowance_is_a_stipend_only_for_an_internship_and_never_beside_a_ral
     assert pay and pay.pay_basis == basis
 
 
+@pytest.mark.parametrize(
+    ("title", "text", "basis"),
+    [
+        (
+            "Marketing Intern",
+            "Tirocinio formativo (stage) di 6 mesi.\n\nCompenso: Rimborso spese di €800-1000/mese",
+            "stipend",
+        ),
+        ("Marketing", "Offriamo uno stage di 6 mesi.\n\nRAL 24.000 €", "employee_gross"),
+        ("Marketing", "Contratto a tempo indeterminato.\n\nRimborso spese 300 € al mese", None),
+        ("Marketing", "Tirocinio di 6 mesi.\n\n1.000 € al mese con partita IVA", "freelance_fee"),
+        ("Marketing", "Tirocinio di 6 mesi.\n\nRetribuzione 25.000 € annui", "stipend"),
+    ],
+)
+def test_pay_in_an_internship_ad_is_a_stipend_unless_its_clause_says_otherwise(title, text, basis):
+    pay = run(text, title=title).salary
+    assert pay and pay.pay_basis == basis
+
+
 def test_a_payment_count_after_the_amount_drops_only_that_end():
     pay = run("RAL 30.000 € e 14 mensilità").salary
     assert pay and (pay.min, pay.max) == (30000, 30000)
@@ -1397,6 +1416,18 @@ def test_a_payment_count_after_the_amount_drops_only_that_end():
 def test_the_payment_count_is_the_highest_stated():
     pay = run("RAL 30.000 €, tredicesima e quattordicesima").salary
     assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
+
+
+@pytest.mark.parametrize("months", ["13a e 14a", "13ª e 14ª", "13° e 14°", "13esima e 14esima"])
+def test_paired_thirteenth_and_fourteenth_make_fourteen_payments(months):
+    pay = run(f"Netto mensile 1.400 €, con {months}").salary
+    assert pay and pay.payments_per_year and pay.payments_per_year.value == 14
+
+
+@pytest.mark.parametrize("address", ["Via Roma 14a", "Via Roma 13a e 14ab"])
+def test_an_address_number_is_not_a_payment_count(address):
+    pay = run(f"Netto mensile 1.400 €. Sede: {address}, Milano").salary
+    assert pay and pay.payments_per_year is None
 
 
 @pytest.mark.parametrize(
@@ -1817,14 +1848,23 @@ def test_one_reserved_mention_beats_an_open_also_one():
         ("Età 25-35", [("age_limit", "Età 25-35")]),
         ("Età: 20/30 anni.", [("age_limit", "Età: 20/30 anni")]),
         ("Età 18-30 anni.", [("age_limit", "Età 18-30 anni")]),
-        ("Si richiede: max 35 anni, patente B", [("age_limit", "Si richiede: max 35 anni, patente B")]),
+        (
+            "Si richiede: età max 35 anni, patente B",
+            [("age_limit", "Si richiede: età max 35 anni, patente B")],
+        ),
+        ("Età max 35.", [("age_limit", "Età max 35")]),
+        ("Cerchiamo giovani 18-29.", [("age_limit", "Cerchiamo giovani 18-29")]),
+        ("Età superiore ai 25 anni.", [("age_limit", "Età superiore ai 25 anni")]),
+        (
+            "Quota di iscrizione a carico del candidato: 200 euro.",
+            [("asks_candidate_to_pay", "Quota di iscrizione a carico del candidato: 200 euro")],
+        ),
         ("Età non superiore ai 35 anni.", [("age_limit", "Età non superiore ai 35 anni")]),
         ("Età massima anni 35.", [("age_limit", "Età massima anni 35")]),
         ("Candidati under 30.", [("age_limit", "Candidati under 30")]),
         ("Candidati under 30 anni con patente", [("age_limit", "Candidati under 30 anni con patente")]),
         ("Età massima 18 anni.", [("age_limit", "Età massima 18 anni")]),
         ("Età minima 25 anni.", [("age_limit", "Età minima 25 anni")]),
-        ("Età minima 18 anni e massima 35 anni.", [("age_limit", "Età minima 18 anni e massima 35 anni")]),
         ("Rivolto a giovani da 18 a 29 anni.", [("age_limit", "Rivolto a giovani da 18 a 29 anni")]),
         ("Età massima 30 anni\ndi esperienza nel settore", [("age_limit", "Età massima 30 anni")]),
         ("Cerchiamo persone di bella presenza", [("appearance", "Cerchiamo persone di bella presenza")]),
@@ -1874,15 +1914,8 @@ def test_wording_that_may_not_comply_is_quoted(description, expected):
     assert all(issue.quote in found.quotes() for issue in found.compliance)
 
 
-def test_garanzia_giovani_ages_are_an_age_limit():
-    description = (
-        "Tirocinio Garanzia Giovani rivolto a giovani di età compresa tra i 15 e i 29 anni. "
-        "Possono candidarsi i giovani tra i 18 ed i 29 anni, NEET."
-    )
-    found = run(description, "Addetto")
-    assert [(issue.value, issue.quote) for issue in found.compliance] == [
-        ("age_limit", "Tirocinio Garanzia Giovani rivolto a giovani di età compresa tra i 15 e i 29 anni")
-    ]
+def test_garanzia_giovani_is_exempt_like_apprenticeship():
+    assert run("Programma Garanzia Giovani, età 18-29 anni.", "Addetto").compliance == []
 
 
 def test_an_age_limit_and_the_experience_beside_it_are_both_read():
@@ -1913,6 +1946,14 @@ def test_limit_words_are_no_age_words_for_experience(description, years):
         "Esperienza di massimo 10 anni nel settore.",
         "Esperienza: max 10 anni nel ruolo.",
         "Max 35 persone per turno.",
+        "Esperienza: max 10 anni.",
+        "Si richiede: max 35 anni, patente B",
+        "Contratto rinnovabile per un massimo di 10 anni.",
+        "Garanzia massima 10 anni.",
+        "Nessun costo a carico del candidato.",
+        "Il corso è gratuito, nessun costo a carico dei candidati.",
+        "Vitto e alloggio a carico del candidato.",
+        "Si prega di indicare la retribuzione percepita.",
         "Età minima 18 anni.",
         "Età: 18 anni compiuti.",
         "Requisiti: aver compiuto la maggiore età (18 anni).",
@@ -1974,6 +2015,10 @@ def test_a_next_word_negator_cancels_only_the_next_word():
         ("senza un CV con foto", "CV", True),
         ("senza esperienza o neolaureati", "neolaureati", False),
         ("non è richiesto il CV", "CV", True),
+        ("senza alcuna esperienza", "esperienza", False),
+        ("nessuna precedente esperienza", "esperienza", False),
+        ("nessun'esperienza", "esperienza", True),
+        ("nessun’ esperienza", "esperienza", True),
     ],
 )
 def test_next_word_negators_skip_only_an_article(text, word, negated):

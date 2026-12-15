@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Any, Literal, NamedTuple
 
-from wwft.extraction.models import PayBasis, Salary, Stated
+from wwft.extraction.models import ContractType, PayBasis, Salary, Stated
 from wwft.extraction.vocabulary import any_of
 from wwft.packs import (
     MarketPack,
@@ -192,7 +192,9 @@ def _patterns() -> _Patterns:
         internship=re.compile(rf"(?<!\w)(?:{any_of(pay.internship)})(?!\w)", re.I),
         freelance=re.compile(rf"(?<!\w)(?:{_FREELANCE}|{any_of(pay.freelance)})(?!\w)", re.I),
         label=re.compile(rf"(?<!\w)(?:{any_of(pay.labels)})(?!\w)", re.I),
-        payments={n: re.compile(rf"(?<!\w)(?:{any_of(words)})", re.I) for n, words in pay.payments.items()},
+        payments={
+            n: re.compile(rf"(?<!\w)(?:{any_of(words)})(?!\w)", re.I) for n, words in pay.payments.items()
+        },
         conventions={pack.country: pack.salary for pack in packs if pack.salary},
         packs=packs,
     )
@@ -261,7 +263,7 @@ def _basis(patterns: _Patterns, context: str, start: int, end: int) -> Literal["
 
 
 class _Figure(NamedTuple):
-    """What the words in one figure's clause say about it."""
+    """What the words in one figure's clause say about it, and whether the ad offers an internship."""
 
     period: SalaryPeriod | None
     currency: str | None
@@ -269,6 +271,7 @@ class _Figure(NamedTuple):
     internship: bool
     word: Literal["gross", "net"] | None
     freelance: bool
+    internship_ad: bool
 
 
 def _pay_basis(figure: _Figure, convention: SalaryConvention | None) -> tuple[PayBasis | None, bool]:
@@ -279,6 +282,7 @@ def _pay_basis(figure: _Figure, convention: SalaryConvention | None) -> tuple[Pa
         or (_ON_WORD[figure.word] if figure.word else None)
         or ("employee_gross" if figure.ral else None)
         or ("freelance_fee" if figure.freelance else None)
+        or ("stipend" if figure.internship_ad else None)
     )
     if (
         basis
@@ -290,7 +294,7 @@ def _pay_basis(figure: _Figure, convention: SalaryConvention | None) -> tuple[Pa
 
 
 def _read(
-    text: str, match: re.Match[str], keyword: bool, convention: SalaryConvention | None
+    text: str, match: re.Match[str], keyword: bool, convention: SalaryConvention | None, internship_ad: bool
 ) -> Salary | None:
     amounts = _amounts_of(match)
     if amounts is None or amounts[0] <= 0:
@@ -317,7 +321,7 @@ def _read(
     word = _basis(patterns, clause, len(head), len(head) + len(match[0]))
     found = (patterns.internship.search(clause), patterns.freelance.search(clause))
     basis, assumed = _pay_basis(
-        _Figure(period, currency, ral, bool(found[0]), word, bool(found[1])), convention
+        _Figure(period, currency, ral, bool(found[0]), word, bool(found[1]), internship_ad), convention
     )
     return Salary(
         quote=match.group(0),
@@ -412,11 +416,11 @@ def pay_country(job: Mapping[str, Any]) -> str | None:
     return countries.pop() if len(countries) == 1 else None
 
 
-def salary(text: str, country: str | None) -> tuple[Salary | None, Salary | None]:
+def salary(text: str, country: str | None, offered: set[ContractType]) -> tuple[Salary | None, Salary | None]:
     """The fixed pay a listing states and the target pay beside it, from its words before its "Salary:" field.
 
     An ad that states only a target keeps it as the pay, marked as including variable pay. None when the
-    best source states two different amounts.
+    best source states two different amounts. In an internship ad, pay its clause leaves open is a stipend.
     """
     patterns = _patterns()
     convention = patterns.conventions.get(country or "")
@@ -431,7 +435,7 @@ def salary(text: str, country: str | None) -> tuple[Salary | None, Salary | None
         if not (keyword or currency):
             continue
         field = _FIELD_LABEL.search(text, max(0, match.start() - FIELD_REACH), match.start())
-        if read := _read(text, match, keyword, convention):
+        if read := _read(text, match, keyword, convention, "internship" in offered):
             tiers[_FIELD_TIER if field else 0 if keyword else 1].append(read)
     fixed = _choose([[s for s in tier if not s.includes_variable] for tier in tiers])
     target = _choose([[s for s in tier if s.includes_variable] for tier in tiers])
