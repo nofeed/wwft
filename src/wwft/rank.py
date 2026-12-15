@@ -9,9 +9,10 @@ from wwft import skills
 from wwft.companies import without_company
 from wwft.extraction.vocabulary import vocabulary
 from wwft.packs.localities import Gazetteer, Locality
+from wwft.pay import Compared, Floors, compare
 
 if TYPE_CHECKING:
-    from wwft.extraction.models import Extraction, Salary
+    from wwft.extraction.models import Extraction
 
 NEUTRAL = 0.5
 PREFERRED_POINTS = 10  # for the first preferred stack; each later one in the list gets less
@@ -29,9 +30,7 @@ class Profile:
     preferred_stack: Sequence[str]
     remote: str | None
     spoken: dict[str, str] | None  # language -> CEFR level or native
-    salary_floor: dict[str, Any] | None  # the search's own, else your salary_floor
-    part_time_floor: dict[str, Any] | None
-    floor_tolerance_pct: float
+    floors: Floors
     commute: "Commute | None"
 
 
@@ -94,13 +93,13 @@ def commute_fit(job: dict[str, Any], profile: Profile) -> float | None:
     return None if commute is None or km is None else max(0.0, 1 - km / commute.max_km)
 
 
-def _code(language: str) -> str:
+def language_code(language: str) -> str:
     """Extraction and flags name a language ("English"); your profile keeps its code."""
     return vocabulary().code_by_name[language.lower()]
 
 
-def _speaks(spoken: dict[str, str], language: str, level: str | None) -> bool:
-    have = spoken.get(_code(language))
+def speaks(spoken: dict[str, str], language: str, level: str | None) -> bool:
+    have = spoken.get(language_code(language))
     # CEFR codes sort in level order; native is above them all.
     return have is not None and (have == "native" or level is None or have >= level)
 
@@ -112,33 +111,15 @@ def language_fit(extraction: "Extraction", implied: set[str], profile: Profile) 
         return None
     required = [found for found in extraction.spoken_languages if found.required == "required"]
     if required:
-        return sum(_speaks(profile.spoken, r.language, r.level) for r in required) / len(required)
-    lacking = any(_code(language) not in profile.spoken for language in implied)
+        return sum(speaks(profile.spoken, r.language, r.level) for r in required) / len(required)
+    lacking = any(language_code(language) not in profile.spoken for language in implied)
     return IMPLIED_LANGUAGE_FIT if lacking else None
 
 
-def _gross_yearly(pay: "Salary") -> bool:
-    return (pay.pay_basis == "employee_gross" or pay.ral) and pay.period == "year" and not pay.doubtful
-
-
-def salary_fit(extraction: "Extraction", profile: Profile) -> float | None:
-    """1 when the whole range is at or above the floor, 0 when all of it is below, else the share above.
-
-    Part-time pay is compared only with part_time_floor; the floor allows salary.floor_tolerance_pct.
-    """
-    pay, time = extraction.salary, extraction.working_time
-    floor = profile.part_time_floor if time and time.value == "part_time" else profile.salary_floor
-    if floor is None or pay is None or pay.currency != floor["currency"] or not _gross_yearly(pay):
-        return None
-    amount: float = floor["amount"] * (1 - profile.floor_tolerance_pct / 100)
-    low, top = pay.min, pay.max
-    if top is not None and top < amount:
-        return 0.0
-    if low is not None and low >= amount:
-        return 1.0
-    if low is None or top is None:
-        return None
-    return (top - amount) / (top - low)
+def salary_fit(job: dict[str, Any], profile: Profile) -> float | None:
+    """Pay with no ad text around it has no stated unit, so it is not compared (as in the filter)."""
+    found = compare(job["extraction"], profile.floors) if job["description"] else None
+    return found.fit() if isinstance(found, Compared) else None
 
 
 def score(job: dict[str, Any], profile: Profile, semantic: float | None, implied: set[str]) -> dict[str, Any]:
@@ -149,7 +130,7 @@ def score(job: dict[str, Any], profile: Profile, semantic: float | None, implied
         "skill": keyword if semantic is None else (keyword + semantic) / 2,
         "location": location_fit(job, profile),
         "language": language_fit(extraction, implied, profile),
-        "salary": salary_fit(extraction, profile),
+        "salary": salary_fit(job, profile),
     }
     known = {name: fit for name, fit in parts.items() if fit is not None}
     weight = sum(profile.weights[name] for name in known)

@@ -161,6 +161,17 @@ def _score_values(
             counts[key].add(record_id, value if value in said else None, value if value in label else None)
 
 
+def _score_levels(
+    counts: dict[str, Counts], record_id: str, found: Extraction, labels: dict[str, Any]
+) -> None:
+    """Each stated seniority level alone, as the seniority filter acts on it."""
+    said, label = _said("seniority_stated", found), _labelled("seniority_stated", labels)
+    for level in {said, label} - {None}:
+        counts[f"seniority_stated.{level}"].add(
+            record_id, level if said == level else None, level if label == level else None
+        )
+
+
 def _score_entries(
     counts: dict[str, Counts], record_id: str, found: Extraction, labels: dict[str, Any]
 ) -> None:
@@ -194,6 +205,7 @@ def evaluate(records: list[dict[str, Any]]) -> tuple[dict[str, Counts], float]:
     for record, result in zip(records, found, strict=True):
         for name in SCALARS:
             counts[name].add(record["id"], _said(name, result), _labelled(name, record["labels"]))
+        _score_levels(counts, record["id"], result, record["labels"])
         for name in ("contract_type", "compliance"):
             _score_values(counts, name, record["id"], result, record["labels"])
         for name in PAY_DETAILS:

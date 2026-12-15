@@ -207,6 +207,17 @@
       "P. IVA",
       "partita IVA"
     ],
+    "part_time_pay": [
+      "riparametrata al part time",
+      "riparametrato al part time",
+      "riparametrata sul part time",
+      "riparametrato sul part time",
+      "riparametrata sulle {hours} ore",
+      "riparametrato sulle {hours} ore",
+      "RAL part time",
+      "rapportata al part time",
+      "rapportato al part time"
+    ],
     "payments": {
       "12": [
         "12 mensilità"
