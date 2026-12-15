@@ -15,6 +15,7 @@ TARGETS = {
     "pay_basis": (0.95, 0.85, 60, 70),
     "seniority_stated": (0.95, 0.9, 40, 40),
     "contract_type": (0.95, 0.85, 60, 60),
+    "spoken_languages.level": (0.95, 0.85, 40, 45),  # measured 100% and 90% (T8)
     "practical": (0.95, 0.8, 25, 30),
     "certificates": (0.95, 0.5, 5, 8),
 }

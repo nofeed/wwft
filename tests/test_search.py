@@ -19,7 +19,7 @@ import wwft.search as search
 from wwft import embeddings
 from wwft.db import set_notice
 from wwft.extraction import Extraction, extract
-from wwft.extraction.models import Stated
+from wwft.extraction.models import SpokenLanguage, Stated
 from wwft.jobs import save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
@@ -474,6 +474,31 @@ def test_an_evergreen_post_is_flagged_never_set_aside():
     assert flags[0].render() == 'open application, not a specific vacancy: "Candidatura spontanea"'
 
 
+NOT_NEEDED = SpokenLanguage(
+    quote="Italian is not required", confidence=0.8, language="Italian", required="optional"
+)
+
+
+@pytest.mark.parametrize(
+    ("change", "flagged"),
+    [
+        ({}, True),
+        ({"remote": "hybrid"}, True),
+        ({"country": None, "location": "Milano"}, True),
+        ({"remote": "remote"}, False),
+        ({"country": "DE"}, False),
+        ({"description": ""}, False),
+        ({"extraction": Extraction(spoken_languages=[NOT_NEEDED])}, False),
+    ],
+)
+def test_an_onsite_job_in_italy_stating_no_language_is_flagged_never_set_aside(change, flagged):
+    judge = replace(_judge(SearchFilters()), implied_languages={"IT": ["it"]})
+    job = {"id": 1, "title": "x", "remote": "onsite", "location": "Roma", "country": "IT", "disagree": [],
+           "listings": [], "salary_min": None, "salary_max": None, "description": "x"}  # fmt: skip
+    flags = ["Italian likely required, not stated"] if flagged else []
+    assert _judged(judge, job | change) == (None, flags)
+
+
 def test_practical_requirements_are_flagged_with_their_quote_never_set_aside():
     found = Extraction(
         practical=[Stated(value="driving_licence", quote="Patente B", confidence=0.9)],
@@ -752,7 +777,7 @@ def _remote_job(region):
     return {"id": 1, "title": "x", "remote": "remote", "location": None, "salary_min": None,
             "salary_max": None, "currency": None, "hiring_region": region, "posted_at": None,
             "disagree": [], "description": "x",
-            "listings": [{"fields": {"hiring_region": region}}]}  # fmt: skip
+            "listings": [{"scope": "x", "fields": {"hiring_region": region}}]}  # fmt: skip
 
 
 @pytest.mark.parametrize(

@@ -38,9 +38,6 @@ SALARY = {
     "payments_per_year",
 }  # fmt: skip
 PAY_BASES = {"employee_gross", "employee_net", "freelance_fee", "day_rate", "hourly", "stipend", None}
-NATIVE = re.compile(
-    r"native|madrelingua|mother tongue|muttersprach|langue maternelle|lengua materna|nativo", re.I
-)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"\+\d[\d ()./-]{7,}\d|(?<![\w-])\d{3,}[ ./]\d{3,}[ ./]\d{3,}(?![\w-])")
 
@@ -139,8 +136,6 @@ def test_schema(any_records: list[dict]) -> None:
             assert set(item) == {"language", "level", "required", "quote"}, record["id"]
             assert item["required"] in {"required", "optional", "unknown"}, record["id"]
             assert item["level"] is None or item["level"] in CEFR, record["id"]
-            if item["level"] and item["level"] not in item["quote"]:
-                assert item["level"] == "C2" and NATIVE.search(item["quote"]), record["id"]
         assert all(set(item) == {"field", "quotes"} for item in labels["sources_disagree"]), record["id"]
         assert set(labels["seniority_inferred"]) == {"value", "quotes"}, record["id"]
         salary = labels["salary"]

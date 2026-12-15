@@ -295,20 +295,41 @@ def _spoken(language, required="required", level=None):
     return SpokenLanguage(quote=language, confidence=0.9, language=language, level=level, required=required)
 
 
-def test_a_required_language_you_lack_sets_a_job_aside_and_a_maybe_required_one_flags():
+def test_only_a_language_required_in_words_that_you_lack_sets_a_job_aside():
     mine = rules(spoken={"it": "native", "en": "B2"})
-    assert _check(mine.languages, _job(spoken_languages=[_spoken("de")])) == ("requires de", [])
-    assert _check(mine.languages, _job(spoken_languages=[_spoken("en", level="C1")])) == (
-        "requires en C1",
-        [],
-    )
-    assert _check(mine.languages, _job(spoken_languages=[_spoken("en", level="B2")])) == (None, [])
-    maybe = _job(spoken_languages=[_spoken("de", required="unknown")])
-    assert _check(mine.languages, maybe) == (None, ["may require de"])
-    assert _check(mine.languages, _job("", spoken_languages=[_spoken("de")])) == (None, [])
-    spoken_maybe = _job(spoken_languages=[_spoken("en", required="unknown")])
+    assert _check(mine.languages, _job(spoken_languages=[_spoken("German")])) == ("requires German", [])
+    above = _job(spoken_languages=[_spoken("English", level="C1")])
+    assert _check(mine.languages, above) == (None, ["requires English C1, above your level"])
+    assert _check(mine.languages, _job(spoken_languages=[_spoken("English", level="B2")])) == (None, [])
+    maybe = _job(spoken_languages=[_spoken("German", required="unknown")])
+    assert _check(mine.languages, maybe) == (None, ["may require German"])
+    assert _check(mine.languages, _job("", spoken_languages=[_spoken("German")])) == (None, [])
+    spoken_maybe = _job(spoken_languages=[_spoken("English", required="unknown")])
     assert _check(mine.languages, spoken_maybe) == (None, [])
-    assert _check(rules().languages, _job(spoken_languages=[_spoken("de")])) == (None, [])
+    assert _check(rules().languages, _job(spoken_languages=[_spoken("German")])) == (None, [])
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken", "verdict"),
+    [
+        ("Inglese o tedesco fluente.", {"en": "C1"}, (None, ["may require German"])),
+        ("Native or non-native English speakers welcome.", {"en": "B2"}, (None, [])),
+        (
+            "Per importante cliente italiano ottimo sviluppatore Java.",
+            {"en": "C1"},
+            (None, ["may require Italian"]),
+        ),
+        (
+            "Conoscenza dell'inglese richiesta con ottima autonomia.",
+            {"en": "B2"},
+            (None, ["requires English C1, above your level"]),
+        ),
+        ("Fluent German required.", {"en": "C1"}, ("requires German", [])),
+    ],
+)
+def test_the_language_rule_on_ad_wording(text, spoken, verdict):
+    job = _job(text, spoken_languages=extract({"title": "Engineer", "description": text}).spoken_languages)
+    assert _check(rules(spoken=spoken).languages, job) == verdict
 
 
 def test_an_ad_in_a_language_you_dont_speak_flags_and_a_hidden_one_is_set_aside():

@@ -56,7 +56,7 @@ def _profile(**changes):
     return replace(profile, **changes)
 
 
-def _score(job, profile=None, semantic=None, implied=False):
+def _score(job, profile=None, semantic=None, implied=frozenset()):
     return rank.score(job, profile or _profile(), semantic, implied)["score"]
 
 
@@ -86,7 +86,7 @@ def test_unknowns_neither_add_nor_subtract():
     low = _score(_job("Ruby.", Extraction(salary=_pay(30000, 40000))), _profile(floors=floors(salary=FLOOR)))
     assert low < unknown < paid
     no_floor = _score(_job("Ruby.", Extraction(salary=_pay(30000, 40000))))
-    languages_unknown = _score(_job("Ruby.", Extraction(spoken_languages=[_required("de")])))
+    languages_unknown = _score(_job("Ruby.", Extraction(spoken_languages=[_required("German")])))
     assert no_floor == languages_unknown == unknown
 
 
@@ -239,20 +239,26 @@ def test_the_floor_allows_its_tolerance():
 def test_required_languages_count_at_their_level():
     spoken = _profile(spoken={"it": "native", "en": "B2"})
     fit = rank.language_fit
-    assert fit(Extraction(spoken_languages=[_required("en", "B2")]), False, spoken) == 1.0
-    assert fit(Extraction(spoken_languages=[_required("en", "C1")]), False, spoken) == 0.0
-    assert fit(Extraction(spoken_languages=[_required("it", "C2"), _required("de")]), False, spoken) == 0.5
-    assert fit(Extraction(spoken_languages=[_required("de", required="optional")]), False, spoken) is None
-    assert fit(Extraction(spoken_languages=[_required("de", required="unknown")]), False, spoken) is None
+    assert fit(Extraction(spoken_languages=[_required("English", "B2")]), set(), spoken) == 1.0
+    assert fit(Extraction(spoken_languages=[_required("English", "C1")]), set(), spoken) == 0.0
+    assert (
+        fit(Extraction(spoken_languages=[_required("Italian", "C2"), _required("German")]), set(), spoken)
+        == 0.5
+    )
+    assert fit(Extraction(spoken_languages=[_required("German", required="optional")]), set(), spoken) is None
+    assert fit(Extraction(spoken_languages=[_required("German", required="unknown")]), set(), spoken) is None
 
 
 def test_implied_italian_lowers_the_language_part_only_without_italian():
     extraction = Extraction()
     english = _profile(spoken={"en": "C1"})
-    assert rank.language_fit(extraction, True, english) == rank.IMPLIED_LANGUAGE_FIT
-    assert rank.language_fit(extraction, True, _profile(spoken={"it": "B2"})) is None
-    assert rank.language_fit(extraction, False, english) is None
-    assert _score(_job("Ruby."), english, implied=True) < _score(_job("Ruby."), english)
+    assert rank.language_fit(extraction, {"Italian"}, english) == rank.IMPLIED_LANGUAGE_FIT
+    assert rank.language_fit(extraction, {"Italian"}, _profile(spoken={"it": "B2"})) is None
+    assert (
+        rank.language_fit(extraction, {"German"}, _profile(spoken={"it": "B2"})) == rank.IMPLIED_LANGUAGE_FIT
+    )
+    assert rank.language_fit(extraction, set(), english) is None
+    assert _score(_job("Ruby."), english, implied={"Italian"}) < _score(_job("Ruby."), english)
 
 
 def test_evergreen_and_reserved_category_are_flag_only_until_measured():
@@ -354,6 +360,17 @@ async def test_on_a_rails_resume_a_rails_job_outranks_a_go_job_of_the_same_senio
     assert current(store.conn, "skills") is not None  # prefilled from the resume, as a search does
 
 
+async def test_an_onsite_job_in_italy_stating_no_language_is_flagged_and_ranks_lower(ready):
+    set_setting(ready, "spoken_languages", [{"language": "en", "level": "C1"}], "user")
+    silent = await match_job(
+        ready, _save(ready, "Azienda italiana offre bonus annuale e buoni pasto. Ruby on Rails.", "s")
+    )
+    stated = await match_job(ready, _save(ready, "Our stack: Ruby on Rails. Italian is not required.", "n"))
+    assert "Italian likely required, not stated" in silent["red_flags"]
+    assert "Italian likely required, not stated" not in stated["red_flags"]
+    assert silent["score"] < stated["score"]
+
+
 async def test_match_job_scores_as_a_search_does_with_embeddings_on(rails):
     store, rails_id, go_id = rails
     set_setting(store, "ranking.embedding_model", embeddings.DEFAULT_MODEL, "user")
@@ -422,9 +439,24 @@ async def test_the_stage_ranks_by_score_and_sets_aside_below_min_match(ready):
 
 async def test_the_stage_reads_the_implied_italian_flag(ready):
     set_setting(ready, "spoken_languages", [{"language": "en", "level": "C1"}], "user")
-    flag = Message.of("job.italian_likely_required", "Italian likely required, not stated")
+    flag = Message.of(
+        "job.italian_likely_required", "{language} likely required, not stated", language="Italian"
+    )
     out = await scoring.score_stage(
         [_candidate(1, "Ruby."), _candidate(2, "Ruby.", [flag])], _context(ready, SearchFilters())
+    )
+    assert [c.job["id"] for c in out] == [1, 2]
+    assert out[0].score["score"] > out[1].score["score"]
+
+
+async def test_the_stage_lowers_the_score_for_the_implied_language_the_flag_names(ready):
+    set_setting(ready, "spoken_languages", [{"language": "it", "level": "native"}], "user")
+    flag = {
+        name: Message.of("job.italian_likely_required", "x", language=name) for name in ("Italian", "German")
+    }
+    out = await scoring.score_stage(
+        [_candidate(1, "Ruby.", [flag["Italian"]]), _candidate(2, "Ruby.", [flag["German"]])],
+        _context(ready, SearchFilters()),
     )
     assert [c.job["id"] for c in out] == [1, 2]
     assert out[0].score["score"] > out[1].score["score"]

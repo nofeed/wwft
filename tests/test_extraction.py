@@ -297,8 +297,8 @@ def test_spoken_languages_one_entry_per_language_with_the_marker_the_ad_states()
     )
     marks = {s.language: (s.required, s.level) for s in found.spoken_languages}
     assert marks == {
-        "English": ("required", None),
-        "Spanish": ("required", None),
+        "English": ("unknown", None),
+        "Spanish": ("unknown", None),
         "Portuguese": ("optional", None),
         "German": ("required", "C1"),
     }
@@ -477,6 +477,115 @@ def test_two_languages_in_one_sentence_get_their_own_marker():
     assert {s.language: s.required for s in found} == {"English": "required", "German": "optional"}
 
 
+@pytest.mark.parametrize(
+    ("description", "level"),
+    [
+        ("Conoscenza scolastica della lingua inglese.", "A2"),
+        ("Discreta conoscenza della lingua inglese.", "B1"),
+        ("Buona conoscenza della lingua inglese.", "B2"),
+        ("Ottima conoscenza della lingua inglese.", "C1"),
+        ("Inglese fluente.", "C1"),
+        ("Inglese madrelingua.", "C2"),
+        ("Buona o ottima conoscenza della lingua inglese.", "B2"),
+        ("Ottima conoscenza della lingua inglese (B2).", "B2"),
+        ("Buone conoscenze della lingua inglese.", "B2"),
+        ("Conoscenze scolastiche della lingua inglese.", "A2"),
+        ("Inglese: buono.", "B2"),
+        ("Ottimo inglese.", "C1"),
+        ("Buon livello di inglese.", "B2"),
+        ("Italian: native or C1.", "C1"),
+    ],
+)
+def test_level_words_store_the_lowest_level_they_span(description, level):
+    assert [s.level for s in run(description).spoken_languages] == [level]
+
+
+def test_each_language_takes_the_level_of_its_own_clause():
+    found = run("Livello Italiano: Madrelingua e Livello Inglese: B1.").spoken_languages
+    assert {s.language: s.level for s in found} == {"Italian": "C2", "English": "B1"}
+    found = run("Fluent in Italian (native level) and English (minimum B2 level).").spoken_languages
+    assert {s.language: s.level for s in found} == {"Italian": "C2", "English": "B2"}
+
+
+def test_a_negated_level_word_states_no_level_and_keeps_the_language_required():
+    found = run("Inglese non madrelingua (livello B2) richiesto.").spoken_languages
+    assert [(s.level, s.required) for s in found] == [("B2", "required")]
+    assert [s.level for s in run("Conoscenza dell'inglese, anche non fluente.").spoken_languages] == [None]
+    found = run("English C1 (not native) required.").spoken_languages
+    assert [(s.level, s.required) for s in found] == [("C1", "required")]
+
+
+def test_a_language_is_required_only_by_a_required_word_and_never_in_an_or_list():
+    marks = {
+        text: [(s.language, s.required) for s in run(text).spoken_languages]
+        for text in (
+            "Inglese o tedesco fluente.",
+            "English or German knowledge required.",
+            "Native or non-native English speakers welcome.",
+            "Per importante cliente italiano ottimo sviluppatore Java.",
+            "Fluent German required.",
+        )
+    }
+    assert marks == {
+        "Inglese o tedesco fluente.": [("English", "unknown"), ("German", "unknown")],
+        "English or German knowledge required.": [("English", "unknown"), ("German", "unknown")],
+        "Native or non-native English speakers welcome.": [("English", "unknown")],
+        "Per importante cliente italiano ottimo sviluppatore Java.": [("Italian", "unknown")],
+        "Fluent German required.": [("German", "required")],
+    }
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Un ottimo ambiente di lavoro con un team italiano.",
+        "Ottima azienda italiana cerca sviluppatore Python.",
+        "Primario gruppo italiano con ottime prospettive.",
+        "Azienda italiana offre bonus annuale e buoni pasto.",
+    ],
+)
+def test_a_level_word_not_about_a_language_makes_no_entry(description):
+    assert run(description).spoken_languages == []
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Buon senso e conoscenza della lingua inglese.",
+        "Requisiti: ottime capacità relazionali e conoscenza dell'inglese.",
+        "Buone doti comunicative e conoscenza dell'inglese.",
+        "Discreta autonomia e inglese.",
+    ],
+)
+def test_a_level_word_in_another_piece_states_no_level(description):
+    assert [s.level for s in run(description).spoken_languages] in ([], [None])
+
+
+def test_a_negation_makes_optional_only_the_language_of_its_clause():
+    found = run("Fluent Italian is required and no relocation needed.").spoken_languages
+    assert [(s.language, s.required) for s in found] == [("Italian", "required")]
+    found = run("English required and Italian not necessary.").spoken_languages
+    assert {s.language: s.required for s in found} == {"English": "required", "Italian": "optional"}
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Italian is not required.",
+        "No Italian needed.",
+        "Knowledge of Italian is not necessary.",
+        "Non è richiesta la conoscenza dell'italiano.",
+        "Italian is not a requirement.",
+        "L'italiano non è indispensabile.",
+        "Non serve parlare italiano.",
+        "Anche senza conoscenza dell'italiano.",
+    ],
+)
+def test_a_language_the_ad_says_is_not_needed_is_optional(description):
+    found = run(description).spoken_languages
+    assert [(s.language, s.required) for s in found] == [("Italian", "optional")]
+
+
 def test_liking_a_skill_is_not_an_example_of_it():
     kinds = {s.id: s.requirement for s in run("We like Python. Strong Java required.", "Chef").skills}
     assert kinds == {"python": "unknown", "java": "required"}
@@ -573,21 +682,20 @@ def _employer_named(found):
             "Inglese fluente ma tedesco gradito",
             "Engineer",
             None,
-            lambda f: f.spoken_languages[0].required == "required",
+            lambda f: (
+                {s.language: s.required for s in f.spoken_languages}
+                == {"English": "unknown", "German": "optional"}
+            ),
         ),
         (
             "contrast",
             "Inglese fluente mentre il tedesco è gradito",
             "Engineer",
             None,
-            lambda f: f.spoken_languages[0].required == "required",
-        ),
-        (
-            "spoken required",
-            "Ottima conoscenza dell'inglese",
-            "Engineer",
-            None,
-            lambda f: f.spoken_languages[0].required == "required",
+            lambda f: (
+                {s.language: s.required for s in f.spoken_languages}
+                == {"English": "unknown", "German": "optional"}
+            ),
         ),
         (
             "spoken headings",

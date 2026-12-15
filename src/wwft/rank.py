@@ -1,12 +1,13 @@
 """The match score (05): weighted parts, each unknown one left out, then the preferred stack boost."""
 
 import math
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from wwft import skills
+from wwft.companies import without_company
+from wwft.extraction.vocabulary import vocabulary
 from wwft.packs.localities import Gazetteer, Locality
 from wwft.pay import Compared, Floors, compare
 
@@ -51,11 +52,6 @@ class Commute:
         return km is not None and km <= self.max_km
 
 
-def without_company(text: str, company: str | None) -> str:
-    pattern = rf"(?<!\w){re.escape(company)}(?!\w)" if company else r"(?!)"
-    return re.sub(pattern, lambda m: " " * len(m[0]), text, flags=re.IGNORECASE)
-
-
 def keyword_match(job: dict[str, Any], mine: frozenset[str]) -> tuple[float, list[str], list[str]]:
     """Share of the skills the job names that you have, smoothed so naming one skill proves little.
 
@@ -97,20 +93,27 @@ def commute_fit(job: dict[str, Any], profile: Profile) -> float | None:
     return None if commute is None or km is None else max(0.0, 1 - km / commute.max_km)
 
 
+def language_code(language: str) -> str:
+    """Extraction and flags name a language ("English"); your profile keeps its code."""
+    return vocabulary().code_by_name[language.lower()]
+
+
 def speaks(spoken: dict[str, str], language: str, level: str | None) -> bool:
-    have = spoken.get(language)
+    have = spoken.get(language_code(language))
     # CEFR codes sort in level order; native is above them all.
     return have is not None and (have == "native" or level is None or have >= level)
 
 
-def language_fit(extraction: "Extraction", italian_implied: bool, profile: Profile) -> float | None:
-    """Share of the required languages you speak at the stated level; lower when Italian is only implied."""
+def language_fit(extraction: "Extraction", implied: set[str], profile: Profile) -> float | None:
+    """Share of the required languages you speak at the stated level; lower when a language you lack is only
+    implied (the languages named in the job's italian_likely_required flags)."""
     if profile.spoken is None:
         return None
     required = [found for found in extraction.spoken_languages if found.required == "required"]
     if required:
         return sum(speaks(profile.spoken, r.language, r.level) for r in required) / len(required)
-    return IMPLIED_LANGUAGE_FIT if italian_implied and "it" not in profile.spoken else None
+    lacking = any(language_code(language) not in profile.spoken for language in implied)
+    return IMPLIED_LANGUAGE_FIT if lacking else None
 
 
 def salary_fit(job: dict[str, Any], profile: Profile) -> float | None:
@@ -119,16 +122,14 @@ def salary_fit(job: dict[str, Any], profile: Profile) -> float | None:
     return found.fit() if isinstance(found, Compared) else None
 
 
-def score(
-    job: dict[str, Any], profile: Profile, semantic: float | None, italian_implied: bool
-) -> dict[str, Any]:
+def score(job: dict[str, Any], profile: Profile, semantic: float | None, implied: set[str]) -> dict[str, Any]:
     """0 to 100. Only measured extractions act (B5): seniority, evergreen and reserved category wait."""
     extraction = job["extraction"]
     keyword, matched, missing = keyword_match(job, profile.skills)
     parts = {
         "skill": keyword if semantic is None else (keyword + semantic) / 2,
         "location": location_fit(job, profile),
-        "language": language_fit(extraction, italian_implied, profile),
+        "language": language_fit(extraction, implied, profile),
         "salary": salary_fit(job, profile),
     }
     known = {name: fit for name, fit in parts.items() if fit is not None}

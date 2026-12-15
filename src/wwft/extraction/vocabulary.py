@@ -92,7 +92,8 @@ class Vocabulary(NamedTuple):
     optional_words: str
     optional: re.Pattern[str]
     required_words: str
-    native: str
+    native: str  # the C2 level wording
+    levels: re.Pattern[str]  # level wording, in a group named by its CEFR level; native wording is C2
     ages: str  # the packs' words that make a number of years an age (età)
     negation: re.Pattern[str]  # a negator a few words before a mention, in the same clause
     required_start: re.Pattern[str]
@@ -119,6 +120,9 @@ def vocabulary() -> Vocabulary:
     language = union_words(LanguageWords(), *(pack.language_words for pack in packs))
     optional_words = f"{_OPTIONAL_WORDS}|{any_of(requirement.optional)}"
     languages = _languages(language.names)
+    words = {level: any_of(found) for level, found in language.levels.items()}
+    words["C2"] = f"{_NATIVE}|{words.get('C2', '(?!)')}"
+    levels = {level: rf"(?<!\w)(?:{pattern})(?!\w)" for level, pattern in words.items()}
     return Vocabulary(
         requirement=requirement,
         language=language,
@@ -132,7 +136,8 @@ def vocabulary() -> Vocabulary:
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",
-        native=f"{_NATIVE}|{any_of(language.native)}",
+        native=levels["C2"],
+        levels=re.compile(named_groups(levels), re.IGNORECASE),
         ages=any_spelling(word for pack in packs for word in pack.age_words),
         negation=re.compile(
             rf"(?s:.*)(?:(?<!\w)(?P<next>{any_of(requirement.next_word_negations)})(?!\w)|"

@@ -136,6 +136,7 @@ class WorkModePhrases(BaseModel):
 
 SalaryPeriod = Literal["year", "month", "day", "hour"]
 PaymentsPerYear = Literal[12, 13, 14]
+CefrLevel = Literal["A1", "A2", "B1", "B2", "C1", "C2"]
 Seniority = Literal["intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive"]
 
 
@@ -296,10 +297,9 @@ class LanguageWords(BaseModel):
 
     # Language code -> the names the pack's language gives it ("en": ["inglese"]).
     names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
-    native: list[NonEmpty] = Field(default_factory=list)
+    # Level words, each at the lowest level it spans ("fluente": C1); C2 is native wording.
+    levels: dict[CefrLevel, list[NonEmpty]] = Field(default_factory=dict)
     proficiency: list[NonEmpty] = Field(default_factory=list)
-    # Wording that makes a language required ("ottimo").
-    required: list[NonEmpty] = Field(default_factory=list)
     headings: list[NonEmpty] = Field(default_factory=list)
     # What splits a sentence into two claims ("ma").
     contrast: list[NonEmpty] = Field(default_factory=list)
@@ -439,12 +439,21 @@ class MarketPack(BaseModel):
     generic_titles: list[NonEmpty] = Field(default_factory=list)
     # More names for core's countries and hiring regions (country code or region id -> names).
     region_names: dict[str, list[NonEmpty]] = Field(default_factory=dict)
+    # Languages an onsite or hybrid job here likely needs when its ad states none (it).
+    implied_languages: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _names_known_places(self) -> "MarketPack":
         unknown = sorted(set(self.region_names) - place_keys())
         if unknown:
             raise ValueError(f"region_names names no country or region wwft knows: {', '.join(unknown)}")
+        return self
+
+    @model_validator(mode="after")
+    def _implies_known_languages(self) -> "MarketPack":
+        unknown = sorted(set(self.implied_languages) - set(LANGUAGES))
+        if unknown:
+            raise ValueError(f"implied_languages names a language wwft does not know: {', '.join(unknown)}")
         return self
 
     @model_validator(mode="after")
@@ -511,7 +520,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
         "remote_search_words", "age_words", "agency_name_words", "branch_words", "generic_name_words",
         "municipalities", "areas", "title_gender_forms", "generic_titles", "evergreen_phrases",
-        "evergreen_title_phrases",
+        "evergreen_title_phrases", "implied_languages",
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",

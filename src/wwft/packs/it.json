@@ -265,7 +265,8 @@
       "apprezzato",
       "apprezzata",
       "apprezzati",
-      "apprezzate"
+      "apprezzate",
+      "opzionale"
     ],
     "required": [
       "richiesto",
@@ -282,7 +283,11 @@
       "necessari",
       "necessarie",
       "necessariamente",
-      "requisito"
+      "requisito",
+      "indispensabile",
+      "indispensabili",
+      "serve",
+      "requirement"
     ],
     "required_headings": [
       "requisiti richiesti",
@@ -370,20 +375,45 @@
         "arabo"
       ]
     },
-    "native": [
-      "madrelingua",
-      "lingua madre"
-    ],
+    "levels": {
+      "A2": [
+        "scolastico",
+        "scolastica",
+        "scolastici",
+        "scolastiche"
+      ],
+      "B1": [
+        "discreto",
+        "discreta",
+        "discreti",
+        "discrete"
+      ],
+      "B2": [
+        "buono",
+        "buona",
+        "buoni",
+        "buone",
+        "buon livello"
+      ],
+      "C1": [
+        "ottimo",
+        "ottima",
+        "ottimi",
+        "ottime",
+        "fluente"
+      ],
+      "C2": [
+        "madrelingua",
+        "lingua madre"
+      ]
+    },
     "proficiency": [
       "conoscenza",
       "madrelingua",
       "livello",
-      "lingue"
-    ],
-    "required": [
-      "ottima",
-      "ottimo",
-      "madrelingua"
+      "lingue",
+      "conoscenze",
+      "padronanza"
     ],
     "headings": [
       "lingue"
@@ -393,6 +423,9 @@
       "mentre"
     ]
   },
+  "implied_languages": [
+    "it"
+  ],
   "profile_words": {
     "levels": {
       "intern": [

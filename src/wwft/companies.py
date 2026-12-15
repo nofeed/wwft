@@ -30,3 +30,8 @@ def normalize_company(name: str, forms: frozenset[str]) -> str:
     while len(core) > 1 and core[-1] in forms:
         core.pop()
     return " ".join(core)
+
+
+def without_company(text: str, company: str | None) -> str:
+    pattern = rf"(?<!\w){re.escape(company)}(?!\w)" if company else r"(?!)"
+    return re.sub(pattern, lambda m: " " * len(m[0]), text, flags=re.IGNORECASE)

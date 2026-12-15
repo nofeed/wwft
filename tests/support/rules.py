@@ -31,5 +31,5 @@ def rules(**changes):
 def judge(filters, work_rights=(), families=(), skills=(), rules=NO_RULES):
     places = hiring_places([], {})
     return Judge(
-        filters, list(families), list(work_rights), places, None, set(skills), date.today(), None, rules
+        filters, list(families), list(work_rights), places, None, set(skills), date.today(), None, {}, rules
     )
