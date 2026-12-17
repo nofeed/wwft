@@ -5,10 +5,12 @@ from datetime import date
 
 from wwft.eligibility import hiring_places
 from wwft.hard_filters import Rules
-from wwft.pay import Floors
+from wwft.pay import ECB_SNAPSHOT, Floors
 from wwft.search import Judge
 
-NO_FLOORS = Floors(salary=None, part_time=None, day_rate=None, tolerance_pct=0.0, assume_gross=True)
+NO_FLOORS = Floors(
+    salary=None, part_time=None, day_rate=None, tolerance_pct=0.0, assume_gross=True, rates=ECB_SNAPSHOT
+)
 NO_RULES = Rules(
     floors=NO_FLOORS,
     excluded_seniority=frozenset(),

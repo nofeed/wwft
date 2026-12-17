@@ -9,14 +9,14 @@ from conftest import resume_text
 from wwft import cli, esco
 from wwft.extract import extract_claims
 from wwft.onboarding import status
-from wwft.packs import esco_build_path, family_hits, groups_of, italy, load_pack, with_subfamilies
+from wwft.packs import esco_build_path, family_hits, groups_of, load_pack, with_subfamilies
 
 ISCO = "http://data.europa.eu/esco/isco/C"
 OCCUPATION = "http://data.europa.eu/esco/occupation/"
 
 
 def _families(name):
-    claims = extract_claims(resume_text(name), italy().role_families)
+    claims = extract_claims(resume_text(name), load_pack("it").role_families)
     return next(claim.value for claim in claims if claim.field == "role_families")
 
 
@@ -34,7 +34,7 @@ def test_role_families_from_tech_and_non_tech_resumes(resume, expected):
 
 
 def test_the_pack_covers_any_job_seeker_with_tech_as_one_group():
-    pack = italy()
+    pack = load_pack("it")
     families = {f.id: f for f in pack.role_families}
     assert pack.version == 6
     assert {
@@ -51,7 +51,7 @@ def test_the_pack_covers_any_job_seeker_with_tech_as_one_group():
 
 
 def test_choosing_a_group_includes_its_subfamilies():
-    families = italy().role_families
+    families = load_pack("it").role_families
     assert {"backend", "frontend", "it"} <= with_subfamilies(["it"], families)
     assert groups_of({"backend", "sales"}, families) == {"it"}
 
@@ -98,7 +98,7 @@ def _mock_esco(mock, api):
 @respx.mock
 def test_pack_build_adds_esco_labels_locally(offline_esco):
     _mock_esco(respx.mock, offline_esco)
-    built = asyncio.run(esco.build_pack(italy()))
+    built = asyncio.run(esco.build_pack(load_pack("it")))
     assert built["api_version"] == "1.1.3" and built["occupations"] == 2
     assert built["families"]["drivers_transport"]["it"] == [
         "autista di furgone",
@@ -118,7 +118,7 @@ def test_one_broken_esco_record_is_skipped(offline_esco):
     respx.get(f"{offline_esco}/resource/concept").mock(
         side_effect=lambda request: httpx.Response(200, json=_concept("x", occupations=["van", "broken"]))
     )
-    built = asyncio.run(esco.build_pack(italy()))
+    built = asyncio.run(esco.build_pack(load_pack("it")))
     assert (built["occupations"], built["skipped"]) == (1, 1)
 
 

@@ -4,8 +4,8 @@ import re
 from typing import get_args
 from urllib.parse import urlparse
 
+from wwft.packs import NAME_PATTERN
 from wwft.sources import (
-    NAME_PATTERN,
     DateKind,
     Filter,
     Job,
