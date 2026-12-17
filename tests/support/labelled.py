@@ -247,11 +247,11 @@ def _percent(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0%}"
 
 
-def measured(counts: dict[str, Counts]) -> set[str]:
-    """The pass-bar values with their minimum of labels and the precision target."""
+def measured(counts: dict[str, Counts], minimums: dict[str, int]) -> set[str]:
+    """The values with their minimum of labels and the precision target."""
     return {
         name
-        for name, minimum in PASS_BAR.items()
+        for name, minimum in minimums.items()
         if (c := counts.get(name, Counts())).labelled >= minimum and (c.precision or 0) >= MEASURED_PRECISION
     }
 
@@ -265,7 +265,7 @@ def report(
     pass_bar: bool = False,
 ) -> str:
     """Per field: precision, recall and counts; with pass_bar, each pass-bar value's minimum and status."""
-    done = measured(counts) if pass_bar else set()
+    done = measured(counts, PASS_BAR) if pass_bar else set()
     lines = [f"{title}: {milliseconds:.2f} ms per listing"]
     lines.append(
         f"{'field':28}{'precision':>10}{'recall':>8}{'said':>6}{'labelled':>9}{'unknown':>9}"
