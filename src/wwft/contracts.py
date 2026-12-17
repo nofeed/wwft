@@ -1,10 +1,11 @@
 """Models and codes every lane shares. A new reason code is added to ReasonCode by PR, nowhere else."""
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
+from wwft.messages import t
 from wwft.settings import Remote, ShownVerification
 
 
@@ -68,8 +69,27 @@ class ReasonCode(StrEnum):
     PRACTICAL_REQUIREMENT = "practical_requirement"  # F: a driving licence, shifts, a certificate (T15)
 
 
+_CODES = list(ReasonCode)
+SET_ASIDE_CODES = frozenset(_CODES[: _CODES.index(ReasonCode.AD_LANGUAGE_FOREIGN)])  # the codes above "Flags"
+
+
+def _set_aside_code(code: ReasonCode) -> ReasonCode:
+    if code not in SET_ASIDE_CODES:
+        raise ValueError(
+            t(
+                "contracts.flag_code",
+                "{reason} is a flag, never a reason a job is set aside",
+                reason=code.value,
+            )
+        )
+    return code
+
+
+SetAsideCode = Annotated[ReasonCode, AfterValidator(_set_aside_code)]
+
+
 class SetAside(BaseModel):
-    code: ReasonCode
+    code: SetAsideCode
     explanation: str
     evidence: str | None = None
 

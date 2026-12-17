@@ -237,7 +237,7 @@ class _Judge:
     today = date.today()
 
     def verdict(self, job):
-        return None, [_flag("hybrid_option")]
+        return [], [_flag("hybrid_option")]
 
 
 @pytest.fixture
@@ -253,21 +253,23 @@ def stub_stages(monkeypatch):
     async def lists(candidates, ctx):
         aside = Message.of("job.blacklisted", "on your list")
         for c in candidates[1::2]:
-            c.set_aside = aside
+            c.set_aside.append(aside)
             c.flags.append(_flag("sources_disagree"))
         return candidates
 
     return ctx
 
 
-async def test_core_filters_keep_an_earlier_stages_set_aside_and_flags(stub_stages):
+async def test_core_filters_add_to_an_earlier_stages_set_aside_and_flags(stub_stages):
     pipeline.stage("filters")(search._filters)
     pipeline.stage("present")(search._present)
     out = await pipeline.run(stub_stages)
     aside = [c for c in out if c.set_aside]
     assert [c.job["id"] for c in aside] == [2, 4]
-    assert all(c.set_aside.code == "job.blacklisted" and c.row is None for c in aside)
-    assert [m.code for m in aside[0].flags] == ["job.sources_disagree"]
+    codes = {(c.set_aside[0].code, c.row.set_aside[0].code) for c in aside}
+    assert codes == {("job.blacklisted", "blacklisted")}
+    assert [m.code for m in aside[0].flags] == ["job.sources_disagree", "job.hybrid_option"]
+    assert "set_aside" not in out[0].row.output()
     assert [m.code for m in out[0].flags] == ["job.hybrid_option"]
 
 
@@ -291,7 +293,7 @@ async def test_every_stage_runs_and_no_candidate_is_dropped_reordered_or_cleared
     assert [aside for _, _, aside in seen] == [[False] * 4, [False] * 4, [False, True, False, True]]
     assert [c.job["id"] for c in out] == [1, 2, 3, 4]
     assert [bool(c.set_aside) for c in out] == [False, True, False, True]
-    assert [c.row is not None for c in out] == [True, False, True, False]
+    assert [c.row is not None for c in out] == [True] * 4
 
 
 async def test_a_lane_wraps_a_core_stage_and_adds_to_its_result(stub_stages):
@@ -324,7 +326,7 @@ def test_the_salary_floor_reason_keeps_its_text_and_gets_its_enum_code():
     job = _row_job(1) | {
         "remote": "onsite", "disagree": [], "posted_at": None, "extraction": Extraction(salary=pay),
     }  # fmt: skip
-    reason, _ = judge.verdict(job)
+    (reason,), _ = judge.verdict(job)
     assert (reason.code, reason.general()) == ("job.below_salary_floor", "below your salary floor")
     assert ReasonCode.BELOW_SALARY_FLOOR.value == reason.code.removeprefix("job.")
 

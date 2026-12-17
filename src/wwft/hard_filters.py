@@ -62,7 +62,7 @@ class Rules:
         )
 
     def checks(self) -> tuple[Check, ...]:
-        return (self.stack, self.pay, self.contract, self.seniority, self.languages)
+        return (self.stack, self.pay, self.contract, self.seniority, self.hidden_language, self.languages)
 
     def stack(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """Set aside a tech role whose whole primary stack you excluded (B6)."""
@@ -123,27 +123,28 @@ class Rules:
         reason = Message.of("job.excluded_seniority", message, stated.quote, level=stated.value)
         return _measured(reason, stated.value in MEASURED_SENIORITY, flags)
 
-    def languages(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
-        """Only a language the ad requires in words, not as one of an or-list, that you don't speak sets the
-        job aside, as does an ad language you hide; a level above yours, a language maybe required, or an
-        ad in one you don't speak, flags."""
-        if not job["description"]:
-            return None
-        extraction = job["extraction"]
-        ad = extraction.ad_language and extraction.ad_language.value.lower()
+    def hidden_language(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        ad = _ad_language(job)
         if ad in self.hidden_ad_languages:
             return Message.of("job.ad_language", "ad in {language}, which you hide", language=ad)
-        if self.spoken is None:
+        return None
+
+    def languages(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """Only languages the ad requires in words, not as one of an or-list, that you don't speak set the
+        job aside, all named in one reason; a level above yours, a language maybe required, or an ad in one
+        you don't speak, flags."""
+        if not job["description"] or self.spoken is None:
             return None
-        for found in extraction.spoken_languages:
+        missing = []
+        for found in job["extraction"].spoken_languages:
             known, quote, language = (
                 rank.language_code(found.language) in self.spoken,
                 found.quote,
                 found.language,
             )
             if found.required == "required" and not known:
-                return Message.of("job.required_language", "requires {language}", quote, language=language)
-            if found.required == "required" and not rank.speaks(self.spoken, language, found.level):
+                missing.append(found)
+            elif found.required == "required" and not rank.speaks(self.spoken, language, found.level):
                 message = "requires {language} {level}, above your level"
                 flags.append(
                     Message.of("job.required_language", message, quote, language=language, level=found.level)
@@ -154,9 +155,20 @@ class Rules:
                         "job.required_language_unknown", "may require {language}", quote, language=language
                     )
                 )
+        ad = _ad_language(job)
         if ad and ad not in self.spoken:
             flags.append(Message.of("job.ad_language_foreign", "ad in {language}", language=ad))
-        return None
+        if not missing:
+            return None
+        language = " and ".join(dict.fromkeys(found.language for found in missing))
+        quote = "; ".join(dict.fromkeys(found.quote for found in missing))
+        return Message.of("job.required_language", "requires {language}", quote, language=language)
+
+
+def _ad_language(job: dict[str, Any]) -> str | None:
+    """The language the ad is written in, read only from ad text."""
+    found = job["extraction"].ad_language
+    return found.value.lower() if job["description"] and found else None
 
 
 def main_stack(job: dict[str, Any]) -> frozenset[str]:

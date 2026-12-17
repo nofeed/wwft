@@ -410,7 +410,13 @@ def test_an_ad_in_a_language_you_dont_speak_flags_and_a_hidden_one_is_set_aside(
     assert _check(rules(spoken={"it": "native"}).languages, german) == (None, ["ad in de"])
     assert _check(rules(spoken={"de": "C1"}).languages, german) == (None, [])
     hidden = rules(hidden_ad_languages=frozenset({"de"}))
-    assert _check(hidden.languages, german) == ("ad in de, which you hide", [])
+    assert _check(hidden.hidden_language, german) == ("ad in de, which you hide", [])
+
+
+def test_every_language_you_lack_is_named_in_the_one_reason():
+    text = "Fluent German required. Fluent French required."
+    job = _job(text, spoken_languages=extract({"title": "Engineer", "description": text}).spoken_languages)
+    assert _check(rules(spoken={"en": "C1"}).languages, job) == ("requires German and French", [])
 
 
 def _stack(*ids):
