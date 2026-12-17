@@ -41,6 +41,7 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
         "company: Acme; keyword: gambling",
         "test-id",  # adzuna app id
         "",  # adzuna app key: skip
+        "",  # jooble key: skip
     )
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
@@ -82,7 +83,7 @@ def test_init_retries_a_bad_resume_and_reads_italian_docx(answers, resume_file, 
 
 
 def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_file, capsys):
-    answers(str(resume_file("minimal", "md")), *[""] * 11)
+    answers(str(resume_file("minimal", "md")), *[""] * 12)
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
     assert "the resume says" not in out
@@ -92,7 +93,7 @@ def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_fi
 
 
 def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
-    answers(str(resume_file("minimal", "md")), *[""] * 6, "remote", "", "", "", "", "")
+    answers(str(resume_file("minimal", "md")), *[""] * 6, "remote", "", "", "", "", "", "")
     assert cli.main(["init"]) == 0
     assert "Remote jobs aren't a market" in capsys.readouterr().out
 
@@ -101,7 +102,7 @@ def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     cli.main(["set", "skills", "ruby"])
     cli.main(["set", "locations", "Milano"])
     cli.main(["set", "work_rights", "EU, ch"])
-    answers(str(resume_file("minimal", "md")), *[""] * 11)
+    answers(str(resume_file("minimal", "md")), *[""] * 12)
     cli.main(["init"])
     out = capsys.readouterr().out
     assert "[ruby]" in out and "[eu, ch]" in out and "suggest it" not in out
@@ -136,14 +137,14 @@ def test_serve_is_the_default(monkeypatch, argv):
 
 def test_init_goes_on_when_the_model_cannot_load(answers, resume_file, capsys, offline_model):
     cli.main(["set", "embedding_model", embeddings.DEFAULT_MODEL])
-    answers(str(resume_file("minimal", "md")), *[""] * 11)
+    answers(str(resume_file("minimal", "md")), *[""] * 12)
     assert cli.main(["init"]) == 0
     assert "could not load it (OSError); searches will rank by skills and date" in capsys.readouterr().out
 
 
 def test_init_skips_the_model_when_ranking_is_off(answers, resume_file, capsys, fake_model):
     cli.main(["set", "embedding_model", "off"])
-    answers(str(resume_file("minimal", "md")), *[""] * 11)
+    answers(str(resume_file("minimal", "md")), *[""] * 12)
     assert cli.main(["init"]) == 0
     assert "Loading the ranking model" not in capsys.readouterr().out
     assert fake_model == []

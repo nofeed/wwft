@@ -21,7 +21,7 @@ RESUMES = Path(__file__).parent / "fixtures" / "resumes"
 def wwft_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "wwft-home"
     monkeypatch.setenv("WWFT_HOME", str(home))
-    for name in ("WWFT_ADZUNA_APP_ID", "WWFT_ADZUNA_APP_KEY"):
+    for name in ("WWFT_ADZUNA_APP_ID", "WWFT_ADZUNA_APP_KEY", "WWFT_JOOBLE_KEY"):
         monkeypatch.delenv(name, raising=False)
     return home
 

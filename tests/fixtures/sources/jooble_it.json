@@ -1,0 +1,39 @@
+{
+  "totalCount": 3,
+  "jobs": [
+    {
+      "id": -4410000000000000001,
+      "title": "Sviluppatore Backend Python",
+      "location": "Milano, Lombardia",
+      "snippet": "&nbsp;...cerchiamo uno <b>sviluppatore</b> backend...&nbsp;",
+      "salary": "35.000 € - 45.000 €",
+      "source": "esempio-lavoro.it",
+      "type": "Tempo pieno",
+      "link": "https://it.jooble.org/desc/-4410000000000000001",
+      "company": "Esempio Software S.r.l.",
+      "updated": "2026-12-15T00:00:00.0000000"
+    },
+    {
+      "id": 5520000000000000002,
+      "title": "Backend Developer",
+      "location": "Torino",
+      "snippet": "Team prodotto, stack Go.",
+      "salary": "",
+      "source": "esempio-annunci.it",
+      "type": "",
+      "link": "https://it.jooble.org/desc/5520000000000000002",
+      "updated": "2026-12-14T00:00:00.0000000"
+    },
+    {
+      "id": 5520000000000000002,
+      "title": "Backend Developer",
+      "location": "Torino",
+      "snippet": "Team prodotto, stack Go.",
+      "salary": "",
+      "source": "esempio-annunci.it",
+      "type": "",
+      "link": "https://it.jooble.org/desc/5520000000000000002",
+      "updated": "2026-12-14T00:00:00.0000000"
+    }
+  ]
+}
