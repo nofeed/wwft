@@ -23,12 +23,20 @@ def _iso_day(text: str) -> str:
     return text
 
 
+def _no_euro(per_eur: dict[str, float]) -> dict[str, float]:
+    if "EUR" in per_eur:
+        raise ValueError("EUR is always 1; give the other currencies")
+    return per_eur
+
+
 @with_config(ConfigDict(extra="forbid"))
 class CurrencyRates(TypedDict):
     """Units of each currency one euro buys, as of a day (the ECB reference rates' form)."""
 
     as_of: Annotated[str, AfterValidator(_iso_day)]
-    per_eur: dict[Currency, Annotated[float, Field(gt=0, allow_inf_nan=False)]]
+    per_eur: Annotated[
+        dict[Currency, Annotated[float, Field(gt=0, allow_inf_nan=False)]], AfterValidator(_no_euro)
+    ]
 
 
 RATES = TypeAdapter(CurrencyRates)

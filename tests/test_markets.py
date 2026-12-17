@@ -1,8 +1,7 @@
-import json
 import subprocess
 import sys
 from dataclasses import replace
-from importlib.metadata import EntryPoint, EntryPoints, entry_points
+from importlib.metadata import EntryPoint, EntryPoints, entry_points, version
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +10,7 @@ from support.fake_source import FakeSource, register_sources
 from support.market_pack import TESTLAND, register_packs
 from test_server import call
 
-from wwft import __version__, cli, markets
+from wwft import cli, markets
 from wwft.contracts import SearchFilters
 from wwft.packs import GROUP, PackError
 from wwft.search import search_jobs
@@ -36,11 +35,20 @@ def test_official_packs_not_installed_are_offered_with_the_cli_line(store, monke
     ]
 
 
-def test_a_broken_pack_is_listed_with_its_reason(store, monkeypatch):
-    register_packs(monkeypatch, EntryPoint("zz", "test_packs:broken_pack", GROUP))
+@pytest.mark.parametrize(
+    ("target", "why"),
+    [
+        ("test_packs:broken_pack", "market pack test_packs:broken_pack is invalid"),
+        ("no_such_module:pack", "does not load: ModuleNotFoundError"),
+        ("test_packs:no_such_function", "does not load: AttributeError"),
+        ("test_packs:PLUGIN", "does not load: TypeError"),
+    ],
+)
+def test_a_broken_pack_is_listed_with_its_reason(store, monkeypatch, target, why):
+    register_packs(monkeypatch, EntryPoint("zz", target, GROUP))
     installed = markets.list_markets(store.conn)["installed"]
     assert [pack["id"] for pack in installed] == ["it", "zz"]
-    assert "market pack test_packs:broken_pack is invalid" in installed[1]["broken"]
+    assert why in installed[1]["broken"]
 
 
 @pytest.mark.parametrize(
@@ -53,6 +61,10 @@ def test_a_broken_pack_is_listed_with_its_reason(store, monkeypatch):
         ),
         ("git+https://github.com/someone/pack@main", "git+https://github.com/someone/pack@main"),
         ("git+ssh://git@github.com/someone/pack", "git+ssh://git@github.com/someone/pack"),
+        (
+            "https://token@git.example.org:8443/team/pack@v2",
+            "git+https://token@git.example.org:8443/team/pack@v2",
+        ),
     ],
 )
 def test_a_git_repository_is_what_gets_installed(repository, installed):
@@ -64,7 +76,10 @@ def test_a_git_repository_is_what_gets_installed(repository, installed):
     [
         "de", "wwft-market-de", "--index-url=http://evil", "../it", "http://example.com/p", "https://",
         "https://github.com", "https://-evil/p", "https://github.com/a b", "ssh://git@github.com/p",
-        "xhttps://github.com/p", "git+https://github.com/p\n--pre",
+        "xhttps://github.com/p", "git+https://github.com/p\n--pre", "git@github.com:someone/pack",
+        "git+ssh://git@github.com:someone/pack", "git+ssh://-oProxyCommand=x@github.com/p",
+        "https://github.com/a/b@--upload-pack=x", "https://github.com/a/b#egg=x", "https://github.com/a/b?x=1",
+        "https://gïthub.com/a/b", "https://github.com/a/b@",
     ],
 )  # fmt: skip
 def test_anything_but_a_git_repository_never_reaches_the_installer(repository):
@@ -97,7 +112,7 @@ def installer(monkeypatch):
 
 
 REPO = "https://github.com/someone/wwft-market-de"
-PINNED = f"wwft=={__version__}"
+PINNED = f"wwft=={version('wwft')}"
 
 
 def test_uv_installs_into_wwfts_own_environment_and_never_moves_wwft(installer, monkeypatch):
@@ -127,32 +142,22 @@ def test_remove_uninstalls_the_distribution_that_registers_the_id(installer, cap
     assert capsys.readouterr().out == ""
 
 
-def _set_markets(markets):
-    with open_store() as store:  # raw: de is installed only in the installer's distributions
-        store.conn.execute("UPDATE preferences SET value = ? WHERE field = 'markets'", (json.dumps(markets),))
+def test_a_pack_any_markets_setting_names_is_not_removed(installer, capsys):
+    installer.state.dists.append(_dist("wwft-market-dach", "de", "at"))
+    with open_store() as store:  # raw rows: de and at are installed only in the installer's distributions
+        store.conn.executemany(
+            "INSERT INTO preferences (field, value, source, updated_at) VALUES (?, ?, 'user', 'x')",
+            [
+                ("markets", '["it", "at"]'),
+                ("profile:dach/markets", '["de", "at"]'),
+                ("search:x/markets", None),
+            ],
+        )
         store.conn.commit()
-
-
-def test_removing_a_package_takes_every_id_it_registers_out_of_your_markets(installer, capsys):
-    installer.state.dists.append(_dist("wwft-market-dach", "de", "at"))
-    cli.main(["set", "markets", "it"])
-    _set_markets(["de", "it", "at"])
-    capsys.readouterr()
-    assert cli.main(["market", "remove", "de"]) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "de, at taken out of your markets:",
-        "markets = it  (change 2; `wwft undo 2` reverts it)",
-    ]
-    with open_store() as store:
-        assert current(store.conn, "markets") == ["it"]
-
-
-def test_your_last_markets_are_never_removed(installer, capsys):
-    installer.state.dists.append(_dist("wwft-market-dach", "de", "at"))
-    cli.main(["set", "markets", "it"])
-    _set_markets(["at", "de"])
     assert cli.main(["market", "remove", "de"]) == 1
-    assert "removing de would leave no markets" in capsys.readouterr().err
+    assert capsys.readouterr().err.strip() == (
+        "wwft: at (global); de, at (profile:dach) still in your markets: take them out with set_markets first"
+    )
     assert installer.ran == []
 
 

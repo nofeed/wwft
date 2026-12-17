@@ -543,6 +543,16 @@ def load_pack(market: str) -> MarketPack:
     for entry in ordered:
         try:
             contributed = MarketPack.model_validate(entry.load()())
+        except (ImportError, AttributeError, TypeError) as exc:  # the plugin's code fails to load or run
+            reason = f"{type(exc).__name__}: {exc}"
+            raise PackError(
+                t(
+                    "pack.unloadable",
+                    "market pack {pack} does not load: {reason}",
+                    pack=entry.value,
+                    reason=reason,
+                )
+            ) from exc
         except ValidationError as exc:
             reason = exc.errors()[0]["msg"]
             raise PackError(

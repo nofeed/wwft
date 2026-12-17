@@ -266,6 +266,13 @@ def test_rates_are_set_as_a_date_and_units_per_euro(store):
         parse_text("currency.rates", "2026-12-01 CHF")
     with pytest.raises(SettingError, match="invalid value for currency.rates"):
         set_setting(store, "currency.rates", parse_text("currency.rates", "yesterday CHF=0.95"), "user")
+    spaced = parse_text("currency.rates", "2026-12-01 chf = 0.95 usd=1.1")
+    assert spaced["per_eur"] == {"CHF": 0.95, "USD": 1.1}
+    with pytest.raises(SettingError, match="give each name once"):
+        parse_text("currency.rates", "2026-12-01 CHF=0.95, chf=0.9")
+    with pytest.raises(SettingError, match="EUR is always 1"):
+        with_euro = {"as_of": "2026-12-01", "per_eur": {"EUR": 1, "CHF": 0.9}}
+        set_setting(store, "currency.rates", with_euro, "user")
 
 
 def test_monthly_pay_with_stated_payments_and_hourly_pay_with_stated_hours_are_annualised():

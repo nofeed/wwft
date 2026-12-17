@@ -221,12 +221,7 @@ def market(store: Store, args: argparse.Namespace) -> int:
         if code == 0:
             _print_added(added)
         return code
-    code, removed, change = markets.remove(store, args.market)
-    if change:
-        line = "{markets} taken out of your markets:"
-        print(t("cli.market_deactivated", line, markets=", ".join(removed)))
-        _print_change(change)
-    return code
+    return markets.remove(store.conn, args.market)
 
 
 def version_line() -> str:
@@ -255,7 +250,7 @@ def _parser() -> argparse.ArgumentParser:
     add.add_argument(
         "repository", help="https://, git+https:// or git+ssh:// address, optionally @tag or @branch"
     )
-    remove = market_actions.add_parser("remove", help="uninstall a market pack")
+    remove = market_actions.add_parser("remove", help="uninstall a market pack no markets setting names")
     remove.add_argument("market", help="pack id, e.g. de")
     return parser
 

@@ -96,7 +96,7 @@ repository, as a terminal step:
 ```sh
 wwft market add https://github.com/someone/wwft-market-de        # optional @tag or @branch
 wwft market add git+ssh://git@github.com/someone/wwft-market-de
-wwft market remove de        # also takes every id the package registers out of your markets
+wwft market remove de        # refused while a markets setting, in any layer, still names its ids
 ```
 
 It uses uv when present, else pip, in wwft's own environment, and keeps wwft at its installed version.

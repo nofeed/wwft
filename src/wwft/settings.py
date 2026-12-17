@@ -143,14 +143,19 @@ def _salary(text: str) -> dict[str, Any]:
 
 
 def _pairs(how: str) -> Callable[[str], dict[str, float]]:
-    """Parses "name=number, other=number"; `how` says how to write it."""
+    """Parses "name=number, other=number", commas or spaces between pairs, each name once; `how` says how
+    to write it."""
 
     def parse(text: str) -> dict[str, float]:
-        pairs = [item.split("=", 1) for item in _items(text)]
+        items = re.split(r"[,\s]+", re.sub(r"\s*=\s*", "=", text.strip()))
         try:
-            return {name.strip(): float(value) for name, value in pairs}
+            pairs = [(name, float(value)) for name, value in (item.split("=", 1) for item in items if item)]
         except ValueError as exc:
             raise SettingError(how) from exc
+        found = dict(pairs)
+        if len(found) < len(pairs):
+            raise SettingError(f"{how}; give each name once")
+        return found
 
     return parse
 
@@ -159,9 +164,8 @@ RATES_HOW = "write the date and the units per euro, e.g. 2026-12-16 CHF=0.93, US
 
 
 def _rates(text: str) -> dict[str, Any]:
-    as_of, *pairs = text.split(maxsplit=1) or [""]
-    per_eur = _pairs(RATES_HOW)(" ".join(pairs))
-    return {"as_of": as_of, "per_eur": {currency.upper(): rate for currency, rate in per_eur.items()}}
+    as_of, *rest = text.split(maxsplit=1) or [""]
+    return {"as_of": as_of, "per_eur": _pairs(RATES_HOW)(" ".join(rest).upper())}
 
 
 def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:

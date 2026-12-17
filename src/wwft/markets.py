@@ -1,25 +1,26 @@
 """Market packs as packages: which are installed, which are active, and installing them from the CLI only."""
 
 import importlib
+import json
 import re
 import shutil
 import sqlite3
 import subprocess
 import sys
-from importlib.metadata import distributions
+from importlib.metadata import distributions, version
 from typing import Any, Literal, NamedTuple
 
-from wwft import __version__
-from wwft.layers import field_key
+from wwft.layers import split_key
 from wwft.messages import t
 from wwft.packs import GROUP, PackError, built_in, installed_ids, load_pack
-from wwft.settings import Change, Store, current, resolve, set_setting
+from wwft.settings import current
 
 # Official packs by id -> their git repository; none before 0.2, which reads them from a registry.
 OFFICIAL: dict[str, str] = {}
 # A git repository with a host and a path, optionally @tag or @branch: https, git+https or git+ssh.
 REPOSITORY = re.compile(
-    r"(?P<scheme>https|git\+https|git\+ssh)://(?:[^\s/@]+@)?[A-Za-z0-9][\w.-]*(?::\d+)?/\S+"
+    r"(?P<scheme>https|git\+https|git\+ssh)://(?:(?!-)[^\s/@#?]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?"
+    r"/[^\s@#?]+(?:@(?!-)[^\s@#?]+)?"
 )
 
 
@@ -88,14 +89,26 @@ def run(command: list[str]) -> int:
 def add(repository: str) -> tuple[int, list[str]]:
     """The installer's exit code and the pack ids the install registered anew; wwft itself stays as it is."""
     before = _registered()
-    code = run(_installer("install", requirement(repository), f"wwft=={__version__}"))
+    code = run(_installer("install", requirement(repository), f"wwft=={version('wwft')}"))
     importlib.invalidate_caches()
     return code, sorted({found.market for found in _registered() - before})
 
 
-def remove(store: Store, market: str) -> tuple[int, list[str], Change | None]:
-    """Uninstall the packages that register a pack id, then take every id they register out of your
-    markets (a logged change). Never a built-in pack, and never your last market."""
+def _still_active(conn: sqlite3.Connection, ids: set[str]) -> list[str]:
+    """Each layer whose markets name any of these ids: "de, at (profile:italy)"."""
+    rows = conn.execute(
+        "SELECT field, value FROM preferences WHERE field = 'markets' OR field LIKE '%/markets'"
+    )
+    named = ((split_key(row["field"])[0], json.loads(row["value"] or "[]")) for row in rows)
+    return [
+        f"{', '.join(m for m in markets if m in ids)} ({layer})"
+        for layer, markets in named
+        if ids & set(markets)
+    ]
+
+
+def remove(conn: sqlite3.Connection, market: str) -> int:
+    """Uninstall the packages that register a pack id: never a built-in pack, nor one your markets name."""
     found = _registered()
     owners = {r.package for r in found if r.market == market}
     if not owners:
@@ -103,16 +116,8 @@ def remove(store: Store, market: str) -> tuple[int, list[str], Change | None]:
     if any(r.built_in for r in found if r.market == market):
         message = "{market} is built in until 0.2; deactivate it with set_markets or `wwft set markets`"
         raise PackError(t("market.built_in", message, market=market))
-    ids = {r.market for r in found if r.package in owners}
-    layer, active, _ = resolve(store.conn, "markets")
-    removed = [name for name in active or [] if name in ids]
-    remaining = [name for name in active or [] if name not in ids]
-    if removed and not remaining:
-        message = (
-            "removing {market} would leave no markets: set another with set_markets or `wwft set markets`"
-        )
-        raise PackError(t("market.last", message, market=market))
-    code = run(_installer("uninstall", *sorted(owners)))
-    if code or not removed:
-        return code, removed, None
-    return code, removed, set_setting(store, field_key(layer, "markets"), remaining, "user")
+    active = _still_active(conn, {r.market for r in found if r.package in owners})
+    if active:
+        message = "{active} still in your markets: take them out with set_markets first"
+        raise PackError(t("market.still_active", message, active="; ".join(active)))
+    return run(_installer("uninstall", *sorted(owners)))
