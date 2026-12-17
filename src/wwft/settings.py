@@ -515,6 +515,7 @@ DECLARED: tuple[Setting, ...] = (
     ),
     Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
     Setting("sources.adzuna.app_key", "Adzuna app key", TypeAdapter(NonEmpty), str.strip, secret=True),
+    Setting("sources.jooble.key", "Jooble Italy API key", TypeAdapter(NonEmpty), str.strip, secret=True),
 )
 SETTINGS: dict[str, Setting] = {s.name: s for s in DECLARED}
 # The flat names from before setting names were dotted; they keep working until C1.

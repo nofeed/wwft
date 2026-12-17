@@ -176,6 +176,9 @@ class RecordingClient:
     async def get(self, url: str, params: Mapping[str, Any] | None = None) -> httpx.Response:
         return await self._send(self._http.build_request("GET", url, params=params))
 
+    async def post(self, url: str, json: Mapping[str, Any]) -> httpx.Response:
+        return await self._send(self._http.build_request("POST", url, json=json))
+
     async def open(self, url: str) -> httpx.Response:
         """One request, redirects not followed and the body not read or decoded: the caller reads and
         closes it."""

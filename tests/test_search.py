@@ -110,6 +110,20 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
 
 
 @respx.mock
+async def test_jooble_runs_only_with_its_key_and_within_its_daily_budget(ready):
+    routes = mock_sources(respx.mock)
+    result = await search_jobs(ready, SearchFilters())
+    assert routes["jooble"].call_count == 0
+    assert not any(s["source"] == "jooble" for s in result["sources"])
+    set_setting(ready, "sources.jooble.key", "test-key", "user")
+    results = [await search_jobs(ready, SearchFilters()) for _ in range(2)]
+    statuses = [s["status"] for result in results for s in result["sources"] if s["source"] == "jooble"]
+    assert statuses == ["fetched", "rate_limited"] and routes["jooble"].call_count == 1
+    jooble = next(job for job in results[0]["jobs"] if job["title"] == "Sviluppatore Backend Python")
+    assert jooble["flags"][0] == AD_TEXT_UNAVAILABLE.format(source="Jooble")
+
+
+@respx.mock
 async def test_feeds_are_served_from_the_cache_on_the_next_search(ready):
     routes = mock_sources(respx.mock)
     await search_jobs(ready, SearchFilters())
@@ -608,9 +622,11 @@ async def test_search_tools_over_mcp(ready):
         assert missing.is_error
         groups = (await client.call_tool("list_sources", {})).structured_content
         assert {row["source"] for rows in groups.values() for row in rows} == {
-            "adzuna", "arbeitnow", "greenhouse", "lever", "remotive", "workable",
+            "adzuna", "arbeitnow", "greenhouse", "jooble", "lever", "remotive", "workable",
         }  # fmt: skip
-        assert {row["source"]: row["status"] for row in groups["it"]} == {"adzuna": "active"}
+        assert {row["source"]: row["status"] for row in groups["it"]} == {
+            "adzuna": "active", "jooble": "needs key: sources.jooble.key",
+        }  # fmt: skip
 
 
 async def test_search_without_markets_is_a_tool_error(store):
