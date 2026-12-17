@@ -166,8 +166,8 @@ async def search_jobs(filters: SearchFilters | None = None) -> dict[str, Any]:
     """Search every active job source at once; omitted filters default to your saved preferences.
 
     Returns compact rows (use get_job for the full description), how many jobs were set aside and why
-    (list_filtered lists them), which preferences were applied, and the status of every source (fetched,
-    cached or failed).
+    (list_filtered lists them), the percent of results in each verification category, which preferences
+    were applied, and the status of every source (fetched, cached or failed).
     """
     with user_store() as store:
         return await run_search(store, filters or SearchFilters())

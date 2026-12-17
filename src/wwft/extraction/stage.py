@@ -17,7 +17,7 @@ from wwft.extraction.salary import pay_country
 from wwft.packs import installed_packs
 from wwft.pipeline import Candidate, PipelineContext
 
-EXTRACTOR_VERSION = 18  # bump when extractor code changes what it returns for the same text
+EXTRACTOR_VERSION = 19  # bump when extractor code changes what it returns for the same text
 
 
 @cache

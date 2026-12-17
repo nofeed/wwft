@@ -794,7 +794,14 @@ async def run_search(
     return filters, body
 
 
+def _shares(rows: list[dict[str, Any]]) -> dict[str, int]:
+    """Percent of the shown results in each verification category, in the order they're grouped in."""
+    counts = Counter(row["verification_category"] for row in rows)
+    return {category: round(100 * n / len(rows)) for category, n in counts.items()}
+
+
 def first_page(store: Store, filters: SearchFilters, body: dict[str, Any]) -> dict[str, Any]:
+    body = body | {"verification_share": _shares(body["jobs"])}
     page = _page(_save_page(store, body), 0, filters.limit, body)
     return page | {"changes": unreported_changes(store.conn), "notices": _notices(store)}
 

@@ -1064,7 +1064,9 @@ async def test_a_hybrid_option_in_a_remote_location_is_flagged_for_any_source(re
     )
 
 
+@respx.mock
 async def test_a_cursor_with_a_superscript_digit_is_expired(ready):
+    mock_sources(respx.mock)
     first = await search_jobs(ready, SearchFilters(limit=1))
     with pytest.raises(SettingError, match="run the search again"):
         await search_jobs(ready, SearchFilters(cursor=f"{first['next_cursor'].split(':')[0]}:\u00b2"))
