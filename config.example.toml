@@ -7,6 +7,6 @@
 app_id = ""
 app_key = ""
 
-# Reserved for a future Jooble source.
-# [sources.jooble]
-# api_key = ""
+[sources.jooble]
+# A key for the Italian site, from https://it.jooble.org/api/about
+key = ""

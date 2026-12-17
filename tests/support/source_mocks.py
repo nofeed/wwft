@@ -21,6 +21,7 @@ def mock_sources(mock: respx.MockRouter) -> dict[str, respx.Route]:
         "adzuna": mock.get("https://api.adzuna.com/v1/api/jobs/it/search/1").respond(
             json=fixture("adzuna_it.json")
         ),
+        "jooble": mock.post("https://it.jooble.org/api/test-key").respond(json=fixture("jooble_it.json")),
         "remotive": mock.get("https://remotive.com/api/remote-jobs").respond(json=fixture("remotive.json")),
         "arbeitnow": mock.get("https://www.arbeitnow.com/api/job-board-api").mock(side_effect=arbeitnow),
         "lever_prima_global": mock.get("https://api.lever.co/v0/postings/prima").respond(404),

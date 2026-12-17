@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import json
 from datetime import UTC, date, datetime, timedelta
 
 import httpx
@@ -20,12 +21,14 @@ from wwft.sources import (
     adzuna,
     arbeitnow,
     html_to_text,
+    jooble,
     lever,
     remotive,
 )
 from wwft.sources.adzuna import Adzuna
 from wwft.sources.arbeitnow import Arbeitnow
 from wwft.sources.conformance import check_adapter
+from wwft.sources.jooble import Jooble
 from wwft.sources.lever import Lever
 from wwft.sources.remotive import Remotive
 
@@ -105,6 +108,47 @@ async def test_adzuna_refuses_an_uncovered_country():
     async with httpx.AsyncClient() as client:
         with pytest.raises(SourceError):
             await Adzuna(KEYS, client).search(SearchQuery(country="jp"))
+
+
+@respx.mock
+async def test_jooble_sends_one_request_and_keeps_pointers(source_client):
+    routes = mock_sources(respx.mock)
+    query = SearchQuery(query="backend", keywords=["sviluppatore"], locations=["Milano"], country="it")
+    found, bare = await _search(source_client, Jooble, query, {"key": "test-key"})
+    assert routes["jooble"].call_count == 1
+    body = json.loads(routes["jooble"].calls.last.request.content)
+    assert body == {"keywords": "backend", "location": "Milano", "ResultOnPage": 50}
+    assert (found.source_id, found.title, found.company, found.location, found.country) == (
+        "-4410000000000000001", "Sviluppatore Backend Python", "Esempio Software S.r.l.", "Milano, Lombardia",
+        "IT",
+    )  # fmt: skip
+    assert (found.description, found.salary_min, found.currency) == ("", None, None)
+    assert (found.employment_type, found.posted_at) == ("Tempo pieno", date(2026, 12, 15))
+    assert str(found.url) == "https://it.jooble.org/desc/-4410000000000000001"
+    assert (bare.company, bare.employment_type) == (None, None)
+
+
+@respx.mock
+async def test_jooble_asks_the_whole_country_for_several_places(source_client):
+    routes = mock_sources(respx.mock)
+    query = SearchQuery(
+        keywords=["backend", "devops"], locations=["Milano", "Torino"], country="it", limit=100
+    )
+    await _search(source_client, Jooble, query, {"key": "test-key"})
+    body = json.loads(routes["jooble"].calls.last.request.content)
+    assert body == {"keywords": "backend, devops", "location": "", "ResultOnPage": 100}
+
+
+@respx.mock
+async def test_jooble_over_its_daily_limit_is_rate_limited(source_client):
+    respx.post("https://it.jooble.org/api/test-key").respond(429)
+    with pytest.raises(RateLimited):
+        await Jooble({"key": "test-key"}, source_client).search(SearchQuery(country="it"))
+
+
+async def test_jooble_refuses_an_uncovered_country(source_client):
+    with pytest.raises(SourceError):
+        await Jooble({"key": "test-key"}, source_client).search(SearchQuery(country="de"))
 
 
 @respx.mock
@@ -330,7 +374,7 @@ async def test_arbeitnow_stops_paging_when_the_budget_runs_out(store):
 
 
 def test_adapters_reach_the_network_only_through_their_client():
-    for module in (adzuna, arbeitnow, lever, remotive):
+    for module in (adzuna, arbeitnow, jooble, lever, remotive):
         assert "httpx" not in inspect.getsource(module), module.__name__
 
 
