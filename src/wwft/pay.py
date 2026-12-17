@@ -61,7 +61,7 @@ class Compared:
     floor: float
     day_rate: bool
     notes: tuple[str, ...]  # how the figure was read: assumed gross, annualised, pro-rated
-    derived: bool  # scaled by payments, hours or part-time wording: below the floor only flags (R2)
+    derived: bool  # scaled by payments, hours, part-time wording or a rate: below the floor only flags (R2)
 
     @property
     def below_top(self) -> bool:
@@ -183,7 +183,7 @@ def _against(
 ) -> Compared | NotCompared | None:
     if floor is None:
         return None
-    amount, notes = floor["amount"], reading.notes
+    amount, notes, derived = floor["amount"], reading.notes, reading.derived
     if pay.currency != floor["currency"]:
         converted = pay.currency and convert(floors.rates, amount, floor["currency"], pay.currency)
         if not converted:
@@ -193,7 +193,7 @@ def _against(
         line = "your floor {amount} {floor} is {converted:.0f} {stated} at the rates of {as_of}"
         values = {"floor": floor["currency"], "stated": pay.currency, "as_of": floors.rates["as_of"]}
         notes = (*notes, t("pay.converted", line, amount=amount, converted=converted, **values))
-        amount = converted
+        amount, derived = converted, True
     low, high = (None if figure is None else figure * reading.scale for figure in (pay.min, pay.max))
     amount = amount * (100 - floors.tolerance_pct) / 100
-    return Compared(low, high, amount, pay.pay_basis == "day_rate", notes, reading.derived)
+    return Compared(low, high, amount, pay.pay_basis == "day_rate", notes, derived)

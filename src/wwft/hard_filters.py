@@ -86,7 +86,8 @@ class Rules:
             return None
         how = f" ({'; '.join(found.notes)})" if found.notes else ""
         if found.below_top and found.day_rate:
-            return Message.of("job.below_day_rate_floor", "below your day rate floor{how}", quote, how=how)
+            below = Message.of("job.below_day_rate_floor", "below your day rate floor{how}", quote, how=how)
+            return _measured(below, not found.derived, flags)
         if found.below_top:
             below = Message.of("job.below_salary_floor", "below your salary floor{how}", quote, how=how)
             return _measured(below, not found.derived, flags)

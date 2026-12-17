@@ -8,9 +8,10 @@ import sys
 from importlib.metadata import entry_points
 from typing import Any, Literal
 
+from wwft.layers import field_key
 from wwft.messages import t
 from wwft.packs import GROUP, NAME_PATTERN, PackError, built_in, installed_packs
-from wwft.settings import current
+from wwft.settings import Change, Store, current, resolve, set_setting
 
 # Official packs published as wwft-market-<id>; none before 0.2, when it moves out of core.
 OFFICIAL: tuple[str, ...] = ()
@@ -84,5 +85,14 @@ def distributions(market: str) -> list[str]:
     return sorted({entry.dist.name for entry in entries if entry.dist})
 
 
-def remove(market: str) -> int:
-    return run(_installer("uninstall", *distributions(market)))
+def remove(store: Store, market: str) -> tuple[int, Change | None]:
+    """Uninstall a pack, then take it out of your markets (a logged change); never your last market."""
+    layer, active, _ = resolve(store.conn, "markets")
+    remaining = [name for name in active or [] if name != market]
+    if active and not remaining:
+        message = "{market} is your only market: set another with set_markets or `wwft set markets` first"
+        raise PackError(t("market.last", message, market=market))
+    code = run(_installer("uninstall", *distributions(market)))
+    if code or remaining == (active or []):
+        return code, None
+    return code, set_setting(store, field_key(layer, "markets"), remaining, "user")

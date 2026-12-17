@@ -566,6 +566,7 @@ def _row(
         "id": job["id"],
         "title": job["title"],
         "location": job["location"],
+        "country": job["country"],
         "remote": job["remote"],
         "work_mode_evidence": job["remote_evidence"],
         "salary": salary,

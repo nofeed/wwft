@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from dataclasses import replace
@@ -110,14 +111,33 @@ def test_remove_uninstalls_the_distribution_that_registers_the_id(installer, cap
     assert capsys.readouterr().out == ""
 
 
-def test_removing_an_active_market_says_it_is_still_set(installer, capsys):
-    installer.state.entries.append(_installed("de", "wwft-market-de"))
-    with open_store() as store:
-        set_setting(store, "markets", ["it"], "user")
-        store.conn.execute("UPDATE preferences SET value = '[\"it\", \"de\"]' WHERE field = 'markets'")
+def _set_markets(markets):
+    with open_store() as store:  # raw: de is installed only in the installer's entry points
+        store.conn.execute("UPDATE preferences SET value = ? WHERE field = 'markets'", (json.dumps(markets),))
         store.conn.commit()
+
+
+def test_removing_an_active_market_takes_it_out_of_your_markets_in_a_logged_change(installer, capsys):
+    installer.state.entries.append(_installed("de", "wwft-market-de"))
+    cli.main(["set", "markets", "it"])
+    _set_markets(["it", "de"])
+    capsys.readouterr()
     assert cli.main(["market", "remove", "de"]) == 0
-    assert "de is still in your markets" in capsys.readouterr().out
+    assert capsys.readouterr().out.splitlines() == [
+        "de taken out of your markets:",
+        "markets = it  (change 2; `wwft undo 2` reverts it)",
+    ]
+    with open_store() as store:
+        assert current(store.conn, "markets") == ["it"]
+
+
+def test_your_last_market_is_never_removed(installer, capsys):
+    installer.state.entries.append(_installed("de", "wwft-market-de"))
+    cli.main(["set", "markets", "it"])
+    _set_markets(["de"])
+    assert cli.main(["market", "remove", "de"]) == 1
+    assert "de is your only market" in capsys.readouterr().err
+    assert installer.ran == []
 
 
 @pytest.mark.parametrize(
@@ -181,12 +201,13 @@ def two_markets(ready, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("active", "found"), [(["it", "zz"], {"Milano", "Testville"}), (["zz"], {"Testville"})]
+    ("active", "found"),
+    [(["it", "zz"], {("Milano", "it"), ("Testville", "zz")}), (["zz"], {("Testville", "zz")})],
 )
 async def test_markets_merge_into_one_list_and_none_is_hard_wired(two_markets, active, found):
     set_setting(two_markets, "markets", active, "user")
     result = await search_jobs(two_markets, SearchFilters(sources=["fake"]))
-    assert {job["location"] for job in result["jobs"]} == found
+    assert {(job["location"], job["country"]) for job in result["jobs"]} == found
 
 
 def test_the_built_in_pack_is_registered_like_any_other():

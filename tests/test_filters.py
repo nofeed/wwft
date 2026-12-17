@@ -203,15 +203,19 @@ def test_pay_on_another_basis_is_flagged_not_compared(pay, why):
     assert _check(SALARY_FLOOR.pay, _job(salary=pay)) == (None, [f"pay not compared with your floor: {why}"])
 
 
-def test_a_floor_in_another_currency_is_converted_at_the_dated_rates():
+def test_a_floor_in_another_currency_is_converted_at_the_dated_rates_and_only_flags():
     rates = {"as_of": "2026-12-16", "per_eur": {"CHF": 0.9}}
-    floor = rules(floors=floors(salary=EUR, rates=rates))
+    day_floor = {"amount": 300, "currency": "EUR"}
+    floor = rules(floors=floors(salary=EUR, day_rate=day_floor, rates=rates))
     note = "your floor 45000 EUR is 40500 CHF at the rates of 2026-12-16"
     assert _check(floor.pay, _job(salary=_pay(38000, 40000, currency="CHF"))) == (
-        f"below your salary floor ({note})",
-        [],
+        None,
+        [f"below your salary floor ({note})"],
     )
     assert _check(floor.pay, _job(salary=_pay(41000, 50000, currency="CHF"))) == (None, [])
+    day = _job(salary=DAY_RATE.model_copy(update={"currency": "CHF", "min": 200, "max": 250}))
+    note = "your floor 300 EUR is 270 CHF at the rates of 2026-12-16"
+    assert _check(floor.pay, day) == (None, [f"below your day rate floor ({note})"])
 
 
 def test_the_default_rates_are_the_shipped_ecb_snapshot(store):

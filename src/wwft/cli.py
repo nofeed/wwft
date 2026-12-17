@@ -217,10 +217,10 @@ def market(store: Store, args: argparse.Namespace) -> int:
         if code == 0:
             _print_added(added)
         return code
-    code = markets.remove(args.market)
-    if code == 0 and args.market in (current(store.conn, "markets") or []):
-        line = "{market} is still in your markets: change them with `wwft set markets`"
-        print(t("cli.market_still_set", line, market=args.market))
+    code, change = markets.remove(store, args.market)
+    if change:
+        print(t("cli.market_deactivated", "{market} taken out of your markets:", market=args.market))
+        _print_change(change)
     return code
 
 
