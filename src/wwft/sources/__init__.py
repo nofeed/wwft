@@ -27,7 +27,6 @@ from pydantic import BaseModel, Field, HttpUrl
 from wwft.packs import Company
 
 GROUP = "wwft.sources"
-NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 REMOTE_SCOPE = "remote"
 
 WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]

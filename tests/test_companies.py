@@ -1,9 +1,9 @@
 import pytest
 
 from wwft.companies import legal_forms, normalize_company
-from wwft.packs import italy
+from wwft.packs import load_pack
 
-FORMS = legal_forms([italy()])
+FORMS = legal_forms([load_pack("it")])
 
 
 @pytest.mark.parametrize(

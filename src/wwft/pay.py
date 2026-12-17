@@ -1,9 +1,14 @@
 """A job's pay against your floors: the one comparison the salary filter and the score share."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, NamedTuple
+from datetime import date
+from importlib.resources import files
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, TypedDict
+
+from pydantic import AfterValidator, ConfigDict, Field, TypeAdapter, with_config
 
 from wwft.messages import t
+from wwft.packs import Currency
 
 if TYPE_CHECKING:
     from wwft.extraction.models import Extraction, Salary
@@ -13,6 +18,38 @@ WEEKS_A_YEAR = 52
 SELF_EMPLOYED = frozenset({"freelance_vat", "collaboration"})  # contracts a day rate is quoted for
 
 
+def _iso_day(text: str) -> str:
+    date.fromisoformat(text)
+    return text
+
+
+def _no_euro(per_eur: dict[str, float]) -> dict[str, float]:
+    if "EUR" in per_eur:
+        raise ValueError("EUR is always 1; give the other currencies")
+    return per_eur
+
+
+@with_config(ConfigDict(extra="forbid"))
+class CurrencyRates(TypedDict):
+    """Units of each currency one euro buys, as of a day (the ECB reference rates' form)."""
+
+    as_of: Annotated[str, AfterValidator(_iso_day)]
+    per_eur: Annotated[
+        dict[Currency, Annotated[float, Field(gt=0, allow_inf_nan=False)]], AfterValidator(_no_euro)
+    ]
+
+
+RATES = TypeAdapter(CurrencyRates)
+ECB_SNAPSHOT = RATES.validate_json(files("wwft").joinpath("currency_rates.json").read_text())
+
+
+def convert(rates: CurrencyRates, amount: float, source: str, target: str) -> float | None:
+    per_eur = rates["per_eur"] | {"EUR": 1.0}
+    if source not in per_eur or target not in per_eur:
+        return None
+    return amount / per_eur[source] * per_eur[target]
+
+
 @dataclass(frozen=True)
 class Floors:
     salary: dict[str, Any] | None  # yearly gross: the search's own, else your salary_floor
@@ -20,6 +57,7 @@ class Floors:
     day_rate: dict[str, Any] | None
     tolerance_pct: float
     assume_gross: bool  # salary.assume_gross_annual: compare annual pay with no gross or net word
+    rates: CurrencyRates  # a floor in another currency is converted to the pay's
 
 
 @dataclass(frozen=True)
@@ -31,7 +69,7 @@ class Compared:
     floor: float
     day_rate: bool
     notes: tuple[str, ...]  # how the figure was read: assumed gross, annualised, pro-rated
-    derived: bool  # scaled by payments, hours or part-time wording: below the floor only flags (R2)
+    derived: bool  # scaled by payments, hours, part-time wording or a rate: below the floor only flags (R2)
 
     @property
     def below_top(self) -> bool:
@@ -153,16 +191,20 @@ def _against(
 ) -> Compared | NotCompared | None:
     if floor is None:
         return None
+    amount, notes, derived = floor["amount"], reading.notes, reading.derived
     if pay.currency != floor["currency"]:
-        stated = pay.currency or t("pay.no_currency", "no currency")
-        return NotCompared(
-            t(
-                "pay.currency",
-                "pay in {stated}, your floor in {floor}",
-                stated=stated,
-                floor=floor["currency"],
-            )
-        )
-    low, high = (None if amount is None else amount * reading.scale for amount in (pay.min, pay.max))
-    amount = floor["amount"] * (100 - floors.tolerance_pct) / 100
-    return Compared(low, high, amount, pay.pay_basis == "day_rate", reading.notes, reading.derived)
+        if not pay.currency:
+            stated = t("pay.no_currency", "no currency")
+            message = "pay in {stated}, your floor in {floor}"
+            return NotCompared(t("pay.currency", message, stated=stated, floor=floor["currency"]))
+        converted = convert(floors.rates, amount, floor["currency"], pay.currency)
+        if converted is None:
+            message = "pay in {stated}, your floor in {floor}, and no rate between them"
+            return NotCompared(t("pay.no_rate", message, stated=pay.currency, floor=floor["currency"]))
+        line = "your floor {amount} {floor} is {converted:.0f} {stated} at the rates of {as_of}"
+        values = {"floor": floor["currency"], "stated": pay.currency, "as_of": floors.rates["as_of"]}
+        notes = (*notes, t("pay.converted", line, amount=amount, converted=converted, **values))
+        amount, derived = converted, True
+    low, high = (None if figure is None else figure * reading.scale for figure in (pay.min, pay.max))
+    amount = amount * (100 - floors.tolerance_pct) / 100
+    return Compared(low, high, amount, pay.pay_basis == "day_rate", notes, derived)

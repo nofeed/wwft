@@ -12,7 +12,19 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from wwft import __version__, applications, employers, filtered, history, jobs, learning, lists, saved, verify
+from wwft import (
+    __version__,
+    applications,
+    employers,
+    filtered,
+    history,
+    jobs,
+    learning,
+    lists,
+    markets,
+    saved,
+    verify,
+)
 from wwft.applications import Status, TrackApplication
 from wwft.claims import Claim
 from wwft.contracts import SearchFilters
@@ -48,7 +60,9 @@ from wwft.settings import (
 )
 from wwft.sources import installed_infos
 
-ALWAYS_ALLOWED = frozenset({"setup", "update_preferences", "undo_change", "status"})
+ALWAYS_ALLOWED = frozenset(
+    {"setup", "update_preferences", "undo_change", "status", "list_markets", "set_markets"}
+)
 SETUP_REQUIRED = "wwft is not set up yet: run `wwft init` in a terminal, or call the `setup` tool."
 CLAIM_INSTRUCTIONS = (
     "Read resume_text and call setup again with the same resume and `claims`: one per setting the resume "
@@ -285,6 +299,18 @@ def list_sources() -> dict[str, list[dict[str, Any]]]:
     return in_store(lambda store: plan(store, active_packs(store.conn))[1])
 
 
+def list_markets() -> dict[str, list[dict[str, Any]]]:
+    """The installed market packs (country packs), each with whether it is active, and the official packs not
+    installed yet with the terminal command that installs one; installing is a step the user runs."""
+    return in_store(lambda store: markets.list_markets(store.conn))
+
+
+def set_markets(markets: list[NonEmpty], layer: str = GLOBAL) -> dict[str, Any]:
+    """Set the active markets to these installed pack ids ("it", "de"); results from all of them merge into
+    one list. `layer` and the result are those of update_preferences; the change can be undone."""
+    return update_preferences("markets", markets, layer)
+
+
 def update_list(change: ListChange) -> dict[str, Any]:
     """Add or remove an entry on the blacklist (matching jobs are set aside, with the reason) or the
     whitelist (matching jobs are flagged and never set aside by the blacklist; the search's own filters,
@@ -368,6 +394,8 @@ def build_server() -> MCPServer:
     server.add_tool(get_profile)
     server.add_tool(match_job)
     server.add_tool(list_sources)
+    server.add_tool(list_markets)
+    server.add_tool(set_markets)
     server.add_tool(update_list)
     server.add_tool(get_list)
     server.add_tool(track_application)

@@ -30,6 +30,7 @@ from wwft.messages import t
 from wwft.packs import (
     CefrLevel,
     Company,
+    Currency,
     MarketPack,
     NonEmpty,
     PackError,
@@ -41,6 +42,7 @@ from wwft.packs import (
     union_words,
 )
 from wwft.paths import Paths, resolve_paths
+from wwft.pay import ECB_SNAPSHOT, RATES
 from wwft.sources import discover_sources
 
 Source = Literal["resume", "user", "migration", "prefill", "undo", "learned"]
@@ -95,7 +97,7 @@ class SpokenLanguage(BaseModel):
 
 class SalaryFloor(BaseModel):
     amount: int = Field(gt=0)
-    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
+    currency: Currency
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -141,16 +143,29 @@ def _salary(text: str) -> dict[str, Any]:
 
 
 def _pairs(how: str) -> Callable[[str], dict[str, float]]:
-    """Parses "name=number, other=number"; `how` says how to write it."""
+    """Parses "name=number, other=number", commas or spaces between pairs, each name once; `how` says how
+    to write it."""
 
     def parse(text: str) -> dict[str, float]:
-        pairs = [item.split("=", 1) for item in _items(text)]
+        items = re.split(r"[,\s]+", re.sub(r"\s*=\s*", "=", text.strip()))
         try:
-            return {name.strip(): float(value) for name, value in pairs}
+            pairs = [(name, float(value)) for name, value in (item.split("=", 1) for item in items if item)]
         except ValueError as exc:
             raise SettingError(how) from exc
+        found = dict(pairs)
+        if len(found) < len(pairs):
+            raise SettingError(f"{how}; give each name once")
+        return found
 
     return parse
+
+
+RATES_HOW = "write the date and the units per euro, e.g. 2026-12-16 CHF=0.93, USD=1.07"
+
+
+def _rates(text: str) -> dict[str, Any]:
+    as_of, *rest = text.split(maxsplit=1) or [""]
+    return {"as_of": as_of, "per_eur": _pairs(RATES_HOW)(" ".join(rest).upper())}
 
 
 def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:
@@ -415,6 +430,13 @@ DECLARED: tuple[Setting, ...] = (
         default=0.0,
     ),
     Setting(
+        "currency.rates",
+        "exchange rates a floor is converted at for pay in another currency: date and units per euro",
+        RATES,
+        _rates,
+        default=ECB_SNAPSHOT,
+    ),
+    Setting(
         "salary.assume_gross_annual",
         "take annual pay with no gross or net word as gross, the Italian custom: on or off",
         TypeAdapter(bool),
@@ -600,6 +622,7 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
     if name == "ranking.embedding_model" and clean != embeddings.OFF:
         _check_model(clean)
     if name == "markets":
+        clean = list(dict.fromkeys(clean))
         try:
             load_packs(clean)
         except PackError as exc:

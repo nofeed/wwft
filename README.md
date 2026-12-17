@@ -48,7 +48,7 @@ as Milan and Turin. The pack also ships every Italian comune with its province a
 from ISTAT's [list of municipalities](https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx)
 and [administrative boundaries](https://www.istat.it/storage/cartografia/confini_amministrativi/generalizzati/2026/Limiti01012026_g.zip)
 (© ISTAT, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); coordinates are boundary
-centroids computed by wwft, regenerated with `scripts/build_it_municipalities.py`).
+centroids computed by wwft, regenerated with `src/wwft/packs/it/build_municipalities.py`).
 Restart the server after installing or removing a market pack: extraction reads the installed packs'
 words once, when it starts.
 
@@ -70,7 +70,8 @@ wwft set spoken_languages "it native, en C1"
 wwft set remote any                  # anything but onsite also searches remote-only boards
 wwft set work_rights eu              # where you can be hired: eu, eea or country codes
 wwft set remote.respect_region_restrictions off   # show remote jobs whatever region they state
-wwft set markets it
+wwft set markets "it, de"            # several markets merge into one result list
+wwft set currency.rates "2026-12-16 CHF=0.93, USD=1.07"  # units per euro; default: shipped ECB rates
 wwft set sources.disabled "arbeitnow, adzuna:it"  # a source off, or off for one country
 wwft set sources.enabled mysource    # third-party sources are off until enabled
 wwft set sources.rate_limits "adzuna=30"          # HTTP requests per minute per source
@@ -85,6 +86,35 @@ wwft undo 12
 The older flat names (`disabled_sources`, `rate_limits`, `work_mode_phrases`...) still work. A change
 wwft makes itself, such as setting your markets from your locations when upgrading, is listed once in
 the next search result with its undo.
+
+## Market packs
+
+`wwft market list` shows the installed packs and which are active; `set_markets` and `list_markets`
+do the same from the chat. Italy (`it`) is built in until 0.2. Packs install only from their git
+repository, as a terminal step:
+
+```sh
+wwft market add https://github.com/someone/wwft-market-de        # optional @tag or @branch
+wwft market add git+ssh://git@github.com/someone/wwft-market-de
+wwft market remove de        # refused while a markets setting, in any layer, still names its ids
+```
+
+It uses uv when present, else pip, in wwft's own environment, and keeps wwft at its installed version.
+Restart a running server afterwards.
+
+### Writing a market pack
+
+A pack is a Python package that registers a function under the `wwft.markets` entry point:
+
+```toml
+[project.entry-points."wwft.markets"]
+de = "wwft_market_de:pack"
+```
+
+`pack()` returns a dict that validates as `wwft.packs.MarketPack`: at least `id` (the entry point name),
+`version`, `name`, `country`, `locales` and `role_families`; everything else (places, salary
+convention, agency and pay words...) is optional. `src/wwft/packs/it/` is the full example. A pack
+registered under an id that is already installed adds to it instead.
 
 ## Sources
 

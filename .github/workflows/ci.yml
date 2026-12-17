@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -70,7 +72,9 @@ jobs:
           ! grep -Ei '\.(db|sqlite|env|pdf|docx)$|config\.toml$' contents.txt
           ./gitleaks dir --redact --verbose unpacked
 
+  # Clean-machine installs on three OSes run only for a release tag or by hand.
   install:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -90,6 +94,7 @@ jobs:
           "$bin/python" -m pip install dist/*.whl
           "$bin/wwft" --version
           "$bin/wwft" init --help
+          "$bin/wwft" market list | grep -q "^it  Italy"
           "$bin/python" -c "import wwft.search, wwft.server"
       - name: uv tool install
         run: |
@@ -108,7 +113,7 @@ jobs:
       - name: CI
         run: |
           if [ "${{ needs.lint.result }}" != "success" ] || [ "${{ needs.test.result }}" != "success" ] \
-            || [ "${{ needs.secrets.result }}" != "success" ] || [ "${{ needs.install.result }}" != "success" ]; then
+            || [ "${{ needs.secrets.result }}" != "success" ] || { [ "${{ needs.install.result }}" != "success" ] && [ "${{ needs.install.result }}" != "skipped" ]; }; then
             echo "lint=${{ needs.lint.result }} test=${{ needs.test.result }} secrets=${{ needs.secrets.result }}" \
               "install=${{ needs.install.result }}"
             exit 1

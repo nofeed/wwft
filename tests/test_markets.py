@@ -1,0 +1,236 @@
+import subprocess
+import sys
+from dataclasses import replace
+from importlib.metadata import EntryPoint, EntryPoints, entry_points, version
+from types import SimpleNamespace
+
+import pytest
+from mcp import Client
+from support.fake_source import FakeSource, register_sources
+from support.market_pack import TESTLAND, register_packs
+from test_server import call
+
+from wwft import cli, markets
+from wwft.contracts import SearchFilters
+from wwft.packs import GROUP, PackError
+from wwft.search import search_jobs
+from wwft.server import build_server
+from wwft.settings import current, open_store, set_setting
+from wwft.sources import Country, Job
+
+
+def test_installed_packs_show_whether_they_are_active(store):
+    assert markets.list_markets(store.conn) == {
+        "installed": [{"id": "it", "name": "Italy", "country": "IT", "active": False}],
+        "available": [],
+    }
+    set_setting(store, "markets", ["it"], "user")
+    assert markets.list_markets(store.conn)["installed"][0]["active"] is True
+
+
+def test_official_packs_not_installed_are_offered_with_the_cli_line(store, monkeypatch):
+    monkeypatch.setattr(markets, "OFFICIAL", {"it": "https://x.example/it", "de": "https://x.example/de"})
+    assert markets.list_markets(store.conn)["available"] == [
+        {"id": "de", "install": "wwft market add https://x.example/de"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("target", "why"),
+    [
+        ("test_packs:broken_pack", "market pack test_packs:broken_pack is invalid"),
+        ("no_such_module:pack", "does not load: ModuleNotFoundError"),
+        ("test_packs:no_such_function", "does not load: AttributeError"),
+        ("test_packs:PLUGIN", "does not load: TypeError"),
+    ],
+)
+def test_a_broken_pack_is_listed_with_its_reason(store, monkeypatch, target, why):
+    register_packs(monkeypatch, EntryPoint("zz", target, GROUP))
+    installed = markets.list_markets(store.conn)["installed"]
+    assert [pack["id"] for pack in installed] == ["it", "zz"]
+    assert why in installed[1]["broken"]
+
+
+@pytest.mark.parametrize(
+    ("repository", "installed"),
+    [
+        ("https://github.com/someone/wwft-market-de", "git+https://github.com/someone/wwft-market-de"),
+        (
+            "https://github.com/someone/wwft-market-de@v1.2",
+            "git+https://github.com/someone/wwft-market-de@v1.2",
+        ),
+        ("git+https://github.com/someone/pack@main", "git+https://github.com/someone/pack@main"),
+        ("git+ssh://git@github.com/someone/pack", "git+ssh://git@github.com/someone/pack"),
+        (
+            "https://token@git.example.org:8443/team/pack@v2",
+            "git+https://token@git.example.org:8443/team/pack@v2",
+        ),
+    ],
+)
+def test_a_git_repository_is_what_gets_installed(repository, installed):
+    assert markets.requirement(repository) == installed
+
+
+@pytest.mark.parametrize(
+    "repository",
+    [
+        "de", "wwft-market-de", "--index-url=http://evil", "../it", "http://example.com/p", "https://",
+        "https://github.com", "https://-evil/p", "https://github.com/a b", "ssh://git@github.com/p",
+        "xhttps://github.com/p", "git+https://github.com/p\n--pre", "git@github.com:someone/pack",
+        "git+ssh://git@github.com:someone/pack", "git+ssh://-oProxyCommand=x@github.com/p",
+        "https://github.com/a/b@--upload-pack=x", "https://github.com/a/b#egg=x", "https://github.com/a/b?x=1",
+        "https://gïthub.com/a/b", "https://github.com/a/b@",
+    ],
+)  # fmt: skip
+def test_anything_but_a_git_repository_never_reaches_the_installer(repository):
+    with pytest.raises(PackError, match="is not a git repository"):
+        markets.requirement(repository)
+
+
+def _dist(package, *ids, module=None):
+    entries = EntryPoints(
+        EntryPoint(market, f"{module or package.replace('-', '_')}:pack", GROUP) for market in ids
+    )
+    return SimpleNamespace(name=package, version="1", entry_points=entries)
+
+
+@pytest.fixture
+def installer(monkeypatch):
+    """Runs nothing; records each command, and an install adds `installs` to the installed distributions."""
+    ran: list[list[str]] = []
+    state = SimpleNamespace(dists=[_dist("wwft", "it", module="wwft.packs.it")], installs=[])
+
+    def run(command, check):
+        ran.append(command)
+        state.dists += state.installs
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(markets.subprocess, "run", run)
+    monkeypatch.setattr(markets.shutil, "which", lambda name: None)
+    monkeypatch.setattr(markets, "distributions", lambda: state.dists)
+    return SimpleNamespace(ran=ran, state=state)
+
+
+REPO = "https://github.com/someone/wwft-market-de"
+PINNED = f"wwft=={version('wwft')}"
+
+
+def test_uv_installs_into_wwfts_own_environment_and_never_moves_wwft(installer, monkeypatch):
+    monkeypatch.setattr(markets.shutil, "which", lambda name: "/bin/uv")
+    markets.add(REPO)
+    assert installer.ran == [["/bin/uv", "pip", "install", "--python", sys.executable, f"git+{REPO}", PINNED]]
+
+
+def test_add_reports_the_packs_the_install_registered(installer, capsys):
+    installer.state.installs = [_dist("wwft-market-de", "de", "at")]
+    assert cli.main(["market", "add", REPO]) == 0
+    assert installer.ran == [[sys.executable, "-m", "pip", "install", f"git+{REPO}", PINNED]]
+    out = capsys.readouterr().out
+    assert "market packs added: at, de." in out and "restart a running wwft server" in out
+
+
+def test_add_says_when_the_package_is_no_market_pack(installer, capsys):
+    installer.state.installs = [_dist("requests")]
+    assert cli.main(["market", "add", REPO]) == 0
+    assert "not a wwft market pack" in capsys.readouterr().out
+
+
+def test_remove_uninstalls_the_distribution_that_registers_the_id(installer, capsys):
+    installer.state.dists.append(_dist("acme-packs", "de"))
+    assert cli.main(["market", "remove", "de"]) == 0
+    assert installer.ran == [[sys.executable, "-m", "pip", "uninstall", "-y", "acme-packs"]]
+    assert capsys.readouterr().out == ""
+
+
+def test_a_pack_any_markets_setting_names_is_not_removed(installer, capsys):
+    installer.state.dists.append(_dist("wwft-market-dach", "de", "at"))
+    with open_store() as store:  # raw rows: de and at are installed only in the installer's distributions
+        store.conn.executemany(
+            "INSERT INTO preferences (field, value, source, updated_at) VALUES (?, ?, 'user', 'x')",
+            [
+                ("markets", '["it", "at"]'),
+                ("profile:dach/markets", '["de", "at"]'),
+                ("search:x/markets", None),
+            ],
+        )
+        store.conn.commit()
+    assert cli.main(["market", "remove", "de"]) == 1
+    assert capsys.readouterr().err.strip() == (
+        "wwft: at (global); de, at (profile:dach) still in your markets: take them out with set_markets first"
+    )
+    assert installer.ran == []
+
+
+@pytest.mark.parametrize(
+    ("market", "why"), [("it", "it is built in until 0.2"), ("de", "no market pack 'de' is installed")]
+)
+def test_a_built_in_or_missing_pack_is_not_removed(installer, capsys, market, why):
+    installer.state.dists.append(_dist("acme-italy", "it"))  # extends the built-in it
+    assert cli.main(["market", "remove", market]) == 1
+    assert why in capsys.readouterr().err
+    assert installer.ran == []
+
+
+def test_cli_market_list(capsys, monkeypatch):
+    monkeypatch.setattr(markets, "OFFICIAL", {"de": "https://x.example/de"})
+    register_packs(monkeypatch, EntryPoint("zz", "test_packs:broken_pack", GROUP))
+    cli.main(["set", "markets", "it"])
+    capsys.readouterr()
+    assert cli.main(["market", "list"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "it  Italy (IT)  active"
+    assert lines[1].startswith("zz  broken: market pack test_packs:broken_pack is invalid")
+    assert lines[2] == "de  not installed: wwft market add https://x.example/de"
+
+
+async def test_list_and_set_markets_from_the_chat_even_before_setup():
+    async with Client(build_server()) as client:
+        error, body = await call(client, "set_markets", {"markets": ["it", "it"]})
+        assert not error and (body["field"], body["value"]) == ("markets", ["it"])
+        error, body = await call(client, "list_markets")
+        assert not error and body["installed"][0]["active"] is True
+        error, body = await call(client, "set_markets", {"markets": ["de"]})
+        assert error and "no market pack 'de' is installed" in body
+    with open_store() as store:
+        assert current(store.conn, "markets") == ["it"]
+
+
+class _CountrySource(FakeSource):
+    info = replace(FakeSource.info, countries={"it": Country("EUR"), "zz": Country("EUR")})
+
+    async def search(self, query):
+        return [{"id": query.country, "where": {"it": "Milano", "zz": "Testville"}[query.country or ""]}]
+
+    def normalise(self, raw, ctx):
+        return Job(
+            source="fake",
+            source_id=raw["id"],
+            url=f"https://fake.example/jobs/{raw['id']}",
+            title="Backend Engineer",
+            location=raw["where"],
+            country=ctx.country,
+            remote="onsite",
+        )
+
+
+@pytest.fixture
+def two_markets(ready, monkeypatch):
+    register_packs(monkeypatch, TESTLAND)
+    register_sources(monkeypatch, ("fake", f"{__name__}:_CountrySource"))
+    for name, value in {"sources.enabled": ["fake"], "locations": ["Milano", "Testville"]}.items():
+        set_setting(ready, name, value, "user")
+    return ready
+
+
+@pytest.mark.parametrize(
+    ("active", "found"),
+    [(["it", "zz"], {("Milano", "it"), ("Testville", "zz")}), (["zz"], {("Testville", "zz")})],
+)
+async def test_markets_merge_into_one_list_and_none_is_hard_wired(two_markets, active, found):
+    set_setting(two_markets, "markets", active, "user")
+    result = await search_jobs(two_markets, SearchFilters(sources=["fake"]))
+    assert {(job["location"], job["country"]) for job in result["jobs"]} == found
+
+
+def test_the_built_in_pack_is_registered_like_any_other():
+    assert EntryPoint("it", "wwft.packs.it:pack", GROUP) in entry_points(group=GROUP, name="it")
