@@ -356,7 +356,6 @@ class Judge:
             self._reserved,
             self._practical,
             self._compliance,
-            self._evergreen,
             self._implied_language,
         )
         for check in checks:
@@ -495,13 +494,6 @@ class Judge:
                 if f"job.{issue.value}" == _PAYS
                 else Message.of("job.may_not_comply", "may not comply with employment law", issue.quote)
             )
-        return None
-
-    def _evergreen(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
-        """Flag only (R2) until measured; then filters.hide_evergreen sets it aside."""
-        found = job["extraction"].evergreen
-        if found:
-            flags.append(Message.of("job.evergreen", "open application, not a specific vacancy", found.quote))
         return None
 
     def _implied_language(self, job: dict[str, Any], flags: list[Message]) -> Message | None:

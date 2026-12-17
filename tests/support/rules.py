@@ -17,6 +17,7 @@ NO_RULES = Rules(
     excluded_families=[],
     spoken=None,
     hidden_ad_languages=frozenset(),
+    hide_evergreen=False,
 )
 
 

@@ -17,10 +17,10 @@ from wwft.skills import display
 
 Check = Callable[[dict[str, Any], list[Message]], Message | None]
 
-# Values the labelled set measures (at least 5 labels at 95% precision); tests/test_extraction_labelled.py
-# fails if one here stops being measured.
+# Values the labelled set measures (pass bar 11 for contracts, T10 for levels);
+# tests/test_extraction_labelled.py fails when these differ from the report's measured values.
 MEASURED_CONTRACT_TYPES = frozenset(
-    {"permanent", "fixed_term", "apprenticeship", "internship", "freelance_vat", "seasonal", "employee"}
+    {"fixed_term", "apprenticeship", "internship", "freelance_vat", "seasonal", "employee"}
 )
 MEASURED_SENIORITY = frozenset({"intern", "entry", "junior", "senior", "lead", "director", "executive"})
 
@@ -34,6 +34,7 @@ class Rules:
     excluded_families: list[str]
     spoken: dict[str, str] | None  # language -> CEFR level or native; None is unknown
     hidden_ad_languages: frozenset[str]
+    hide_evergreen: bool
 
     @classmethod
     def load(cls, conn: sqlite3.Connection, filters: SearchFilters) -> "Rules":
@@ -58,10 +59,11 @@ class Rules:
             current(conn, "excluded_families"),
             None if spoken is None else {item["language"]: item["level"] for item in spoken},
             frozenset(current(conn, "filters.hide_ad_languages")),
+            current(conn, "filters.hide_evergreen"),
         )
 
     def checks(self) -> tuple[Check, ...]:
-        return (self.stack, self.pay, self.contract, self.seniority, self.languages)
+        return (self.stack, self.pay, self.contract, self.seniority, self.languages, self.evergreen)
 
     def stack(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """Set aside a tech role whose whole primary stack you excluded (B6)."""
@@ -155,6 +157,14 @@ class Rules:
         if ad and ad not in self.spoken:
             flags.append(Message.of("job.ad_language_foreign", "ad in {language}", language=ad))
         return None
+
+    def evergreen(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """An open application, not a specific vacancy: flagged, set aside with filters.hide_evergreen on."""
+        found = job["extraction"].evergreen
+        if not found:
+            return None
+        message = Message.of("job.evergreen", "open application, not a specific vacancy", found.quote)
+        return _measured(message, self.hide_evergreen, flags)
 
 
 def main_stack(job: dict[str, Any]) -> frozenset[str]:

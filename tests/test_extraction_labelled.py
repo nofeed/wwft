@@ -1,8 +1,7 @@
-from collections import Counter
 from typing import get_args
 
 import pytest
-from support.labelled import PUBLIC, SCALARS, UNSTATED, evaluate, job_of, load, report
+from support.labelled import MEASURED_PRECISION, PUBLIC, SCALARS, evaluate, job_of, load, measured, report
 
 from wwft.extraction import extract, listing_text
 from wwft.extraction.models import ContractType
@@ -19,18 +18,12 @@ TARGETS = {
     "practical": (0.95, 0.8, 25, 30),
     "certificates": (0.95, 0.5, 5, 8),
 }
-# A contract value is measured once the set labels this many (R2); below it, filters on it only flag.
-CONTRACT_VALUE_MINIMUM = 5
+# A seniority level is measured once the whole public set labels this many (T10); below it, it only flags.
+LEVEL_MINIMUM = 5
 MEAN_MILLISECONDS = 250
 REQUIRED_LANGUAGE_PRECISION = 0.9  # the pass bar; measured 92%
 REQUIRED_LANGUAGE_MINIMUM = 30
-MEASURED_PRECISION = 0.95  # "measured" (13 Dec): at least 95% precision
-# Pass bar 11: 5 reserved and 5 open-also ads. Open-also is below it, so reserved_category is not measured
-# and the reserved set-aside ships as a flag (R2).
-RESERVED_MINIMUM = 5
-# Pass bar 11: 5 evergreen Italian ads. Below it, filters.hide_evergreen only flags (R2).
-EVERGREEN_MINIMUM = 5
-EVERGREEN_SAID = 4  # the public set's labels today: a quieter extractor fails
+EVERGREEN_SAID = 8  # the public set's labels today: a quieter extractor fails
 # Reported only: skills.requirement has no pass bar; payments a year and target pay have too few examples to
 # measure.
 REPORTED_ONLY = (
@@ -50,10 +43,17 @@ def scored():
     return PUBLIC.name, records, *evaluate(records)
 
 
-def test_report_and_targets(scored, capsys):
+# Pass bar 11 counts the Italian part: the filters' measured switches read these counts.
+@pytest.fixture(scope="module")
+def italian(scored):
+    return evaluate([r for r in scored[1] if r["language"] == "IT"])[0]
+
+
+def test_report_and_targets(scored, italian, capsys):
     name, _, counts, milliseconds = scored
     with capsys.disabled():
         print("\n" + report(name, counts, milliseconds))
+        print("\n" + report(f"{name}, Italian part (pass bar 11)", italian, milliseconds, pass_bar=True))
     for field, (target, recall_floor, said, labelled) in TARGETS.items():
         c = counts[field]
         assert c.said >= said and c.labelled >= labelled, f"{field} said {c.said} of {c.labelled} on {name}"
@@ -68,25 +68,15 @@ def test_a_required_language_is_right_nine_times_in_ten(scored):
     assert c.precision >= REQUIRED_LANGUAGE_PRECISION, f"precision {c.precision:.0%}"
 
 
-def test_reserved_category_is_right_when_said(scored):
-    _, records, counts, _ = scored
-    kinds = Counter(r["labels"].get("reserved_category", UNSTATED)["value"] for r in records)
-    italian = Counter(
-        r["labels"].get("reserved_category", UNSTATED)["value"]
-        for r in records
-        if r["labels"]["ad_language"]["value"] == "IT"
-    )
-    assert kinds["l68"] + kinds["l68_art1"] + kinds["l68_art18"] >= RESERVED_MINIMUM
-    assert italian["open_also"] < RESERVED_MINIMUM, "open-also is measured now: the set-aside can act (R2)"
-    assert counts["reserved_category"].precision >= MEASURED_PRECISION
+def test_reserved_category_is_flag_only_until_open_also_is_measured(italian):
+    """Pass bar 11 needs 5 reserved and 5 open-also ads; open-also is below it, so it flags (R2)."""
+    assert "reserved_category" in measured(italian)
+    assert "reserved_category.open_also" not in measured(italian), "open-also is measured: reserved can act"
 
 
-def test_evergreen_is_right_when_said(scored):
-    _, records, counts, _ = scored
-    italian = sum("evergreen" in r["labels"] for r in records if r["labels"]["ad_language"]["value"] == "IT")
-    assert italian < EVERGREEN_MINIMUM, "evergreen is measured now: filters.hide_evergreen can set aside (R2)"
-    assert counts["evergreen"].said >= EVERGREEN_SAID
-    assert counts["evergreen"].precision >= MEASURED_PRECISION
+def test_evergreen_is_measured_so_hide_evergreen_sets_aside(scored, italian):
+    assert "evergreen" in measured(italian), "evergreen is not measured: hide_evergreen must only flag"
+    assert scored[2]["evergreen"].said >= EVERGREEN_SAID
 
 
 def test_no_value_without_its_quote_in_the_listing(scored):
@@ -116,28 +106,24 @@ def test_the_title_only_records_come_from_at_least_ten_listings_not_in_the_set_i
     assert not {r["url"] for r in cuts} & in_full
 
 
-def test_each_measured_contract_value_reaches_the_target(scored, capsys):
-    counts = scored[2]
-    measured = []
-    for value in get_args(ContractType):
-        c = counts[f"contract_type.{value}"]
-        if c.labelled >= CONTRACT_VALUE_MINIMUM:
-            assert c.precision >= TARGETS["contract_type"][0], f"{value} precision {c.precision:.0%}"
-            measured.append(value)
+def test_the_contract_filter_acts_on_the_measured_values_only(italian, capsys):
+    values = {value for value in get_args(ContractType) if f"contract_type.{value}" in measured(italian)}
     with capsys.disabled():
-        print(f"\ncontract values measured: {', '.join(measured)}")
-    assert {"permanent", "fixed_term", "employee"} <= set(measured)
-    assert set(MEASURED_CONTRACT_TYPES) <= set(measured), "a contract filter would act on an unmeasured value"
+        print(f"\ncontract values measured: {', '.join(sorted(values))}")
+    assert values == MEASURED_CONTRACT_TYPES
 
 
-def test_the_seniority_filter_acts_only_on_measured_levels(scored):
-    """A level is measured with 5 labels (T10, 13 Dec) and the precision target on that level alone."""
+def test_the_seniority_filter_acts_on_the_measured_levels_only(scored):
+    """A level is measured with 5 labels in the whole set (T10, 13 Dec) and the precision target alone."""
     counts = scored[2]
-    target = TARGETS["seniority_stated"][0]
-    for level in MEASURED_SENIORITY:
-        c = counts[f"seniority_stated.{level}"]
-        assert c.labelled >= CONTRACT_VALUE_MINIMUM, f"the seniority filter would act on unmeasured {level}"
-        assert c.precision >= target, f"{level} precision {c.precision:.0%}"
+    levels = {
+        name.removeprefix("seniority_stated.")
+        for name, c in counts.items()
+        if name.startswith("seniority_stated.")
+        and c.labelled >= LEVEL_MINIMUM
+        and (c.precision or 0) >= MEASURED_PRECISION
+    }
+    assert levels == MEASURED_SENIORITY
 
 
 def test_contract_values_score_one_by_one():

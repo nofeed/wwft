@@ -568,9 +568,11 @@ async def test_asking_the_candidate_to_pay_leads_the_red_flags(ready):
     ]
 
 
-async def test_hide_evergreen_only_flags_until_evergreen_is_measured(ready):
+async def test_hide_evergreen_sets_an_open_application_aside(ready):
     job_id = _save(ready, "Candidatura spontanea: inviaci il tuo CV.", "p")
     shown = await match_job(ready, job_id)
+    assert shown["set_aside"] is None
     assert any("open application, not a specific vacancy" in flag for flag in shown["red_flags"])
     set_setting(ready, "filters.hide_evergreen", "on", "user")
-    assert await match_job(ready, job_id) == shown
+    hidden = await match_job(ready, job_id)
+    assert hidden["set_aside"].startswith("open application, not a specific vacancy")
