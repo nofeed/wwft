@@ -8,7 +8,7 @@ from typing import Literal, NamedTuple, get_args
 from wwft.extraction.models import Contract, ContractType, Stated, WorkingTime
 from wwft.extraction.profile import CONFIDENCE
 from wwft.extraction.requirements import clause_bounds
-from wwft.extraction.vocabulary import CLAUSE_END, any_of, vocabulary
+from wwft.extraction.vocabulary import CLAUSE_END, any_of, negator_before, vocabulary
 
 type AgencyTerm = Literal["fixed", "open_ended"]
 _CORE: dict[ContractType, str] = {
@@ -222,8 +222,12 @@ def contract_type(text: str) -> list[Contract]:
 
 
 def working_time(text: str) -> Stated[WorkingTime] | None:
-    """Full or part time, when the ad names one of them only."""
-    found = {kind: m for kind, pattern in _patterns().working.items() if (m := pattern.search(text))}
+    """Full or part time, when the ad names one of them only and does not negate it."""
+    found = {
+        kind: m
+        for kind, pattern in _patterns().working.items()
+        if (m := next((m for m in pattern.finditer(text) if not negator_before(text, m.start())), None))
+    }
     if len(found) != 1:
         return None
     ((kind, match),) = found.items()
