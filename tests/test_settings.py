@@ -137,7 +137,9 @@ def test_resume_values_keep_their_evidence(store):
 
 
 def test_keys_go_to_config_and_are_redacted_in_the_log(store):
-    assert keys_configured(store.paths) == {"sources.adzuna.app_id": False, "sources.adzuna.app_key": False}
+    assert keys_configured(store.paths) == {
+        "sources.adzuna.app_id": False, "sources.adzuna.app_key": False, "sources.jooble.key": False,
+    }  # fmt: skip
     set_setting(store, "sources.adzuna.app_key", "test-key", "user")
     set_setting(store, "sources.adzuna.app_key", None, "user")
     set_setting(store, "sources.adzuna.app_key", "other-key", "user")
