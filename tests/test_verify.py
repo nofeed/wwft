@@ -411,7 +411,7 @@ async def test_a_job_its_board_no_longer_lists_is_closed(in_italy):
 
 
 @respx.mock
-async def test_a_board_answering_with_no_json_falls_through_to_the_page_unkept(in_italy):
+async def test_a_board_answering_with_no_json_falls_through_to_the_page(in_italy):
     set_setting(in_italy, "sources.companies", ["lever:bottegarossi"], "user")
     old = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     page = "https://jobs.lever.co/bottegarossi/abc"
@@ -430,7 +430,6 @@ async def test_a_board_answering_with_no_json_falls_through_to_the_page_unkept(i
     assert shown[job_id].job["verification"].category == "verified_page"
     assert "Lever board bottegarossi couldn't say whether it is open." in _explained(shown[job_id])
     assert shown[listed_id].job["verification"].category == "verified_ats"
-    assert set(stored(in_italy.conn, {job_id, listed_id})) == {listed_id}
 
 
 @respx.mock

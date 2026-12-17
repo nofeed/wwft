@@ -48,8 +48,7 @@ CHECK_SECONDS = 10
 PAGE_CHECKS_PER_MINUTE = 6  # per host
 MAX_HOPS = 5
 PAGE_BYTES = 2_000_000
-# A check that didn't happen isn't kept.
-TRANSIENT = frozenset({"verify.ats_unknown", "verify.page_busy", "verify.page_failed"})
+TRANSIENT = frozenset({"verify.page_busy", "verify.page_failed"})  # a check that didn't happen isn't kept
 CORE_PAGE_WORDS = PageWords(
     apply=["apply", "apply now", "apply for this job", "submit your application", "bewerben", "postuler"],
     closed=[
