@@ -155,7 +155,7 @@ not one. Places are every ISO country plus regions such as EMEA, LATAM or APAC, 
 Italian; packs can add names. With `work_rights` unset or `remote.respect_region_restrictions` off,
 nothing is set aside for region. Setup proposes `work_rights` from your locations (Milano suggests
 eu; Norway would suggest eea) and stores it, lowercase, only when you confirm it.
-Nothing is guessed and nothing is dropped silently: every search reports how many jobs it set aside and why, which saved preferences it
+Nothing is guessed and nothing is dropped silently: every search reports how many jobs it set aside and why, the percent of results in each verification category, which saved preferences it
 applied, and the status of every source, with the filters a source couldn't apply itself (wwft
 applies those locally; the response lists them as approximate).
 

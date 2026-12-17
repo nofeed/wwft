@@ -1,9 +1,12 @@
 """The MVP "done when" scenario (00-overview, 01e), driven through the MCP tools a chat calls."""
 
 import re
+import socket
 from collections import Counter
 
+import pytest
 import respx
+from conftest import PUBLIC_ADDRESS
 from mcp import Client
 from support.source_mocks import fixture, mock_sources
 
@@ -27,18 +30,14 @@ STATED_PAY = re.compile(r"(?:\d+|\?)-(\d+) EUR")
 
 def _watched_board(routes: dict[str, respx.Route]) -> None:
     posting = fixture("lever_prima.json")[0]  # type: ignore[index]
-    # Low pay in the ad text: a structured Lever salary is never compared with the floor (unit "unclear").
-    unpaid = {key: value for key, value in posting.items() if key != "salaryRange"}
+    low = {"min": 30000, "max": 35000, "currency": "EUR", "interval": "per-year-salary"}
+    day_rate = "Collaborazione in P.IVA, tariffa 200 €/giorno."
     routes["lever_prima_eu"].respond(
         json=[
             posting,
-            unpaid | {"id": "low", "text": "Backend Developer", "descriptionPlain": "RAL 30.000 - 35.000 €."},
-            unpaid
-            | {
-                "id": "day",
-                "text": "Platform Engineer",
-                "descriptionPlain": "Collaborazione in P.IVA, tariffa 200 €/giorno.",
-            },
+            posting | {"id": "low", "text": "Backend Developer", "salaryRange": low},
+            posting
+            | {"id": "day", "text": "Platform Engineer", "descriptionPlain": day_rate, "salaryRange": None},
         ]
     )
 
@@ -75,6 +74,8 @@ async def test_a_saved_italy_search_meets_the_mvp_done_when(resume_file):
         rank = {label(category): n for n, category in enumerate(ORDER)}
         assert [rank[group] for group in groups] == sorted(rank[group] for group in groups)
         assert all(job["verification_explanation"] for job in shown)
+        share = {group: round(100 * n / len(groups)) for group, n in Counter(groups).items()}
+        assert list(first["verification_share"].items()) == list(share.items())
 
         for job in shown:
             if stated := STATED_PAY.fullmatch(job["salary"] or ""):
@@ -103,3 +104,8 @@ async def test_a_saved_italy_search_meets_the_mvp_done_when(resume_file):
         assert undone["value"] == PROFILE["salary_floor"]
         config = await _tool(client, "get_config", {})
         assert config["salary_floor"] == {"value": PROFILE["salary_floor"], "layer": "global"}
+
+
+def test_no_test_reaches_the_network():
+    with socket.socket() as sock, pytest.raises(pytest.fail.Exception, match="tests stay offline"):
+        sock.connect((PUBLIC_ADDRESS, 80))

@@ -193,7 +193,7 @@ class Job(BaseModel):
     remote_evidence: list[str] | None = None  # the phrases that set remote, when wording did
     hiring_region: str | None = None
     stated_zone: str | None = None  # a time zone the ad states, kept apart from the region
-    salary_min: float | None = None
+    salary_min: float | None = None  # yearly: a source that states another period or none leaves both unset
     salary_max: float | None = None
     currency: str | None = None
     employment_type: str | None = None

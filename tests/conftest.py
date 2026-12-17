@@ -46,6 +46,21 @@ def fake_model(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 PUBLIC_ADDRESS = "93.184.216.34"
 
 
+@pytest.fixture(autouse=True)
+def offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reaches the network: connecting anywhere but this machine fails the test."""
+    real = socket.socket.connect
+
+    def connect(sock: socket.socket, address: object) -> None:
+        if sock.family in (socket.AF_INET, socket.AF_INET6):
+            host = address[0]  # type: ignore[index]
+            if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
+                pytest.fail(f"a test tried to reach {host}: tests stay offline")
+        real(sock, address)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+
+
 @pytest.fixture
 def offline_dns(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     """Host names resolve without DNS: to a public address, or to what a test puts in the map."""

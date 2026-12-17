@@ -76,7 +76,8 @@ def _number(value: float) -> str:
 
 
 def _pay_line(job: Mapping[str, Any]) -> str | None:
-    """The adapter's structured pay as a "Salary:" line, which the ad's own pay words beat."""
+    """The adapter's structured pay, which is yearly (Job.salary_min), as a "Salary:" line; the ad's own pay
+    words beat it."""
     low, high, currency = job.get("salary_min"), job.get("salary_max"), job.get("currency")
     if low is not None and high is not None:
         amount = f"{_number(low)} - {_number(high)}"
@@ -86,7 +87,7 @@ def _pay_line(job: Mapping[str, Any]) -> str | None:
         amount = f"up to {_number(high)}"
     else:
         return None
-    return f"Salary: {amount} {currency}" if currency else f"Salary: {amount}"
+    return f"Salary: {amount} {currency} per year" if currency else f"Salary: {amount} per year"
 
 
 def listing_text(job: Mapping[str, Any]) -> str:
