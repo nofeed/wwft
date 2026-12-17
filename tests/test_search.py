@@ -23,7 +23,7 @@ from wwft.extraction.models import SpokenLanguage, Stated
 from wwft.jobs import save_listings
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
-from wwft.packs import all_families, italy, load_packs
+from wwft.packs import all_families, load_pack, load_packs
 from wwft.search import AD_TEXT_UNAVAILABLE, NO_COVERAGE, SearchFilters, plan, search_jobs
 from wwft.server import build_server
 from wwft.settings import (
@@ -62,7 +62,11 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
         ("lever", "prima"): ("fetched", 1),
         ("lever", "musixmatch"): ("fetched", 0),
         ("remotive", "remote"): ("fetched", 3),
-    } | {(c.ats, c.slug): ("fetched", 0) for c in italy().companies if c.slug not in ("prima", "musixmatch")}
+    } | {
+        (c.ats, c.slug): ("fetched", 0)
+        for c in load_pack("it").companies
+        if c.slug not in ("prima", "musixmatch")
+    }
     assert result["set_aside"] == {
         "other role family": 1,
         "outside your locations": 1,

@@ -18,6 +18,7 @@ from wwft.extraction.models import ContractType, Extraction, Salary
 from wwft.messages import Message, t
 from wwft.packs import Seniority
 from wwft.paths import resolve_paths
+from wwft.pay import ECB_SNAPSHOT
 from wwft.server import ALWAYS_ALLOWED, SETUP_REQUIRED, build_server
 from wwft.settings import ALIASES, DECLARED, NO_DEFAULT, SETTINGS
 
@@ -134,7 +135,9 @@ def test_every_setting_is_declared_once_with_a_description_and_a_valid_default()
 
 
 async def test_every_tool_is_gated_or_on_the_exemption_list():
-    assert {"setup", "update_preferences", "undo_change", "status"} == ALWAYS_ALLOWED
+    assert {
+        "setup", "update_preferences", "undo_change", "status", "list_markets", "set_markets",
+    } == ALWAYS_ALLOWED  # fmt: skip
     async with Client(build_server()) as client:
         tools = {tool.name for tool in (await client.list_tools()).tools}
         assert tools > ALWAYS_ALLOWED
@@ -169,8 +172,9 @@ def test_declared_defaults_are_the_ones_from_before_c0():
         "day_rate_floor": None, "excluded_seniority": [], "excluded_contract_type": [],
         "excluded_primary_stack": [], "excluded_families": [], "filters.hide_ad_languages": [],
     }  # fmt: skip
+    lane_h = {"currency.rates": ECB_SNAPSHOT}
     defaults = {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT}
-    assert defaults == before | c0b | lane_e | lane_g | lane_f
+    assert defaults == before | c0b | lane_e | lane_g | lane_f | lane_h
     assert "freelance_floor" not in SETTINGS  # R4
     assert SETTINGS["sources.max_wait_seconds"].default == 2.0
     assert SETTINGS["search.page_cache_minutes"].default == 30
@@ -221,8 +225,8 @@ def _flag(code):
 
 def _row_job(number):
     return {
-        "id": number, "title": f"Job {number}", "company": None, "location": None, "remote": "remote",
-        "remote_evidence": None, "salary_min": None, "salary_max": None, "currency": None,
+        "id": number, "title": f"Job {number}", "company": None, "location": None, "country": None,
+        "remote": "remote", "remote_evidence": None, "salary_min": None, "salary_max": None, "currency": None,
         "posted_at": None, "updated_at": None, "first_seen_at": "2026-12-04T00:00:00+00:00", "listings": [],
         "description": "x", "extraction": Extraction(),
     }  # fmt: skip

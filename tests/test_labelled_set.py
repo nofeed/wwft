@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import pytest
 
 from wwft.extraction.models import Compliance, ContractType, Practical, ReservedCategory
-from wwft.packs import italy
+from wwft.packs import load_pack
 
 DIR = Path(__file__).parent / "fixtures" / "labelled"
 PUBLIC = DIR / "listings.jsonl"
@@ -32,7 +32,7 @@ RESERVED = set(get_args(ReservedCategory))
 LIST_OPTIONAL = {
     "compliance": set(get_args(Compliance)),
     "practical": set(get_args(Practical)),
-    "certificates": set(italy().practical_words.certificates),
+    "certificates": set(load_pack("it").practical_words.certificates),
 }
 CEFR = {"A1", "A2", "B1", "B2", "C1", "C2"}
 SALARY = {

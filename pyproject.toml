@@ -52,7 +52,11 @@ remotive = "wwft.sources.remotive:Remotive"
 workable = "wwft.sources.workable:Workable"
 
 [project.entry-points."wwft.markets"]
-it = "wwft.packs:italy"
+it = "wwft.packs.it:pack"
+
+[tool.uv.build-backend]
+# The it pack's data build script stays beside its data, out of the wheel.
+wheel-exclude = ["wwft/packs/it/build_municipalities.py"]
 
 [tool.ruff]
 line-length = 110
@@ -72,6 +76,9 @@ pythonpath = ["tests"]
 addopts = "--cov=wwft --cov-report=term-missing"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+omit = ["*/wwft/packs/it/build_municipalities.py"]
 
 [tool.coverage.report]
 show_missing = true

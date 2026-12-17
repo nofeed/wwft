@@ -9,7 +9,7 @@ from support.source_mocks import fixture, mock_sources
 
 from wwft.budget import Budget, RecordingClient
 from wwft.jobs import tag_work_mode
-from wwft.packs import Company, WorkModePhrases, italy
+from wwft.packs import Company, WorkModePhrases, load_pack
 from wwft.sources import (
     REMOTE_SCOPE,
     Job,
@@ -68,7 +68,7 @@ async def test_adzuna_uses_the_free_text_query_first(source_client):
 @respx.mock
 async def test_adzuna_what_or_holds_only_single_words_in_one_call(source_client):
     routes = mock_sources(respx.mock)
-    families = {family.id: family for family in italy().role_families}
+    families = {family.id: family for family in load_pack("it").role_families}
     keywords = [word for name in ("platform", "customer_service") for word in families[name].keywords]
     await _search(source_client, Adzuna, SearchQuery(keywords=keywords, country="it"), KEYS)
     assert routes["adzuna"].call_count == 1
@@ -85,7 +85,7 @@ async def test_adzuna_sends_no_what_or_when_no_keyword_is_a_single_word(source_c
 
 
 def test_every_italian_family_has_a_single_word_keyword():
-    bare = [f.id for f in italy().role_families if not any(" " not in word for word in f.keywords)]
+    bare = [f.id for f in load_pack("it").role_families if not any(" " not in word for word in f.keywords)]
     assert bare == []
 
 
@@ -197,7 +197,7 @@ async def test_lever_board_not_found():
 )
 def test_work_mode_only_from_explicit_wording(text, mode, evidence):
     job = Job(source="x", source_id="1", url="https://x.example/1", title="Job", description=text)
-    tagged = tag_work_mode(job, italy().work_mode_phrases)
+    tagged = tag_work_mode(job, load_pack("it").work_mode_phrases)
     assert (tagged.remote, tagged.remote_evidence) == (mode, evidence)
 
 
@@ -247,7 +247,7 @@ def test_work_mode_only_from_explicit_wording(text, mode, evidence):
 )
 def test_a_remote_word_is_hybrid_with_a_share_near_it(text, mode):
     job = Job(source="x", source_id="1", url="https://x.example/1", title="Job", description=text)
-    assert tag_work_mode(job, italy().work_mode_phrases).remote == mode
+    assert tag_work_mode(job, load_pack("it").work_mode_phrases).remote == mode
 
 
 def test_the_title_is_its_own_sentence():
@@ -258,7 +258,7 @@ def test_the_title_is_its_own_sentence():
         title="Developer in smart working",
         description="due giorni di formazione iniziale",
     )
-    assert tag_work_mode(job, italy().work_mode_phrases).remote == "remote"
+    assert tag_work_mode(job, load_pack("it").work_mode_phrases).remote == "remote"
 
 
 def test_hybrid_words_at_the_start_of_a_remote_phrase_are_remote():

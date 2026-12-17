@@ -110,7 +110,7 @@ async def test_stdio_server_end_to_end(resume_file):
         tools = {tool.name for tool in (await client.list_tools()).tools}
         assert tools == {
             "setup", "update_preferences", "undo_change", "status", "search_jobs", "list_filtered", "get_job",
-            "list_sources",
+            "list_sources", "list_markets", "set_markets",
             "set_company", "update_list", "get_list", "track_application", "list_applications",
             "import_history", "give_feedback", "confirm_learning", "list_learned", "revert_learning",
             "save_search", "list_saved_searches", "delete_saved_search", "run_saved_search",
