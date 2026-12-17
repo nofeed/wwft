@@ -48,7 +48,8 @@ CHECK_SECONDS = 10
 PAGE_CHECKS_PER_MINUTE = 6  # per host
 MAX_HOPS = 5
 PAGE_BYTES = 2_000_000
-TRANSIENT = frozenset({"verify.page_busy", "verify.page_failed"})  # a check that didn't happen isn't kept
+# A check that didn't happen isn't kept.
+TRANSIENT = frozenset({"verify.ats_unknown", "verify.page_busy", "verify.page_failed"})
 CORE_PAGE_WORDS = PageWords(
     apply=["apply", "apply now", "apply for this job", "submit your application", "bewerben", "postuler"],
     closed=[
@@ -181,7 +182,7 @@ def _words(words: list[str]) -> re.Pattern[str]:
 
 def _private(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%")[0])
-    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved
+    return not ip.is_global or ip.is_multicast or ip.is_reserved
 
 
 async def _body(response: httpx.Response, encoding: str) -> bytes | None:

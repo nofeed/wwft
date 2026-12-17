@@ -3,10 +3,16 @@
 from http import HTTPStatus
 from typing import Any, ClassVar
 
-import httpx
-
 from wwft.packs import Company
-from wwft.sources import Job, NormaliseContext, RawJob, SourceAdapter, SourceError, checked
+from wwft.sources import (
+    SOURCE_ERRORS,
+    Job,
+    NormaliseContext,
+    RawJob,
+    SourceAdapter,
+    SourceError,
+    checked,
+)
 
 
 class BoardAdapter(SourceAdapter):
@@ -30,5 +36,5 @@ class BoardAdapter(SourceAdapter):
     async def is_live(self, job: Job, ctx: NormaliseContext) -> bool | None:
         try:
             return await self.get(job.source_id, ctx) is not None
-        except (httpx.HTTPError, TimeoutError, SourceError):  # the board can't say: neither live nor gone
+        except SOURCE_ERRORS:  # the board can't say: neither live nor gone
             return None

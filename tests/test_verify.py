@@ -291,13 +291,22 @@ async def test_only_a_login_path_segment_makes_a_page_unreadable(in_italy, path,
         ("https://127.0.0.1:8080/admin/delete", "127.0.0.1 is not a public address"),
         ("https://intranet.bottegarossi.it/x", "intranet.bottegarossi.it is not a public address"),
         ("https://reserved.bottegarossi.it/x", "reserved.bottegarossi.it is not a public address"),
+        ("https://cgnat.bottegarossi.it/x", "cgnat.bottegarossi.it is not a public address"),
+        ("https://mapped.bottegarossi.it/x", "mapped.bottegarossi.it is not a public address"),
         ("http://www.bottegarossi.it/x", "not an https page"),
         ("file:///etc/passwd", "not an https page"),
     ],
 )
 @respx.mock  # only the employer's page has a route: any other request fails the test
 async def test_every_redirect_hop_is_checked_before_it_is_fetched(in_italy, offline_dns, location, said):
-    offline_dns.update({"intranet.bottegarossi.it": "10.0.0.7", "reserved.bottegarossi.it": "::127.0.0.1"})
+    offline_dns.update(
+        {
+            "intranet.bottegarossi.it": "10.0.0.7",
+            "reserved.bottegarossi.it": "::127.0.0.1",
+            "cgnat.bottegarossi.it": "100.64.1.1",
+            "mapped.bottegarossi.it": "::ffff:10.0.0.1",
+        }
+    )
     respx.get(JOB_PAGE).respond(302, headers={"Location": location})
     shown, explained = await _checked(in_italy)
     assert shown.job["verification"].category == "unverifiable" and said in explained
@@ -399,6 +408,29 @@ async def test_a_job_its_board_no_longer_lists_is_closed(in_italy):
     (closed,) = await _verify(in_italy, job_id)
     assert closed.set_aside[0].render() == "closed"
     assert "Greenhouse board bottegarossi no longer lists it." in _explained(closed)
+
+
+@respx.mock
+async def test_a_board_answering_with_no_json_falls_through_to_the_page_unkept(in_italy):
+    set_setting(in_italy, "sources.companies", ["lever:bottegarossi"], "user")
+    old = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    page = "https://jobs.lever.co/bottegarossi/abc"
+    job_id = store_job(
+        in_italy, "lever", scope="bottegarossi", seen_at=old, title="Sviluppatore Backend",
+        company="Bottega Rossi", url=page, source_id="abc",
+    )  # fmt: skip
+    record_fetch(in_italy.conn, "lever", "bottegarossi", "ok", now())
+    listed_id = store_job(
+        in_italy, "greenhouse", scope="bottegarossi", title="Magazziniere", company="Bottega Rossi",
+        url="https://job-boards.greenhouse.io/bottegarossi/jobs/7", source_id="7",
+    )  # fmt: skip
+    respx.get(url__regex=r"https://api(\.eu)?\.lever\.co/").respond(200, html="<html>maintenance</html>")
+    respx.get(page).respond(200, html=_page("open"))
+    shown = {c.job["id"]: c for c in await _verify(in_italy, job_id, listed_id)}
+    assert shown[job_id].job["verification"].category == "verified_page"
+    assert "Lever board bottegarossi couldn't say whether it is open." in _explained(shown[job_id])
+    assert shown[listed_id].job["verification"].category == "verified_ats"
+    assert set(stored(in_italy.conn, {job_id, listed_id})) == {listed_id}
 
 
 @respx.mock
