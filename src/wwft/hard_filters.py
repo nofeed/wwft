@@ -17,10 +17,10 @@ from wwft.skills import display
 
 Check = Callable[[dict[str, Any], list[Message]], Message | None]
 
-# Values the labelled set measures (at least 5 labels at 95% precision); tests/test_extraction_labelled.py
-# fails if one here stops being measured.
+# Values the labelled set measures (pass bar 11 for contracts, T10 for levels);
+# tests/test_extraction_labelled.py fails when these differ from the report's measured values.
 MEASURED_CONTRACT_TYPES = frozenset(
-    {"permanent", "fixed_term", "apprenticeship", "internship", "freelance_vat", "seasonal", "employee"}
+    {"fixed_term", "apprenticeship", "internship", "freelance_vat", "seasonal", "employee"}
 )
 MEASURED_SENIORITY = frozenset({"intern", "entry", "junior", "senior", "lead", "director", "executive"})
 
@@ -34,6 +34,7 @@ class Rules:
     excluded_families: list[str]
     spoken: dict[str, str] | None  # language -> CEFR level or native; None is unknown
     hidden_ad_languages: frozenset[str]
+    hide_evergreen: bool
 
     @classmethod
     def load(cls, conn: sqlite3.Connection, filters: SearchFilters) -> "Rules":
@@ -59,10 +60,14 @@ class Rules:
             current(conn, "excluded_families"),
             None if spoken is None else {item["language"]: item["level"] for item in spoken},
             frozenset(current(conn, "filters.hide_ad_languages")),
+            current(conn, "filters.hide_evergreen"),
         )
 
     def checks(self) -> tuple[Check, ...]:
-        return (self.stack, self.pay, self.contract, self.seniority, self.hidden_language, self.languages)
+        return (
+            self.stack, self.pay, self.contract, self.seniority, self.hidden_language, self.languages,
+            self.evergreen,
+        )  # fmt: skip
 
     def stack(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """Set aside a tech role whose whole primary stack you excluded (B6)."""
@@ -87,10 +92,10 @@ class Rules:
         how = f" ({'; '.join(found.notes)})" if found.notes else ""
         if found.below_top and found.day_rate:
             below = Message.of("job.below_day_rate_floor", "below your day rate floor{how}", quote, how=how)
-            return _measured(below, not found.derived, flags)
+            return measured_or_flag(below, not found.derived, flags)
         if found.below_top:
             below = Message.of("job.below_salary_floor", "below your salary floor{how}", quote, how=how)
-            return _measured(below, not found.derived, flags)
+            return measured_or_flag(below, not found.derived, flags)
         if found.below_entry:
             top = (
                 t("pay.top_above", "the top of the range does not")
@@ -112,7 +117,7 @@ class Rules:
         reason = Message.of(
             "job.excluded_contract_type", "contract {found}, which you excluded", quote, found=found
         )
-        return _measured(reason, values <= MEASURED_CONTRACT_TYPES, flags)
+        return measured_or_flag(reason, values <= MEASURED_CONTRACT_TYPES, flags)
 
     def seniority(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """On the stated level only; an inferred one only ranks."""
@@ -121,7 +126,7 @@ class Rules:
             return None
         message = "{level} level, which you excluded"
         reason = Message.of("job.excluded_seniority", message, stated.quote, level=stated.value)
-        return _measured(reason, stated.value in MEASURED_SENIORITY, flags)
+        return measured_or_flag(reason, stated.value in MEASURED_SENIORITY, flags)
 
     def hidden_language(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         ad = _ad_language(job)
@@ -164,6 +169,17 @@ class Rules:
         quote = "; ".join(dict.fromkeys(found.quote for found in missing))
         return Message.of("job.required_language", "requires {language}", quote, language=language)
 
+    def evergreen(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        """An open application, not a specific vacancy: flagged, set aside with filters.hide_evergreen on."""
+        found = job["extraction"].evergreen
+        if not found:
+            return None
+        message = Message.of("job.evergreen", "open application, not a specific vacancy", found.quote)
+        if self.hide_evergreen:
+            return message
+        flags.append(message)
+        return None
+
 
 def _ad_language(job: dict[str, Any]) -> str | None:
     """The language the ad is written in, read only from ad text."""
@@ -179,7 +195,7 @@ def named(stack: frozenset[str]) -> str:
     return " or ".join(sorted(display(skill) for skill in stack))
 
 
-def _measured(reason: Message, measured: bool, flags: list[Message]) -> Message | None:
+def measured_or_flag(reason: Message, measured: bool, flags: list[Message]) -> Message | None:
     """The reason itself on a measured value or a plain stated figure; else the same words as a flag (R2)."""
     if measured:
         return reason

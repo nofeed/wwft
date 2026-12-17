@@ -165,7 +165,7 @@ def test_a_checked_job_shows_its_verification_and_every_set_aside_code_says_what
     assert set(_CHANGES) == SET_ASIDE_CODES
     with pytest.raises(ValidationError, match="is a flag"):
         ResultRow.model_validate(
-            row.model_dump() | {"set_aside": [{"code": "evergreen", "explanation": "x"}]}
+            row.model_dump() | {"set_aside": [{"code": "italian_likely_required", "explanation": "x"}]}
         )
 
 
@@ -177,4 +177,4 @@ async def test_the_list_filtered_tool(ready):
         assert [job["company"] for job in found.structured_content["jobs"]] == ["Epsilon"]
         assert (await client.call_tool("list_filtered", {"query": {"saved_search": "nope"}})).is_error
         assert (await client.call_tool("list_filtered", {"query": {"limit": 0}})).is_error
-        assert (await client.call_tool("list_filtered", {"query": {"reason": "evergreen"}})).is_error
+        assert (await client.call_tool("list_filtered", {"query": {"reason": "hybrid_option"}})).is_error

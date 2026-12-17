@@ -1123,7 +1123,8 @@ def test_a_conversion_is_its_own_field_not_a_second_contract(text, kinds, quote)
      ("Part-time, RAL full-time equivalent 18.500 €", "part_time", None),
      ("Da 20 a 30 ore settimanali", None, None),
      ("Teilzeit, 25 Stunden pro Woche", "part_time", 25),
-     ("Disponibilità 90 ore settimanali", None, None)],
+     ("Disponibilità 90 ore settimanali", None, None),
+     ("Non è richiesto un impegno Full Time", None, None)],
 )  # fmt: skip
 def test_working_time_and_weekly_hours(text, time, hours):
     found = run(text)

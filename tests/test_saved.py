@@ -144,7 +144,9 @@ async def test_two_profiles_run_different_searches(ready):
     anywhere = await run_saved_search(ready, "anywhere", only_new=False)
     assert office["applied_preferences"]["remote"] == "onsite"
     assert anywhere["applied_preferences"]["remote"] == "remote"
-    assert _ids(office) != _ids(anywhere)
+    # The one job with a work mode is hybrid by its wording, not measured yet (R2): for the remote profile it
+    # is flagged "not remote", not set aside.
+    assert [job["flags"] for job in office["jobs"]] != [job["flags"] for job in anywhere["jobs"]]
     set_active_profile(ready, "office")
     plain = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
     assert plain["applied_preferences"]["remote"] == "onsite"

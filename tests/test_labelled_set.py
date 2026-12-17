@@ -1,7 +1,9 @@
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from typing import get_args
+from urllib.parse import urlparse
 
 import pytest
 
@@ -21,9 +23,9 @@ SCALAR = {
 }
 FIELDS = SCALAR | {"seniority_inferred", "contract_type", "skills", "spoken_languages", "sources_disagree"}
 CONTRACT_TYPES = set(get_args(ContractType))
-# One-value fields only some records label: working_time in the public set only, reserved_category and
-# evergreen where the ad states them.
-OPTIONAL = {"working_time", "reserved_category", "evergreen"}
+# One-value fields only some records label: working_time in the public set only, reserved_category,
+# evergreen and work_mode (Italian ads) where the ad states them.
+OPTIONAL = {"working_time", "reserved_category", "evergreen", "work_mode"}
 RESERVED = set(get_args(ReservedCategory))
 # List fields only some records label, with their values: compliance where the ad has an issue (T19),
 # practical and certificates in the Italian ads that state them (T15).
@@ -38,6 +40,15 @@ SALARY = {
     "payments_per_year",
 }  # fmt: skip
 PAY_BASES = {"employee_gross", "employee_net", "freelance_fee", "day_rate", "hourly", "stipend", None}
+# Each source's own hosts; Greenhouse's absolute_url is the employer's career site for two boards.
+HOSTS = {
+    "greenhouse": {
+        "boards.greenhouse.io", "job-boards.greenhouse.io", "job-boards.eu.greenhouse.io",
+        "careers.datadoghq.com", "jobs.elastic.co",
+    },
+    "lever": {"jobs.lever.co", "jobs.eu.lever.co"},
+    "workable": {"apply.workable.com"},
+}  # fmt: skip
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"\+\d[\d ()./-]{7,}\d|(?<![\w-])\d{3,}[ ./]\d{3,}[ ./]\d{3,}(?![\w-])")
 
@@ -95,9 +106,20 @@ def test_the_italian_part_states_every_pay_form(records: list[dict]) -> None:
     assert any(value["min"] is None for value in pay) and any(value["max"] is None for value in pay)
 
 
+def test_the_language_mix_matches_the_readme(records: list[dict]) -> None:
+    assert Counter(r["language"] for r in records) == {"IT": 127, "EN": 76, "other": 8}
+
+
+def test_a_few_italian_ads_were_published_after_the_pay_transparency_deadline(records: list[dict]) -> None:
+    published = [r["published"] for r in records if r["language"] == "IT" and "published" in r]
+    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) for day in published)
+    assert sum(day > "2026-06-07" for day in published) >= 3
+
+
 def test_public_set_holds_only_employer_ats_listings_with_their_fetch_date(records: list[dict]) -> None:
     # Aggregator terms forbid republishing (source terms rulings, 10 Dec): their records stay private.
-    assert {r["source"] for r in records} <= {"greenhouse", "lever", "workable"}
+    assert {r["source"] for r in records} <= HOSTS.keys()
+    assert all(urlparse(r["url"]).netloc in HOSTS[r["source"]] for r in records)
     assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["fetched"]) for r in records)
     assert all("country" in r for r in records)
 
@@ -125,6 +147,8 @@ def test_schema(any_records: list[dict]) -> None:
             assert labels["reserved_category"]["value"] in RESERVED, record["id"]
         if "evergreen" in labels:
             assert labels["evergreen"]["value"] is True, record["id"]
+        if "work_mode" in labels:
+            assert labels["work_mode"]["value"] in {"hybrid", "remote"}, record["id"]
         for contract in labels["contract_type"]:
             assert set(contract) - {"agency_term"} == {"value", "quote"}, record["id"]
             assert contract["value"] in CONTRACT_TYPES, record["id"]

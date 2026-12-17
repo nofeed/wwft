@@ -6,12 +6,14 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.extraction import Extraction, extract
-from wwft.packs import load_packs
+from wwft.extraction.models import ContractType
+from wwft.jobs import phrase_work_mode
+from wwft.packs import load_pack, load_packs
 from wwft.skills import canonical
 
 DIR = Path(__file__).parent.parent / "fixtures" / "labelled"
@@ -24,9 +26,25 @@ SCALARS = (
 SALARY_PARTS = ("min", "max", "currency", "period", "ral", "includes_variable")
 # Scored apart from the amount, from the salary label: its basis, payments a year and the target beside it.
 PAY_DETAILS = ("pay_basis", "payments_per_year", "target_pay")
+# Scored per value too: the filters act on one value at a time.
+EACH_VALUE = {"seniority_stated", "working_time", "reserved_category"}
 # reserved_category and evergreen are labelled only on the records that state them: a record without the
 # label states none.
 UNSTATED = {"value": "unknown", "quote": None}
+WORK_MODE_PHRASES = load_pack("it").work_mode_phrases
+# Pass bar 11: the fewest positives a value needs in the Italian part to be measured, with the precision
+# target (R2: below either, a filter on it only flags).
+MEASURED_PRECISION = 0.95
+PASS_BAR = {
+    "salary": 20,
+    **{f"contract_type.{value}": 5 for value in get_args(ContractType)},
+    "working_time.part_time": 5,
+    "reserved_category": 5,
+    "reserved_category.open_also": 5,
+    "evergreen": 5,
+    "work_mode.hybrid": 10,
+    "work_mode.remote": 10,
+}
 
 
 def load(path: Path) -> list[dict[str, Any]]:
@@ -161,15 +179,19 @@ def _score_values(
             counts[key].add(record_id, value if value in said else None, value if value in label else None)
 
 
-def _score_levels(
-    counts: dict[str, Counts], record_id: str, found: Extraction, labels: dict[str, Any]
-) -> None:
-    """Each stated seniority level alone, as the seniority filter acts on it."""
-    said, label = _said("seniority_stated", found), _labelled("seniority_stated", labels)
-    for level in {said, label} - {None}:
-        counts[f"seniority_stated.{level}"].add(
-            record_id, level if said == level else None, level if label == level else None
+def _score_each(counts: dict[str, Counts], name: str, record_id: str, said: Any, label: Any) -> None:
+    """Each value of a one-value field alone, as a filter on that value acts on it."""
+    for value in {said, label} - {None}:
+        counts[f"{name}.{value}"].add(
+            record_id, value if said == value else None, value if label == value else None
         )
+
+
+def _work_mode(record: dict[str, Any]) -> str | None:
+    """The work mode explicit wording states, as the store tags a job its source gives none for."""
+    job = job_of(record)
+    mode, _ = phrase_work_mode(job["title"], job["description"], WORK_MODE_PHRASES)
+    return None if mode == "unknown" else mode
 
 
 def _score_entries(
@@ -204,8 +226,14 @@ def evaluate(records: list[dict[str, Any]]) -> tuple[dict[str, Counts], float]:
     milliseconds = (time.perf_counter() - started) * 1000 / len(records)
     for record, result in zip(records, found, strict=True):
         for name in SCALARS:
-            counts[name].add(record["id"], _said(name, result), _labelled(name, record["labels"]))
-        _score_levels(counts, record["id"], result, record["labels"])
+            said, label = _said(name, result), _labelled(name, record["labels"])
+            counts[name].add(record["id"], said, label)
+            if name in EACH_VALUE:
+                _score_each(counts, name, record["id"], said, label)
+        if record.get("language") == "IT":  # work mode is labelled on the Italian ads only
+            said, label = _work_mode(record), _labelled("work_mode", record["labels"])
+            counts["work_mode"].add(record["id"], said, label)
+            _score_each(counts, "work_mode", record["id"], said, label)
         for name in ("contract_type", "compliance", "practical", "certificates"):
             _score_values(counts, name, record["id"], result, record["labels"])
         for name in PAY_DETAILS:
@@ -219,13 +247,39 @@ def _percent(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0%}"
 
 
-def report(title: str, counts: dict[str, Counts], milliseconds: float, *, mistakes: bool = False) -> str:
+def measured(counts: dict[str, Counts], minimums: dict[str, int]) -> set[str]:
+    """The values with their minimum of labels and the precision target; reserved_category needs open-also
+    measured too (pass bar 11 asks for both)."""
+    done = {
+        name
+        for name, minimum in minimums.items()
+        if (c := counts.get(name, Counts())).labelled >= minimum and (c.precision or 0) >= MEASURED_PRECISION
+    }
+    return done if "reserved_category.open_also" in done else done - {"reserved_category"}
+
+
+def report(
+    title: str,
+    counts: dict[str, Counts],
+    milliseconds: float,
+    *,
+    mistakes: bool = False,
+    pass_bar: bool = False,
+) -> str:
+    """Per field: precision, recall and counts; with pass_bar, each pass-bar value's minimum and status."""
+    done = measured(counts, PASS_BAR) if pass_bar else set()
     lines = [f"{title}: {milliseconds:.2f} ms per listing"]
-    lines.append(f"{'field':28}{'precision':>10}{'recall':>8}{'said':>6}{'labelled':>9}{'unknown':>9}")
-    for name, c in counts.items():
+    lines.append(
+        f"{'field':28}{'precision':>10}{'recall':>8}{'said':>6}{'labelled':>9}{'unknown':>9}"
+        f"{'minimum':>9}  status"
+    )
+    for name in [*counts, *(PASS_BAR.keys() - counts.keys() if pass_bar else [])]:
+        c = counts.get(name, Counts())
+        minimum = PASS_BAR.get(name) if pass_bar else None
+        status = "" if minimum is None else "measured" if name in done else "not measured"
         lines.append(
             f"{name:28}{_percent(c.precision):>10}{_percent(c.recall):>8}{c.said:6}{c.labelled:9}"
-            f"{_percent(c.unknown_rate) if name in SCALARS else 'n/a':>9}"
+            f"{_percent(c.unknown_rate) if name in SCALARS else 'n/a':>9}{minimum or '':>9}  {status}"
         )
         lines += [f"    {m}" for m in c.mistakes if mistakes]
     return "\n".join(lines)

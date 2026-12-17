@@ -19,6 +19,8 @@ PREFERRED_POINTS = 10  # for the first preferred stack; each later one in the li
 IMPLIED_LANGUAGE_FIT = 0.25  # likely required, not stated: below neutral, above a stated miss
 EARTH_KM = 6371.0
 ACCEPTED_WORK_MODES = {"onsite": {"onsite", "hybrid"}, "remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
+# Work modes read from the ad's wording that the labelled set measures (pass bar 11); tests check the report.
+MEASURED_WORK_MODES = frozenset({"remote"})
 
 
 @dataclass(frozen=True)
@@ -70,10 +72,15 @@ def preferred_points(named: set[str], preferred: Sequence[str]) -> float:
     return 0.0 if place is None else PREFERRED_POINTS * (len(preferred) - place) / len(preferred)
 
 
+def mode_acts(job: dict[str, Any]) -> bool:
+    """A work mode the source states acts; one read from the ad's wording only once measured (R2)."""
+    return not job["remote_evidence"] or job["remote"] in MEASURED_WORK_MODES
+
+
 def location_fit(job: dict[str, Any], profile: Profile) -> float | None:
     mode, wanted = job["remote"], profile.remote
     if wanted in ACCEPTED_WORK_MODES and mode != "unknown" and mode not in ACCEPTED_WORK_MODES[wanted]:
-        return 0.0
+        return 0.0 if mode_acts(job) else commute_fit(job, profile)
     if mode == "remote":
         return None if wanted is None else 1.0
     return commute_fit(job, profile)
@@ -123,7 +130,8 @@ def salary_fit(job: dict[str, Any], profile: Profile) -> float | None:
 
 
 def score(job: dict[str, Any], profile: Profile, semantic: float | None, implied: set[str]) -> dict[str, Any]:
-    """0 to 100. Only measured extractions act (B5): seniority, evergreen and reserved category wait."""
+    """0 to 100. Only measured extractions act (B5): seniority and reserved category wait; evergreen has no
+    score effect yet."""
     extraction = job["extraction"]
     keyword, matched, missing = keyword_match(job, profile.skills)
     parts = {

@@ -36,6 +36,7 @@ class ReasonCode(StrEnum):
     CLOSED = "closed"  # E
     BELOW_MIN_VERIFICATION = "below_min_verification"  # E
     RESERVED_CATEGORY = "reserved_category"  # F: only when the profile says no
+    EVERGREEN = "evergreen"  # F: with filters.hide_evergreen on; else a flag
     # Set aside by the core search before the lanes land.
     NO_QUERY_MATCH = "no_query_match"
     OTHER_FAMILY = "other_family"
@@ -60,7 +61,6 @@ class ReasonCode(StrEnum):
     PAY_NOT_COMPARED = "pay_not_compared"  # F: net, hourly without hours, monthly without payments, no basis
     BELOW_FLOOR_AT_ENTRY = "below_floor_at_entry"  # F: the lower end is below the floor, the upper is not
     RESERVED_CATEGORY_UNKNOWN = "reserved_category_unknown"  # F
-    EVERGREEN = "evergreen"  # F: set aside only with filters.hide_evergreen on
     ITALIAN_LIKELY_REQUIRED = "italian_likely_required"  # F
     MAY_NOT_COMPLY = "may_not_comply"  # F
     ASKS_CANDIDATE_TO_PAY = "asks_candidate_to_pay"  # F

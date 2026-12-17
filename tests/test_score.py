@@ -39,7 +39,7 @@ BERGAMO = ITALY.locate("Bergamo")
 def _job(description="", extraction=None, remote="onsite", title="Backend Engineer", job_id=1):
     return {
         "id": job_id, "title": title, "description": description, "company": None, "remote": remote,
-        "location": "Milano", "extraction": extraction or Extraction(),
+        "location": "Milano", "extraction": extraction or Extraction(), "remote_evidence": [],
     }  # fmt: skip
 
 
@@ -122,6 +122,13 @@ def test_the_preferred_stack_raises_the_score_in_its_order():
 )
 def test_location_fit_by_work_mode(wanted, mode, fit):
     assert rank.location_fit(_job(remote=mode), _profile(remote=wanted)) == fit
+
+
+def test_an_unmeasured_work_mode_read_from_wording_does_not_score_zero():
+    worded = _job(remote="onsite") | {"remote_evidence": ["in sede"]}
+    assert rank.location_fit(worded, _profile(remote="remote")) is None
+    stated = _job(remote="onsite")
+    assert rank.location_fit(stated, _profile(remote="remote")) == 0.0
 
 
 def test_a_remote_job_with_no_stated_preference_is_unknown_even_with_a_commute():
@@ -262,7 +269,7 @@ def test_implied_italian_lowers_the_language_part_only_without_italian():
     assert _score(_job("Ruby."), english, implied={"Italian"}) < _score(_job("Ruby."), english)
 
 
-def test_evergreen_and_reserved_category_are_flag_only_until_measured():
+def test_evergreen_and_reserved_category_do_not_change_the_score():
     flagged = Extraction(
         evergreen=Stated[bool](value=True, quote="candidatura spontanea", confidence=0.9),
         reserved_category=Stated(value="l68_art1", quote="L. 68/99", confidence=0.9),
@@ -573,9 +580,11 @@ async def test_asking_the_candidate_to_pay_leads_the_red_flags(ready):
     ]
 
 
-async def test_hide_evergreen_only_flags_until_evergreen_is_measured(ready):
+async def test_hide_evergreen_sets_an_open_application_aside(ready):
     job_id = _save(ready, "Candidatura spontanea: inviaci il tuo CV.", "p")
     shown = await match_job(ready, job_id)
+    assert shown["set_aside"] is None
     assert any("open application, not a specific vacancy" in flag for flag in shown["red_flags"])
     set_setting(ready, "filters.hide_evergreen", "on", "user")
-    assert await match_job(ready, job_id) == shown
+    hidden = await match_job(ready, job_id)
+    assert hidden["set_aside"].startswith("open application, not a specific vacancy")
