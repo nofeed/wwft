@@ -2,21 +2,21 @@ import json
 import subprocess
 import sys
 from dataclasses import replace
-from importlib.metadata import EntryPoint
+from importlib.metadata import EntryPoint, EntryPoints, entry_points
 from types import SimpleNamespace
 
 import pytest
 from mcp import Client
 from support.fake_source import FakeSource, register_sources
-from support.market_pack import BUILT_IN, TESTLAND, register_packs
+from support.market_pack import TESTLAND, register_packs
 from test_server import call
 
-from wwft import cli, markets
+from wwft import __version__, cli, markets
 from wwft.contracts import SearchFilters
 from wwft.packs import GROUP, PackError
 from wwft.search import search_jobs
 from wwft.server import build_server
-from wwft.settings import current, mark_setup_complete, open_store, set_setting
+from wwft.settings import current, open_store, set_setting
 from wwft.sources import Country, Job
 
 
@@ -30,14 +30,22 @@ def test_installed_packs_show_whether_they_are_active(store):
 
 
 def test_official_packs_not_installed_are_offered_with_the_cli_line(store, monkeypatch):
-    monkeypatch.setattr(markets, "OFFICIAL", ("it", "de"))
-    assert markets.list_markets(store.conn)["available"] == [{"id": "de", "install": "wwft market add de"}]
+    monkeypatch.setattr(markets, "OFFICIAL", {"it": "https://x.example/it", "de": "https://x.example/de"})
+    assert markets.list_markets(store.conn)["available"] == [
+        {"id": "de", "install": "wwft market add https://x.example/de"}
+    ]
+
+
+def test_a_broken_pack_is_listed_with_its_reason(store, monkeypatch):
+    register_packs(monkeypatch, EntryPoint("zz", "test_packs:broken_pack", GROUP))
+    installed = markets.list_markets(store.conn)["installed"]
+    assert [pack["id"] for pack in installed] == ["it", "zz"]
+    assert "market pack test_packs:broken_pack is invalid" in installed[1]["broken"]
 
 
 @pytest.mark.parametrize(
-    ("source", "installed"),
+    ("repository", "installed"),
     [
-        ("de", "wwft-market-de"),
         ("https://github.com/someone/wwft-market-de", "git+https://github.com/someone/wwft-market-de"),
         (
             "https://github.com/someone/wwft-market-de@v1.2",
@@ -47,96 +55,104 @@ def test_official_packs_not_installed_are_offered_with_the_cli_line(store, monke
         ("git+ssh://git@github.com/someone/pack", "git+ssh://git@github.com/someone/pack"),
     ],
 )
-def test_a_pack_id_or_its_repository_is_what_gets_installed(source, installed):
-    assert markets.requirement(source) == installed
+def test_a_git_repository_is_what_gets_installed(repository, installed):
+    assert markets.requirement(repository) == installed
 
 
 @pytest.mark.parametrize(
-    "source", ["--index-url=http://evil", "de; rm", "DE", "../it", "http://example.com/p"]
-)
-def test_anything_else_never_reaches_the_installer(source):
-    with pytest.raises(PackError, match="is neither a market pack id"):
-        markets.requirement(source)
+    "repository",
+    [
+        "de", "wwft-market-de", "--index-url=http://evil", "../it", "http://example.com/p", "https://",
+        "https://github.com", "https://-evil/p", "https://github.com/a b", "ssh://git@github.com/p",
+        "xhttps://github.com/p", "git+https://github.com/p\n--pre",
+    ],
+)  # fmt: skip
+def test_anything_but_a_git_repository_never_reaches_the_installer(repository):
+    with pytest.raises(PackError, match="is not a git repository"):
+        markets.requirement(repository)
+
+
+def _dist(package, *ids, module=None):
+    entries = EntryPoints(
+        EntryPoint(market, f"{module or package.replace('-', '_')}:pack", GROUP) for market in ids
+    )
+    return SimpleNamespace(name=package, version="1", entry_points=entries)
 
 
 @pytest.fixture
 def installer(monkeypatch):
-    """Runs nothing; records each command and installs `installs` into the entry points it shows."""
+    """Runs nothing; records each command, and an install adds `installs` to the installed distributions."""
     ran: list[list[str]] = []
-    state = SimpleNamespace(entries=[BUILT_IN], installs=[])
+    state = SimpleNamespace(dists=[_dist("wwft", "it", module="wwft.packs.it")], installs=[])
 
     def run(command, check):
         ran.append(command)
-        state.entries += state.installs
+        state.dists += state.installs
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(markets.subprocess, "run", run)
     monkeypatch.setattr(markets.shutil, "which", lambda name: None)
-    monkeypatch.setattr(
-        markets, "entry_points", lambda group, name=None: [e for e in state.entries if name in (None, e.name)]
-    )
+    monkeypatch.setattr(markets, "distributions", lambda: state.dists)
     return SimpleNamespace(ran=ran, state=state)
 
 
-def _installed(name, dist):
-    found = SimpleNamespace(name=dist, version="1")
-    return SimpleNamespace(name=name, value=f"{dist}:pack", module=dist, dist=found)
+REPO = "https://github.com/someone/wwft-market-de"
+PINNED = f"wwft=={__version__}"
 
 
-def test_uv_installs_into_wwfts_own_environment_when_present(installer, monkeypatch):
+def test_uv_installs_into_wwfts_own_environment_and_never_moves_wwft(installer, monkeypatch):
     monkeypatch.setattr(markets.shutil, "which", lambda name: "/bin/uv")
-    markets.add("de")
-    assert installer.ran == [["/bin/uv", "pip", "install", "--python", sys.executable, "wwft-market-de"]]
+    markets.add(REPO)
+    assert installer.ran == [["/bin/uv", "pip", "install", "--python", sys.executable, f"git+{REPO}", PINNED]]
 
 
 def test_add_reports_the_packs_the_install_registered(installer, capsys):
-    installer.state.installs = [_installed("de", "wwft-market-de"), _installed("at", "wwft-market-de")]
-    assert cli.main(["market", "add", "https://github.com/someone/wwft-market-de"]) == 0
-    assert installer.ran == [
-        [sys.executable, "-m", "pip", "install", "git+https://github.com/someone/wwft-market-de"]
-    ]
+    installer.state.installs = [_dist("wwft-market-de", "de", "at")]
+    assert cli.main(["market", "add", REPO]) == 0
+    assert installer.ran == [[sys.executable, "-m", "pip", "install", f"git+{REPO}", PINNED]]
     out = capsys.readouterr().out
     assert "market packs added: at, de." in out and "restart a running wwft server" in out
 
 
 def test_add_says_when_the_package_is_no_market_pack(installer, capsys):
-    assert cli.main(["market", "add", "de"]) == 0
+    installer.state.installs = [_dist("requests")]
+    assert cli.main(["market", "add", REPO]) == 0
     assert "not a wwft market pack" in capsys.readouterr().out
 
 
 def test_remove_uninstalls_the_distribution_that_registers_the_id(installer, capsys):
-    installer.state.entries.append(_installed("de", "acme-packs"))
+    installer.state.dists.append(_dist("acme-packs", "de"))
     assert cli.main(["market", "remove", "de"]) == 0
     assert installer.ran == [[sys.executable, "-m", "pip", "uninstall", "-y", "acme-packs"]]
     assert capsys.readouterr().out == ""
 
 
 def _set_markets(markets):
-    with open_store() as store:  # raw: de is installed only in the installer's entry points
+    with open_store() as store:  # raw: de is installed only in the installer's distributions
         store.conn.execute("UPDATE preferences SET value = ? WHERE field = 'markets'", (json.dumps(markets),))
         store.conn.commit()
 
 
-def test_removing_an_active_market_takes_it_out_of_your_markets_in_a_logged_change(installer, capsys):
-    installer.state.entries.append(_installed("de", "wwft-market-de"))
+def test_removing_a_package_takes_every_id_it_registers_out_of_your_markets(installer, capsys):
+    installer.state.dists.append(_dist("wwft-market-dach", "de", "at"))
     cli.main(["set", "markets", "it"])
-    _set_markets(["it", "de"])
+    _set_markets(["de", "it", "at"])
     capsys.readouterr()
     assert cli.main(["market", "remove", "de"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "de taken out of your markets:",
+        "de, at taken out of your markets:",
         "markets = it  (change 2; `wwft undo 2` reverts it)",
     ]
     with open_store() as store:
         assert current(store.conn, "markets") == ["it"]
 
 
-def test_your_last_market_is_never_removed(installer, capsys):
-    installer.state.entries.append(_installed("de", "wwft-market-de"))
+def test_your_last_markets_are_never_removed(installer, capsys):
+    installer.state.dists.append(_dist("wwft-market-dach", "de", "at"))
     cli.main(["set", "markets", "it"])
-    _set_markets(["de"])
+    _set_markets(["at", "de"])
     assert cli.main(["market", "remove", "de"]) == 1
-    assert "de is your only market" in capsys.readouterr().err
+    assert "removing de would leave no markets" in capsys.readouterr().err
     assert installer.ran == []
 
 
@@ -144,26 +160,27 @@ def test_your_last_market_is_never_removed(installer, capsys):
     ("market", "why"), [("it", "it is built in until 0.2"), ("de", "no market pack 'de' is installed")]
 )
 def test_a_built_in_or_missing_pack_is_not_removed(installer, capsys, market, why):
+    installer.state.dists.append(_dist("acme-italy", "it"))  # extends the built-in it
     assert cli.main(["market", "remove", market]) == 1
     assert why in capsys.readouterr().err
     assert installer.ran == []
 
 
 def test_cli_market_list(capsys, monkeypatch):
-    monkeypatch.setattr(markets, "OFFICIAL", ("it", "de"))
+    monkeypatch.setattr(markets, "OFFICIAL", {"de": "https://x.example/de"})
+    register_packs(monkeypatch, EntryPoint("zz", "test_packs:broken_pack", GROUP))
     cli.main(["set", "markets", "it"])
     capsys.readouterr()
     assert cli.main(["market", "list"]) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "it  Italy (IT)  active",
-        "de  not installed: wwft market add de",
-    ]
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "it  Italy (IT)  active"
+    assert lines[1].startswith("zz  broken: market pack test_packs:broken_pack is invalid")
+    assert lines[2] == "de  not installed: wwft market add https://x.example/de"
 
 
-async def test_list_and_set_markets_from_the_chat(store):
-    mark_setup_complete(store.conn)
+async def test_list_and_set_markets_from_the_chat_even_before_setup():
     async with Client(build_server()) as client:
-        error, body = await call(client, "set_markets", {"markets": ["it"]})
+        error, body = await call(client, "set_markets", {"markets": ["it", "it"]})
         assert not error and (body["field"], body["value"]) == ("markets", ["it"])
         error, body = await call(client, "list_markets")
         assert not error and body["installed"][0]["active"] is True
@@ -211,4 +228,4 @@ async def test_markets_merge_into_one_list_and_none_is_hard_wired(two_markets, a
 
 
 def test_the_built_in_pack_is_registered_like_any_other():
-    assert EntryPoint("it", "wwft.packs.it:pack", GROUP) in markets.entry_points(group=GROUP, name="it")
+    assert EntryPoint("it", "wwft.packs.it:pack", GROUP) in entry_points(group=GROUP, name="it")

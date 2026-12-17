@@ -1,10 +1,9 @@
-"""A second market pack, and installing packs by hand for tests."""
+"""A second market pack, and choosing the installed packs for tests."""
 
 from importlib.metadata import EntryPoint
 
 import pytest
 
-import wwft.markets as markets
 import wwft.packs as packs
 
 BUILT_IN = EntryPoint("it", "wwft.packs.it:pack", packs.GROUP)
@@ -39,4 +38,3 @@ def register_packs(monkeypatch: pytest.MonkeyPatch, *extra: EntryPoint) -> None:
         return [entry for entry in installed if name in (None, entry.name)]
 
     monkeypatch.setattr(packs, "entry_points", found)
-    monkeypatch.setattr(markets, "entry_points", found)

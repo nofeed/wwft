@@ -554,7 +554,7 @@ def load_pack(market: str) -> MarketPack:
             )
         pack = contributed if pack is None else _merge(pack, contributed)
     if pack is None:
-        installed = sorted({entry.name for entry in entry_points(group=GROUP)})
+        installed = installed_ids()
         raise PackError(f"no market pack {market!r} is installed; installed: {', '.join(installed)}")
     return _with_esco(pack)
 
@@ -594,8 +594,12 @@ def load_packs(markets: list[str]) -> list[MarketPack]:
     return packs
 
 
+def installed_ids() -> list[str]:
+    return sorted({entry.name for entry in entry_points(group=GROUP)})
+
+
 def installed_packs() -> list[MarketPack]:
-    return load_packs(sorted({entry.name for entry in entry_points(group=GROUP)}))
+    return load_packs(installed_ids())
 
 
 def location_parts(location: str) -> list[str]:

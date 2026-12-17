@@ -203,23 +203,28 @@ def _print_added(added: list[str]) -> None:
     print(t("cli.market_added", line, ids=", ".join(added)))
 
 
+def _print_markets(found: dict[str, list[dict[str, Any]]]) -> None:
+    for pack in found["installed"]:
+        state = "active" if pack["active"] else "installed"
+        what = f"broken: {pack['broken']}" if "broken" in pack else f"{pack['name']} ({pack['country']})"
+        print(f"{pack['id']}  {what}  {state}")
+    for pack in found["available"]:
+        print(f"{pack['id']}  not installed: {pack['install']}")
+
+
 def market(store: Store, args: argparse.Namespace) -> int:
     if args.action == "list":
-        found = markets.list_markets(store.conn)
-        for pack in found["installed"]:
-            state = "active" if pack["active"] else "installed"
-            print(f"{pack['id']}  {pack['name']} ({pack['country']})  {state}")
-        for pack in found["available"]:
-            print(f"{pack['id']}  not installed: {pack['install']}")
+        _print_markets(markets.list_markets(store.conn))
         return 0
     if args.action == "add":
-        code, added = markets.add(args.market)
+        code, added = markets.add(args.repository)
         if code == 0:
             _print_added(added)
         return code
-    code, change = markets.remove(store, args.market)
+    code, removed, change = markets.remove(store, args.market)
     if change:
-        print(t("cli.market_deactivated", "{market} taken out of your markets:", market=args.market))
+        line = "{markets} taken out of your markets:"
+        print(t("cli.market_deactivated", line, markets=", ".join(removed)))
         _print_change(change)
     return code
 
@@ -246,8 +251,10 @@ def _parser() -> argparse.ArgumentParser:
     market_cmd = commands.add_parser("market", help="list, install or remove market packs")
     market_actions = market_cmd.add_subparsers(dest="action", required=True)
     market_actions.add_parser("list", help="installed packs, whether active, and official ones to add")
-    add = market_actions.add_parser("add", help="install a market pack")
-    add.add_argument("market", help="pack id (de) or its git repository, optionally @tag or @branch")
+    add = market_actions.add_parser("add", help="install a market pack from its git repository")
+    add.add_argument(
+        "repository", help="https://, git+https:// or git+ssh:// address, optionally @tag or @branch"
+    )
     remove = market_actions.add_parser("remove", help="uninstall a market pack")
     remove.add_argument("market", help="pack id, e.g. de")
     return parser

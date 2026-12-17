@@ -28,7 +28,7 @@ class CurrencyRates(TypedDict):
     """Units of each currency one euro buys, as of a day (the ECB reference rates' form)."""
 
     as_of: Annotated[str, AfterValidator(_iso_day)]
-    per_eur: dict[Currency, Annotated[float, Field(gt=0)]]
+    per_eur: dict[Currency, Annotated[float, Field(gt=0, allow_inf_nan=False)]]
 
 
 RATES = TypeAdapter(CurrencyRates)
@@ -36,7 +36,7 @@ ECB_SNAPSHOT = RATES.validate_json(files("wwft").joinpath("currency_rates.json")
 
 
 def convert(rates: CurrencyRates, amount: float, source: str, target: str) -> float | None:
-    per_eur = {"EUR": 1.0} | rates["per_eur"]
+    per_eur = rates["per_eur"] | {"EUR": 1.0}
     if source not in per_eur or target not in per_eur:
         return None
     return amount / per_eur[source] * per_eur[target]
@@ -185,11 +185,14 @@ def _against(
         return None
     amount, notes, derived = floor["amount"], reading.notes, reading.derived
     if pay.currency != floor["currency"]:
-        converted = pay.currency and convert(floors.rates, amount, floor["currency"], pay.currency)
-        if not converted:
-            stated = pay.currency or t("pay.no_currency", "no currency")
-            message = "pay in {stated}, your floor in {floor}, and no rate between them"
+        if not pay.currency:
+            stated = t("pay.no_currency", "no currency")
+            message = "pay in {stated}, your floor in {floor}"
             return NotCompared(t("pay.currency", message, stated=stated, floor=floor["currency"]))
+        converted = convert(floors.rates, amount, floor["currency"], pay.currency)
+        if converted is None:
+            message = "pay in {stated}, your floor in {floor}, and no rate between them"
+            return NotCompared(t("pay.no_rate", message, stated=pay.currency, floor=floor["currency"]))
         line = "your floor {amount} {floor} is {converted:.0f} {stated} at the rates of {as_of}"
         values = {"floor": floor["currency"], "stated": pay.currency, "as_of": floors.rates["as_of"]}
         notes = (*notes, t("pay.converted", line, amount=amount, converted=converted, **values))

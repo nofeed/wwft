@@ -90,15 +90,17 @@ the next search result with its undo.
 ## Market packs
 
 `wwft market list` shows the installed packs and which are active; `set_markets` and `list_markets`
-do the same from the chat. Italy (`it`) is built in until 0.2. Installing code is a terminal step:
+do the same from the chat. Italy (`it`) is built in until 0.2. Packs install only from their git
+repository, as a terminal step:
 
 ```sh
-wwft market add de                                        # wwft-market-de
-wwft market add https://github.com/someone/wwft-market-de@v1   # any git repo, optional @tag or @branch
-wwft market remove de
+wwft market add https://github.com/someone/wwft-market-de        # optional @tag or @branch
+wwft market add git+ssh://git@github.com/someone/wwft-market-de
+wwft market remove de        # also takes every id the package registers out of your markets
 ```
 
-It uses uv when present, else pip, in wwft's own environment. Restart a running server afterwards.
+It uses uv when present, else pip, in wwft's own environment, and keeps wwft at its installed version.
+Restart a running server afterwards.
 
 ### Writing a market pack
 

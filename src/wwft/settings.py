@@ -159,8 +159,9 @@ RATES_HOW = "write the date and the units per euro, e.g. 2026-12-16 CHF=0.93, US
 
 
 def _rates(text: str) -> dict[str, Any]:
-    as_of, _, pairs = text.strip().partition(" ")
-    return {"as_of": as_of, "per_eur": _pairs(RATES_HOW)(pairs)}
+    as_of, *pairs = text.split(maxsplit=1) or [""]
+    per_eur = _pairs(RATES_HOW)(" ".join(pairs))
+    return {"as_of": as_of, "per_eur": {currency.upper(): rate for currency, rate in per_eur.items()}}
 
 
 def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:
@@ -616,6 +617,7 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
     if name == "ranking.embedding_model" and clean != embeddings.OFF:
         _check_model(clean)
     if name == "markets":
+        clean = list(dict.fromkeys(clean))
         try:
             load_packs(clean)
         except PackError as exc:

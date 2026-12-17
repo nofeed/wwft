@@ -47,7 +47,9 @@ from wwft.settings import (
 )
 from wwft.sources import installed_infos
 
-ALWAYS_ALLOWED = frozenset({"setup", "update_preferences", "undo_change", "status"})
+ALWAYS_ALLOWED = frozenset(
+    {"setup", "update_preferences", "undo_change", "status", "list_markets", "set_markets"}
+)
 SETUP_REQUIRED = "wwft is not set up yet: run `wwft init` in a terminal, or call the `setup` tool."
 CLAIM_INSTRUCTIONS = (
     "Read resume_text and call setup again with the same resume and `claims`: one per setting the resume "

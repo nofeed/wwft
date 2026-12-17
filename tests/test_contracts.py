@@ -135,7 +135,9 @@ def test_every_setting_is_declared_once_with_a_description_and_a_valid_default()
 
 
 async def test_every_tool_is_gated_or_on_the_exemption_list():
-    assert {"setup", "update_preferences", "undo_change", "status"} == ALWAYS_ALLOWED
+    assert {
+        "setup", "update_preferences", "undo_change", "status", "list_markets", "set_markets",
+    } == ALWAYS_ALLOWED  # fmt: skip
     async with Client(build_server()) as client:
         tools = {tool.name for tool in (await client.list_tools()).tools}
         assert tools > ALWAYS_ALLOWED
