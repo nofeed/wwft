@@ -84,7 +84,9 @@ _CHANGES: dict[ReasonCode, Message] = {
 
 
 def record_run(conn: sqlite3.Connection, search: str | None, set_aside: list[ResultRow]) -> None:
+    """Only the latest run per saved search (or of unsaved searches) is kept; older rows go with their run."""
     with conn:
+        conn.execute("DELETE FROM filter_runs WHERE search IS ?", (search,))
         run = inserted_id(
             conn.execute("INSERT INTO filter_runs (search, ran_at) VALUES (?, ?)", (search, now()))
         )

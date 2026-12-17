@@ -87,6 +87,14 @@ async def test_the_latest_run_is_listed_or_the_latest_run_of_a_saved_search(read
     assert _listed(ready, "daily")["search"] == "daily"
     with pytest.raises(LayerError, match="search:nope"):
         _listed(ready, "nope")
+    with respx.mock:
+        mock_sources(respx.mock)
+        await run_saved_search(ready, "daily", only_new=False)
+    await _search(ready)
+    runs = ready.conn.execute("SELECT search FROM filter_runs ORDER BY id").fetchall()
+    assert [run["search"] for run in runs] == ["daily", None]  # only the latest run per key is kept
+    kept = {row["run"] for row in ready.conn.execute("SELECT run FROM filter_results")}
+    assert kept <= {run["id"] for run in ready.conn.execute("SELECT id FROM filter_runs")}
     delete_saved_search(ready, "daily")
     assert ready.conn.execute("SELECT count(*) FROM filter_runs WHERE search = 'daily'").fetchone()[0] == 0
 
