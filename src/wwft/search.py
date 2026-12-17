@@ -12,11 +12,11 @@ from typing import Any, get_args
 
 import httpx
 
-from wwft import config, jobs, lists, pipeline, verify
+from wwft import config, filtered, jobs, lists, pipeline, verify
 from wwft.budget import RecordingClient, last_fetch, latest_fetch, open_http, record_fetch, source_budget
 from wwft.claims import normalize
 from wwft.companies import legal_forms
-from wwft.contracts import ResultRow, SearchFilters
+from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.db import now, pop_notices
 from wwft.eligibility import Places, hiring_places, region_verdict
 from wwft.employers import Employer, ats_listings, employer_stage
@@ -337,8 +337,8 @@ class Judge:
     rules: Rules
     respect_regions: bool = True  # off: a restricted region is shown, still flagged when unrecognised
 
-    def verdict(self, job: dict[str, Any]) -> tuple[Message | None, list[Message]]:
-        """(reason it is set aside, or None) and the flags it is shown with."""
+    def verdict(self, job: dict[str, Any]) -> tuple[list[Message], list[Message]]:
+        """Every reason it is set aside, the deciding one first, and the flags it is shown with."""
         flags: list[Message] = []
         if job["disagree"]:
             fields = ", ".join(job["disagree"])
@@ -358,11 +358,7 @@ class Judge:
             self._compliance,
             self._implied_language,
         )
-        for check in checks:
-            reason = check(job, flags)
-            if reason:
-                return reason, flags
-        return None, flags
+        return [reason for check in checks if (reason := check(job, flags))], flags
 
     def _region(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if job["remote"] != "remote" or not self.work_rights:
@@ -738,9 +734,8 @@ stage("verify")(verify.verify_stage)
 @stage("filters")
 async def _filters(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
     for candidate in candidates:
-        if candidate.set_aside:  # an earlier stage's verdict stands
-            continue
-        candidate.set_aside, flags = ctx.judge.verdict(candidate.job)
+        reasons, flags = ctx.judge.verdict(candidate.job)
+        candidate.set_aside.extend(reasons)
         candidate.flags.extend(flags)
         candidate.flags.sort(key=lambda flag: flag.code != _PAYS)  # the stronger flag leads (finding 19)
     return candidates
@@ -752,14 +747,24 @@ stage("score")(score_stage)
 @stage("present")
 async def _present(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
     names = {name: info.name for name, info in ctx.sources.items()}
-    for c in candidates:  # Candidate.row is what search_jobs returns, and only this stage builds it
-        if not c.set_aside:
-            c.row = ResultRow(**_row(c.job, c.flags, ctx.sources, names), **c.score)
+    # Candidate.row is what search_jobs or list_filtered returns, and only this stage builds it.
+    for c in candidates:
+        c.row = ResultRow(**_row(c.job, c.flags, ctx.sources, names), **c.score)
+        if c.set_aside:  # every reason, each with its explanation and quote
+            c.row.set_aside = [
+                SetAside(
+                    code=ReasonCode(m.code.removeprefix("job.")), explanation=m.general(), evidence=m.quote
+                )
+                for m in c.set_aside
+            ]
     return candidates
 
 
-async def run_search(store: Store, requested: SearchFilters) -> tuple[SearchFilters, dict[str, Any]]:
-    """Every result of a new search, before paging, with the filters as applied."""
+async def run_search(
+    store: Store, requested: SearchFilters, search: str | None
+) -> tuple[SearchFilters, dict[str, Any]]:
+    """Every result of a new search (of the saved search named, if any), before paging, with the filters as
+    applied; the jobs it set aside are kept for list_filtered."""
     packs = _markets_or_ask(store)
     families = all_families(packs)
     _check_families(requested, families)
@@ -774,7 +779,9 @@ async def run_search(store: Store, requested: SearchFilters) -> tuple[SearchFilt
     queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
     ctx = PipelineContext(store, filters, ids, _judge(store, filters, packs, queried), families, infos)
     candidates = await pipeline.run(ctx)
-    kept = [c.row.output() for c in candidates if c.row]
+    rows = [(c.row, c.set_aside) for c in candidates if c.row]
+    filtered.record_run(store.conn, search, [row for row, aside in rows if aside])
+    kept = [row.output() for row, aside in rows if not aside]
     body = {
         "jobs": kept,
         "set_aside": _summary(set_aside_counts(candidates)),
@@ -796,7 +803,7 @@ async def search_jobs(store: Store, requested: SearchFilters) -> dict[str, Any]:
         if requested.cursor:
             search_id, start, body = _load_page(store, requested.cursor)
             return _page(search_id, start, requested.limit, body)
-        return first_page(store, *await run_search(store, requested))
+        return first_page(store, *await run_search(store, requested, None))
 
 
 async def scored(store: Store, ids: set[int]) -> list[Candidate]:
@@ -822,5 +829,5 @@ async def match_job(store: Store, job_id: int) -> dict[str, Any]:
         "company": candidate.job["company"],
         **candidate.score,
         "red_flags": [flag.render() for flag in candidate.flags],
-        "set_aside": candidate.set_aside.render() if candidate.set_aside else None,
+        "set_aside": candidate.set_aside[0].render() if candidate.set_aside else None,
     }

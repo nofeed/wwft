@@ -1,10 +1,11 @@
 """Models and codes every lane shares. A new reason code is added to ReasonCode by PR, nowhere else."""
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
+from wwft.messages import t
 from wwft.settings import Remote, ShownVerification
 
 
@@ -35,6 +36,7 @@ class ReasonCode(StrEnum):
     CLOSED = "closed"  # E
     BELOW_MIN_VERIFICATION = "below_min_verification"  # E
     RESERVED_CATEGORY = "reserved_category"  # F: only when the profile says no
+    EVERGREEN = "evergreen"  # F: with filters.hide_evergreen on; else a flag
     # Set aside by the core search before the lanes land.
     NO_QUERY_MATCH = "no_query_match"
     OTHER_FAMILY = "other_family"
@@ -59,7 +61,6 @@ class ReasonCode(StrEnum):
     PAY_NOT_COMPARED = "pay_not_compared"  # F: net, hourly without hours, monthly without payments, no basis
     BELOW_FLOOR_AT_ENTRY = "below_floor_at_entry"  # F: the lower end is below the floor, the upper is not
     RESERVED_CATEGORY_UNKNOWN = "reserved_category_unknown"  # F
-    EVERGREEN = "evergreen"  # F: set aside only with filters.hide_evergreen on
     ITALIAN_LIKELY_REQUIRED = "italian_likely_required"  # F
     MAY_NOT_COMPLY = "may_not_comply"  # F
     ASKS_CANDIDATE_TO_PAY = "asks_candidate_to_pay"  # F
@@ -68,8 +69,27 @@ class ReasonCode(StrEnum):
     PRACTICAL_REQUIREMENT = "practical_requirement"  # F: a driving licence, shifts, a certificate (T15)
 
 
+_CODES = list(ReasonCode)
+SET_ASIDE_CODES = frozenset(_CODES[: _CODES.index(ReasonCode.AD_LANGUAGE_FOREIGN)])  # the codes above "Flags"
+
+
+def _set_aside_code(code: ReasonCode) -> ReasonCode:
+    if code not in SET_ASIDE_CODES:
+        raise ValueError(
+            t(
+                "contracts.flag_code",
+                "{reason} is a flag, never a reason a job is set aside",
+                reason=code.value,
+            )
+        )
+    return code
+
+
+SetAsideCode = Annotated[ReasonCode, AfterValidator(_set_aside_code)]
+
+
 class SetAside(BaseModel):
-    code: ReasonCode
+    code: SetAsideCode
     explanation: str
     evidence: str | None = None
 

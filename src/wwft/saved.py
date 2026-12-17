@@ -93,7 +93,7 @@ async def run_saved_search(store: Store, name: str, only_new: bool) -> dict[str,
     saved = store.conn.execute("SELECT filters FROM saved_searches WHERE name = ?", (name,)).fetchone()
     requested = SearchFilters.model_validate_json(saved["filters"])
     with using(layers_for(store.conn, requested.profile, name)):
-        filters, body = await run_search(store, requested)
+        filters, body = await run_search(store, requested, name)
         if only_new:
             seen = _seen(store.conn, name)
             unseen = [job for job in body["jobs"] if job["id"] not in seen]
