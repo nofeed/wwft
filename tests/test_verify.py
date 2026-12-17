@@ -86,7 +86,7 @@ async def _checked(store, link=JOB_PAGE):
 async def test_the_page_check_reads_the_employers_own_page(in_italy, response, category, said):
     route = respx.get(JOB_PAGE).mock(return_value=response)
     shown, explained = await _checked(in_italy)
-    assert (shown.job["verification"].label(), shown.set_aside) == (category, None)
+    assert (shown.job["verification"].label(), shown.set_aside) == (category, [])
     assert said in explained and route.call_count == 1
     assert explained.startswith("Employer Bottega Rossi confirmed: the ad links to its domain")
 
@@ -106,7 +106,7 @@ async def test_the_page_check_reads_the_employers_own_page(in_italy, response, c
 async def test_a_page_gone_or_saying_closed_sets_the_job_aside(in_italy, response, said):
     respx.get(JOB_PAGE).mock(return_value=response)
     closed, explained = await _checked(in_italy)
-    assert closed.set_aside.render() == "closed"
+    assert closed.set_aside[0].render() == "closed"
     assert said in explained and "ask to see it anyway" in explained
 
 
@@ -115,7 +115,7 @@ async def test_a_redirect_on_the_employers_site_to_a_page_without_the_job_means_
     respx.get(JOB_PAGE).respond(302, headers={"Location": "/lavora-con-noi"})
     respx.get(f"{SITE}/lavora-con-noi").respond(200, html=_page("careers"))
     closed, explained = await _checked(in_italy)
-    assert closed.set_aside.render() == "closed"
+    assert closed.set_aside[0].render() == "closed"
     assert f"sends you to {SITE}/lavora-con-noi, a page without the job" in explained
 
 
@@ -135,7 +135,7 @@ async def test_a_page_on_another_site_neither_closes_nor_verifies_the_job(in_ita
     respx.get(JOB_PAGE).respond(302, headers={"Location": "https://jobs.example.org/x"})
     respx.get("https://jobs.example.org/x").respond(200, html=_page(page))
     shown, explained = await _checked(in_italy)
-    assert (shown.set_aside, shown.job["verification"].category) == (None, "unverifiable")
+    assert (shown.set_aside, shown.job["verification"].category) == ([], "unverifiable")
     assert "Page https://jobs.example.org/x is not the employer's own page." in explained
 
 
@@ -160,7 +160,7 @@ async def test_a_redirect_from_www_to_the_bare_host_without_the_job_means_closed
     respx.get(JOB_PAGE).respond(302, headers={"Location": "https://bottegarossi.it/lavora-con-noi"})
     respx.get("https://bottegarossi.it/lavora-con-noi").respond(200, html=_page("careers"))
     closed, _ = await _checked(in_italy)
-    assert closed.set_aside.render() == "closed"
+    assert closed.set_aside[0].render() == "closed"
 
 
 @respx.mock  # no route: the host name can't even be encoded, so nothing is sent
@@ -397,7 +397,7 @@ def _off_the_boards_latest_fetch(store):
 async def test_a_job_its_board_no_longer_lists_is_closed(in_italy):
     job_id, _ = _off_the_boards_latest_fetch(in_italy)
     (closed,) = await _verify(in_italy, job_id)
-    assert closed.set_aside.render() == "closed"
+    assert closed.set_aside[0].render() == "closed"
     assert "Greenhouse board bottegarossi no longer lists it." in _explained(closed)
 
 
@@ -477,9 +477,12 @@ async def test_unchecked_jobs_are_shown_under_any_minimum(in_italy):
     respx.get(JOB_PAGE).mock(return_value=httpx.Response(200, html=_page("javascript")))
     weak = _found(in_italy, f"Candidati su {JOB_PAGE}")
     unchecked = _found(in_italy, "Nessun link.", source_id="2", title="Magazziniere")
-    assert [c.set_aside for c in await _verify(in_italy, weak, unchecked)] == [None, None]
+    assert [c.set_aside for c in await _verify(in_italy, weak, unchecked)] == [[], []]
     aside = await _verify(in_italy, weak, unchecked, min_verification="likely_open")
-    assert [c.set_aside and c.set_aside.render() for c in aside] == ["below your minimum verification", None]
+    assert [c.set_aside[0].render() if c.set_aside else None for c in aside] == [
+        "below your minimum verification",
+        None,
+    ]
     set_setting(in_italy, "min_verification", "verified_page", "user")
     assert all(c.set_aside for c in await _verify(in_italy, weak))
 
@@ -488,7 +491,7 @@ async def test_unchecked_jobs_are_shown_under_any_minimum(in_italy):
 async def test_a_job_long_past_is_probably_closed(in_italy):
     old = _found(in_italy, "Nessun link.", posted_at=date.today() - timedelta(days=100))
     (shown,) = await _verify(in_italy, old)
-    assert shown.set_aside.render() == "probably closed"
+    assert shown.set_aside[0].render() == "probably closed"
     assert "is long past" in _explained(shown) and "ask to see it anyway" in _explained(shown)
 
 

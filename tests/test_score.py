@@ -411,7 +411,7 @@ async def test_match_job_explains_flags_and_why_it_would_be_set_aside(rails):
     set_setting(store, "role_families", ["frontend"], "user")
     found = await match_job(store, rails_id)
     assert found["set_aside"] == "other role family"
-    assert isinstance(found["score"], int) and found["red_flags"] == []
+    assert isinstance(found["score"], int) and found["red_flags"] == ["Italian likely required, not stated"]
     with pytest.raises(SettingError, match="no job with id 999"):
         await match_job(store, 999)
 
@@ -427,11 +427,11 @@ def _context(store, filters):
 async def test_the_stage_ranks_by_score_and_sets_aside_below_min_match(ready):
     set_setting(ready, "skills", ["ruby", "postgresql"], "user")
     candidates = [_candidate(1, "Go, Java."), _candidate(2, "Ruby, PostgreSQL."), _candidate(3, "Ruby, Go.")]
-    other = Candidate(_job("Ruby.", job_id=4), set_aside=Message.of("job.duplicate", "duplicate"))
+    other = Candidate(_job("Ruby.", job_id=4), set_aside=[Message.of("job.duplicate", "duplicate")])
     ctx = _context(ready, SearchFilters(min_match=40))
     out = await scoring.score_stage([*candidates, other], ctx)
     assert [c.job["id"] for c in out] == [2, 3, 1, 4]
-    assert out[2].set_aside == Message.of("job.below_match_threshold", "match below {floor}", floor=40)
+    assert out[2].set_aside == [Message.of("job.below_match_threshold", "match below {floor}", floor=40)]
     assert out[2].score["score"] < 40 <= out[1].score["score"]
     assert out[3].score  # a job set aside earlier is scored too, for match_job and list_filtered
     assert ctx.ranking == {"model": "off", "semantic": "off", "weights": "ranking.weights.remote"}

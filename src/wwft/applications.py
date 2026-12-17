@@ -278,8 +278,10 @@ def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
         )
         twin = next((other for other in group if history.similar_titles(other["title"], job["title"])), None)
         if twin:
-            candidate.set_aside = Message.of(
-                "job.duplicate", "duplicate of job {id}: {title}", id=twin["id"], title=twin["title"]
+            candidate.set_aside.append(
+                Message.of(
+                    "job.duplicate", "duplicate of job {id}: {title}", id=twin["id"], title=twin["title"]
+                )
             )
         else:
             group.append(job)

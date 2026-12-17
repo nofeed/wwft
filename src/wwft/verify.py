@@ -552,7 +552,8 @@ async def verify_stage(candidates: list[Candidate], ctx: PipelineContext) -> lis
     minimum = ctx.filters.min_verification or current(conn, "min_verification")
     for c in shown:
         c.job["verification"] = found.get(c.job["id"])
-        c.set_aside = _verdict(c.job["verification"], minimum)
+        if verdict := _verdict(c.job["verification"], minimum):
+            c.set_aside.append(verdict)
     if ctx.filters.sort == "date":
         shown.sort(key=lambda c: jobs.age_day(c.job), reverse=True)
     return sorted(shown, key=_group) + earlier

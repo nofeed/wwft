@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 
 @dataclass
 class Candidate:
-    # A stage never clears another stage's set_aside, and only extends flags.
+    # Stages only extend set_aside (the deciding reason first, then any other) and flags.
     job: dict[str, Any]
     flags: list[Message] = field(default_factory=list)
-    set_aside: Message | None = None
+    set_aside: list[Message] = field(default_factory=list)
     score: dict[str, Any] = field(default_factory=dict)
     row: ResultRow | None = None
 
@@ -72,4 +72,5 @@ async def run(ctx: PipelineContext, names: tuple[str, ...] = STAGE_ORDER) -> lis
 
 
 def set_aside_counts(candidates: list[Candidate]) -> Counter[Message]:
-    return Counter(c.set_aside for c in candidates if c.set_aside)
+    """Jobs per deciding reason."""
+    return Counter(c.set_aside[0] for c in candidates if c.set_aside)

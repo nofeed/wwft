@@ -210,7 +210,7 @@ async def test_a_search_sets_a_job_aside_only_for_the_stack_asked_of_the_candida
     monkeypatch.setitem(pipeline.STAGES, "present", present)
     await search_jobs(in_italy, SearchFilters(sources=["fake"]))
     [candidate] = seen
-    assert (candidate.set_aside.render() if candidate.set_aside else None) == reason
+    assert (candidate.set_aside[0].render() if candidate.set_aside else None) == reason
 
 
 def test_editing_the_taxonomy_or_a_pack_invalidates_stored_extractions(store, monkeypatch):

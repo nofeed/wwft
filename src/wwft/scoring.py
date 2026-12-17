@@ -107,5 +107,5 @@ async def score_stage(candidates: list[Candidate], ctx: PipelineContext) -> list
     floor = ctx.filters.min_match
     for c in passed:
         if floor is not None and c.score["score"] < floor:
-            c.set_aside = Message.of("job.below_match_threshold", "match below {floor}", floor=floor)
+            c.set_aside.append(Message.of("job.below_match_threshold", "match below {floor}", floor=floor))
     return [c for c in passed if not c.set_aside] + [c for c in candidates if c.set_aside]
