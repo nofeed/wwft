@@ -34,3 +34,14 @@ Ti piacerebbe")
 - skills: []
 - spoken_languages: [{"language": "English", "level": null, "required": "required", "quote": "Fluency in English and Spanish, Portuguese is a plus"}, {"language": "Spanish", "level": null, "required": "required", "quote": "Fluency in English and Spanish, Portuguese is a plus"}, {"language": "Portuguese", "level": null, "required": "optional", "quote": "Portuguese is a plus"}]
 - sources_disagree: []
+
+# Spot check: 6 listings added in T11
+
+Checked by the owner on 17 Dec; every label was OK as written.
+
+- workable-F4FE3705CF: pay is a variable `freelance_fee`; Ali Lavoro is the employer.
+- workable-DAA683873B: seasonal only; training new team members counts as senior.
+- workable-4B69948D6B: the fixed range, with the MBO on top.
+- workable-CB6B4842D2: remote or office is remote.
+- workable-AB9A3E898D: Ali Professional hires for itself (employer, no agency).
+- greenhouse-8397314-cut: both languages are optional.

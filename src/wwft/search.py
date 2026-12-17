@@ -23,7 +23,7 @@ from wwft.employers import Employer, ats_listings, employer_stage
 from wwft.extraction.models import Practical
 from wwft.extraction.salary import pay_country
 from wwft.extraction.stage import extract_stage
-from wwft.hard_filters import Rules, main_stack, named
+from wwft.hard_filters import Rules, main_stack, measured_or_flag, named
 from wwft.languages import LANGUAGES
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
@@ -44,7 +44,7 @@ from wwft.packs import (
     with_subfamilies,
 )
 from wwft.pipeline import STAGE_ORDER, Candidate, PipelineContext, set_aside_counts, stage
-from wwft.rank import ACCEPTED_WORK_MODES, Commute
+from wwft.rank import ACCEPTED_WORK_MODES, Commute, mode_acts
 from wwft.scoring import commute, score_stage
 from wwft.settings import (
     SETTINGS,
@@ -356,7 +356,6 @@ class Judge:
             self._reserved,
             self._practical,
             self._compliance,
-            self._evergreen,
             self._implied_language,
         )
         return [reason for check in checks if (reason := check(job, flags))], flags
@@ -430,8 +429,10 @@ class Judge:
         if job["remote"] == "unknown":
             flags.append(Message.of("job.work_mode_unknown", "work mode not stated"))
             return None
-        modes = " or ".join(sorted(accepted))
-        return None if job["remote"] in accepted else Message.of("job.work_mode", "not {modes}", modes=modes)
+        if job["remote"] in accepted:
+            return None
+        reason = Message.of("job.work_mode", "not {modes}", modes=" or ".join(sorted(accepted)))
+        return measured_or_flag(reason, mode_acts(job), flags)
 
     def _location(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if not self.filters.locations or job["remote"] == "remote":
@@ -491,13 +492,6 @@ class Judge:
                 if f"job.{issue.value}" == _PAYS
                 else Message.of("job.may_not_comply", "may not comply with employment law", issue.quote)
             )
-        return None
-
-    def _evergreen(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
-        """Flag only (R2) until measured; then filters.hide_evergreen sets it aside."""
-        found = job["extraction"].evergreen
-        if found:
-            flags.append(Message.of("job.evergreen", "open application, not a specific vacancy", found.quote))
         return None
 
     def _implied_language(self, job: dict[str, Any], flags: list[Message]) -> Message | None:

@@ -951,7 +951,7 @@
     "count_words": ["un", "una", "uno", "due", "tre", "quattro", "cinque", "alcuni"],
     "day_words": ["giorno", "giorni", "giornata", "giornate", "gg"],
     "out_of": ["su 5", "su cinque"],
-    "share_words": ["parziale", "parzialmente"]
+    "share_words": ["parziale", "parzialmente", "prevalentemente"]
   },
   "companies": [
     {

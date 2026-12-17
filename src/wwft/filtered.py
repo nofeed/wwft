@@ -72,6 +72,7 @@ _CHANGES: dict[ReasonCode, Message] = {
     ReasonCode.RESERVED_CATEGORY: Message.of(
         "filtered.change_reserved_category", "Check protected_category, in a terminal (wwft set)."
     ),
+    ReasonCode.EVERGREEN: Message.of("filtered.change_evergreen", "Turn off filters.hide_evergreen."),
     ReasonCode.NO_QUERY_MATCH: Message.of("filtered.change_no_query_match", "Change the query."),
     ReasonCode.OTHER_FAMILY: Message.of("filtered.change_other_family", "Add the family to role_families."),
     ReasonCode.NEEDS_STACK: Message.of(
