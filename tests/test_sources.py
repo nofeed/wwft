@@ -22,7 +22,9 @@ from wwft.sources.conformance import ConformanceError, check_adapter, metadata_p
 
 
 def test_built_in_adapters_are_registered():
-    assert set(discover_sources()) == {"adzuna", "arbeitnow", "greenhouse", "lever", "remotive", "workable"}
+    assert set(discover_sources()) == {
+        "adzuna", "arbeitnow", "greenhouse", "jooble", "lever", "remotive", "workable",
+    }  # fmt: skip
 
 
 def test_built_ins_know_their_origin_and_version():
