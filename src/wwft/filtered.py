@@ -4,7 +4,9 @@ import json
 import sqlite3
 from typing import Any
 
-from wwft.contracts import ReasonCode, ResultRow
+from pydantic import BaseModel, Field
+
+from wwft.contracts import ReasonCode, ResultRow, SetAsideCode
 from wwft.db import inserted_id, now
 from wwft.layers import check_layer
 from wwft.messages import Message, t
@@ -115,31 +117,35 @@ def _entry(row: dict[str, Any]) -> dict[str, Any]:
     return entry | ({"verification_explanation": row["verification_explanation"]} if checked else {})
 
 
-def list_filtered(
-    conn: sqlite3.Connection,
-    search: str | None,
-    reason: ReasonCode | None,
-    show_anyway: list[int],
-    limit: int,
-) -> dict[str, Any]:
+class FilteredQuery(BaseModel):
+    saved_search: str | None = None  # default: the latest search, saved or not
+    reason: SetAsideCode | None = None
+    show_anyway: list[int] = Field(default_factory=list)
+    limit: int = Field(default=20, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+
+
+def list_filtered(conn: sqlite3.Connection, query: FilteredQuery) -> dict[str, Any]:
     """The latest run's set-aside jobs, best score first; those in show_anyway as the full result row."""
-    run = _latest_run(conn, search)
+    run = _latest_run(conn, query.saved_search)
     found = conn.execute("SELECT row FROM filter_results WHERE run = ?", (run["id"],))
     rows = sorted((json.loads(r["row"]) for r in found), key=lambda row: row.get("score") or 0, reverse=True)
-    missing = set(show_anyway) - {row["id"] for row in rows}
+    missing = set(query.show_anyway) - {row["id"] for row in rows}
     if missing:
         message = "not set aside by that search: {ids}"
         raise SettingError(t("filtered.not_set_aside", message, ids=", ".join(map(str, sorted(missing)))))
     listed = [
         row
         for row in rows
-        if row["id"] not in show_anyway
-        and (reason is None or reason in {a["code"] for a in row["set_aside"]})
+        if row["id"] not in query.show_anyway
+        and (query.reason is None or query.reason in {a["code"] for a in row["set_aside"]})
     ]
+    end = query.offset + query.limit
     return {
         "search": run["search"],
         "ran_at": run["ran_at"],
         "total": len(listed),
-        "jobs": [_entry(row) for row in listed[:limit]],
-        "shown_anyway": [row for row in rows if row["id"] in show_anyway],
+        "jobs": [_entry(row) for row in listed[query.offset : end]],
+        "next_offset": end if end < len(listed) else None,
+        "shown_anyway": [row for row in rows if row["id"] in query.show_anyway],
     }

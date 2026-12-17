@@ -1,14 +1,18 @@
 import pytest
 import respx
 from mcp import Client
+from pydantic import ValidationError
+from support.rules import judge
 from support.source_mocks import mock_sources
 from support.stored import store_job
 
 from wwft import lists
-from wwft.contracts import ReasonCode, ResultRow
-from wwft.filtered import _CHANGES, list_filtered, record_run
+from wwft.contracts import SET_ASIDE_CODES, ReasonCode, ResultRow
+from wwft.extraction.models import Extraction
+from wwft.filtered import _CHANGES, FilteredQuery, list_filtered, record_run
 from wwft.layers import LayerError
 from wwft.lists import ListChange
+from wwft.packs import all_families, load_packs
 from wwft.saved import delete_saved_search, run_saved_search, save_search
 from wwft.search import SearchFilters, search_jobs
 from wwft.server import build_server
@@ -23,8 +27,8 @@ async def _search(store, **filters):
         return await search_jobs(store, SearchFilters(limit=100, **filters))
 
 
-def _listed(store, search=None, reason=None, show_anyway=(), limit=100):
-    return list_filtered(store.conn, search, reason, list(show_anyway), limit)
+def _listed(store, saved_search=None, limit=100, **query):
+    return list_filtered(store.conn, FilteredQuery(saved_search=saved_search, limit=limit, **query))
 
 
 def _epsilon(listed):
@@ -59,6 +63,46 @@ async def test_a_job_set_aside_for_several_reasons_lists_them_all_the_deciding_o
     job = _epsilon(_listed(ready))
     assert [aside["code"] for aside in job["set_aside"]] == ["blacklisted", "outside_locations"]
     assert [job["id"] for job in _listed(ready, reason=ReasonCode.BLACKLISTED)["jobs"]] == [job["id"]]
+    behind = _listed(ready, reason=ReasonCode.OUTSIDE_LOCATIONS)  # not the deciding reason
+    assert job["id"] in {found["id"] for found in behind["jobs"]}
+    assert behind["total"] == len(behind["jobs"]) < _listed(ready)["total"]
+
+
+def test_one_verdict_lists_its_reasons_in_check_order():
+    families = all_families(load_packs(["it"]))
+    filters = SearchFilters(role_families=["frontend"], locations=["Roma"])
+    job = {"id": 1, "title": "Senior Backend Engineer", "remote": "onsite", "location": "Milano",
+           "disagree": [], "listings": [], "salary_min": None, "salary_max": None, "description": "x",
+           "extraction": Extraction()}  # fmt: skip
+    reasons, _ = judge(filters, families=families).verdict(job)
+    assert [reason.code for reason in reasons] == ["job.other_family", "job.outside_locations"]
+
+
+async def test_a_quoted_reason_keeps_the_ads_words_apart_from_its_explanation(ready):
+    await _search(ready)
+    (job,) = _listed(ready, reason=ReasonCode.REGION_RESTRICTED)["jobs"]
+    assert job["set_aside"][0] == {
+        "code": "region_restricted",
+        "explanation": "region restricted",
+        "evidence": "USA Only",
+        "what_would_change": _CHANGES[ReasonCode.REGION_RESTRICTED].render(),
+    }
+
+
+async def test_offset_and_limit_page_the_list(ready):
+    await _search(ready, query="nothing matches this")
+    total = _listed(ready)["total"]
+    first = _listed(ready, limit=1)
+    assert (len(first["jobs"]), first["total"], first["next_offset"]) == (1, total, 1)
+    second = _listed(ready, limit=1, offset=1)
+    assert second["jobs"] != first["jobs"]
+    last = _listed(ready, limit=1, offset=total - 1)
+    assert len(last["jobs"]) == 1 and last["next_offset"] is None
+
+
+def test_a_flag_code_is_no_reason_to_list_by():
+    with pytest.raises(ValidationError, match="whitelisted is a flag"):
+        FilteredQuery(reason="whitelisted")
 
 
 async def test_show_it_anyway_returns_the_full_row_for_that_answer_only(ready):
@@ -87,12 +131,13 @@ async def test_the_latest_run_is_listed_or_the_latest_run_of_a_saved_search(read
     assert _listed(ready, "daily")["search"] == "daily"
     with pytest.raises(LayerError, match="search:nope"):
         _listed(ready, "nope")
+    await _search(ready)
     with respx.mock:
         mock_sources(respx.mock)
         await run_saved_search(ready, "daily", only_new=False)
-    await _search(ready)
+    assert _listed(ready)["search"] == "daily"  # the latest run, saved or not
     runs = ready.conn.execute("SELECT search FROM filter_runs ORDER BY id").fetchall()
-    assert [run["search"] for run in runs] == ["daily", None]  # only the latest run per key is kept
+    assert [run["search"] for run in runs] == [None, "daily"]  # only the latest run per key is kept
     kept = {row["run"] for row in ready.conn.execute("SELECT run FROM filter_results")}
     assert kept <= {run["id"] for run in ready.conn.execute("SELECT id FROM filter_runs")}
     delete_saved_search(ready, "daily")
@@ -117,15 +162,19 @@ def test_a_checked_job_shows_its_verification_and_every_set_aside_code_says_what
     (job,) = _listed(ready)["jobs"]
     assert job["verification_explanation"] == "Gone from its board."
     assert job["set_aside"][0]["what_would_change"] == "If you know it is still open, show it anyway."
-    codes = list(ReasonCode)
-    assert set(_CHANGES) == set(codes[: codes.index(ReasonCode.TOO_OLD) + 1])
+    assert set(_CHANGES) == SET_ASIDE_CODES
+    with pytest.raises(ValidationError, match="is a flag"):
+        ResultRow.model_validate(
+            row.model_dump() | {"set_aside": [{"code": "evergreen", "explanation": "x"}]}
+        )
 
 
 async def test_the_list_filtered_tool(ready):
     lists.update_list(ready, EPSILON)
     await _search(ready)
     async with Client(build_server()) as client:
-        found = await client.call_tool("list_filtered", {"reason": "blacklisted"})
+        found = await client.call_tool("list_filtered", {"query": {"reason": "blacklisted"}})
         assert [job["company"] for job in found.structured_content["jobs"]] == ["Epsilon"]
-        assert (await client.call_tool("list_filtered", {"saved_search": "nope"})).is_error
-        assert (await client.call_tool("list_filtered", {"limit": 0})).is_error
+        assert (await client.call_tool("list_filtered", {"query": {"saved_search": "nope"}})).is_error
+        assert (await client.call_tool("list_filtered", {"query": {"limit": 0}})).is_error
+        assert (await client.call_tool("list_filtered", {"query": {"reason": "evergreen"}})).is_error

@@ -47,6 +47,7 @@ async def pass_through(candidates: list[Candidate], ctx: PipelineContext) -> lis
 
 
 # To extend a core stage, wrap it: `STAGES[name] = wrapper(STAGES[name])`, after the core one is registered.
+# A wrapper sets a job aside only with a C0 code from contracts.SET_ASIDE_CODES (`job.<code>`).
 STAGES: dict[str, Stage] = dict.fromkeys(STAGE_ORDER, pass_through)
 
 

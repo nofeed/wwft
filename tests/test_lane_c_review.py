@@ -90,6 +90,19 @@ async def test_the_lists_stage_adds_its_reason_after_another_stages(store):
     assert [reason.code for reason in kept.set_aside] == ["job.too_old", "job.blacklisted"]
 
 
+async def test_a_job_set_aside_earlier_is_marked_duplicate_but_never_kept_as_the_original(store):
+    ctx = PipelineContext(store, SearchFilters(), set(), None, [], {})  # type: ignore[arg-type]
+    old = [lists.Message.of("job.too_old", "old")]
+    first, second = (Candidate(_resolved(store, _job(n, title="Rails Developer"))) for n in (1, 2))
+    second.set_aside = list(old)
+    await lists.apply_lists([first, second], ctx)
+    assert [m.code for m in second.set_aside] == ["job.too_old", "job.duplicate"]
+    first, second = (Candidate(_resolved(store, _job(n, title="Rails Developer"))) for n in (1, 2))
+    first.set_aside = list(old)
+    await lists.apply_lists([first, second], ctx)
+    assert second.set_aside == []
+
+
 async def test_simple_duplicates_need_the_same_company_and_city(store):
     jobs = [
         _job(1, title="Rails Developer"),

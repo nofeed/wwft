@@ -5,19 +5,19 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
-from pydantic import Field
 
 from wwft import __version__, applications, employers, filtered, history, jobs, learning, lists, saved, verify
 from wwft.applications import Status, TrackApplication
 from wwft.claims import Claim
-from wwft.contracts import ReasonCode, SearchFilters
+from wwft.contracts import SearchFilters
 from wwft.employers import Corrected, Resolver
+from wwft.filtered import FilteredQuery
 from wwft.layers import GLOBAL, field_key
 from wwft.learning import Refusal
 from wwft.lists import ListChange
@@ -159,19 +159,13 @@ async def search_jobs(filters: SearchFilters | None = None) -> dict[str, Any]:
         return await run_search(store, filters or SearchFilters())
 
 
-def list_filtered(
-    saved_search: str | None = None,
-    reason: ReasonCode | None = None,
-    show_anyway: list[int] | None = None,
-    limit: Annotated[int, Field(ge=1, le=100)] = 20,
-) -> dict[str, Any]:
+def list_filtered(query: FilteredQuery | None = None) -> dict[str, Any]:
     """The jobs the latest search (or the latest run of saved_search) set aside, best score first: each with
     every reason, the deciding one first, its explanation, the ad's own words when a reason quotes them, and
-    what would change it. `reason` keeps the jobs with that reason. To show it anyway, pass its id in
-    show_anyway: the job comes back in full in `shown_anyway`, for this answer only; nothing is saved."""
-    return in_store(
-        lambda store: filtered.list_filtered(store.conn, saved_search, reason, show_anyway or [], limit)
-    )
+    what would change it. Only the latest run is kept, so there is no `since`. `reason` keeps the jobs with
+    that set-aside reason; `offset` and `limit` page them (`next_offset`). To show a job anyway, pass its id
+    in show_anyway: it comes back in full in `shown_anyway`, for this answer only; nothing is saved."""
+    return in_store(lambda store: filtered.list_filtered(store.conn, query or FilteredQuery()))
 
 
 def save_search(name: str, filters: SearchFilters | None = None) -> dict[str, Any]:
