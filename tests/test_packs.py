@@ -177,6 +177,17 @@ def test_word_models_join_every_pack():
     assert joined.years == ["anni", "anno", "ans"]
 
 
+def test_union_keeps_order_and_adds_only_unequal_items():
+    rho, milano, como = (
+        packs.Municipality(name=name, province=code, lat=45.5, lon=9.0)
+        for name, code in (("Rho", "MI"), ("Milano", "MI"), ("Como", "CO"))
+    )
+    other_rho = rho.model_copy(update={"province": "XX"})
+    merged = packs._union([rho, milano], [como, milano.model_copy(), other_rho, rho.model_copy()])
+    assert merged == [rho, milano, como, other_rho]
+    assert packs._union(["b", "a"], ["c", "a", "b", "d"]) == ["b", "a", "c", "d"]
+
+
 def unknown_language_pack():
     return PLUGIN | {"language_words": {"names": {"sv": ["svedese"]}}}
 
