@@ -17,12 +17,13 @@ from wwft.skills import display
 
 Check = Callable[[dict[str, Any], list[Message]], Message | None]
 
-# Values the labelled set measures (pass bar 11 for contracts, T10 for levels);
+# Values the labelled set measures (pass bar 11 for contracts and work modes, T10 for levels);
 # tests/test_extraction_labelled.py fails when these differ from the report's measured values.
 MEASURED_CONTRACT_TYPES = frozenset(
     {"fixed_term", "apprenticeship", "internship", "freelance_vat", "seasonal", "employee"}
 )
 MEASURED_SENIORITY = frozenset({"intern", "entry", "junior", "senior", "lead", "director", "executive"})
+MEASURED_WORK_MODES = frozenset({"hybrid", "remote"})  # onsite is not labelled, so never measured
 
 
 @dataclass(frozen=True)
@@ -90,7 +91,7 @@ class Rules:
             return Message.of("job.below_day_rate_floor", "below your day rate floor{how}", quote, how=how)
         if found.below_top:
             below = Message.of("job.below_salary_floor", "below your salary floor{how}", quote, how=how)
-            return _measured(below, not found.derived, flags)
+            return measured_or_flag(below, not found.derived, flags)
         if found.below_entry:
             top = (
                 t("pay.top_above", "the top of the range does not")
@@ -112,7 +113,7 @@ class Rules:
         reason = Message.of(
             "job.excluded_contract_type", "contract {found}, which you excluded", quote, found=found
         )
-        return _measured(reason, values <= MEASURED_CONTRACT_TYPES, flags)
+        return measured_or_flag(reason, values <= MEASURED_CONTRACT_TYPES, flags)
 
     def seniority(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """On the stated level only; an inferred one only ranks."""
@@ -121,7 +122,7 @@ class Rules:
             return None
         message = "{level} level, which you excluded"
         reason = Message.of("job.excluded_seniority", message, stated.quote, level=stated.value)
-        return _measured(reason, stated.value in MEASURED_SENIORITY, flags)
+        return measured_or_flag(reason, stated.value in MEASURED_SENIORITY, flags)
 
     def languages(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """Only a language the ad requires in words, not as one of an or-list, that you don't speak sets the
@@ -164,7 +165,7 @@ class Rules:
         if not found:
             return None
         message = Message.of("job.evergreen", "open application, not a specific vacancy", found.quote)
-        return _measured(message, self.hide_evergreen, flags)
+        return measured_or_flag(message, self.hide_evergreen, flags)
 
 
 def main_stack(job: dict[str, Any]) -> frozenset[str]:
@@ -175,7 +176,7 @@ def named(stack: frozenset[str]) -> str:
     return " or ".join(sorted(display(skill) for skill in stack))
 
 
-def _measured(reason: Message, measured: bool, flags: list[Message]) -> Message | None:
+def measured_or_flag(reason: Message, measured: bool, flags: list[Message]) -> Message | None:
     """The reason itself on a measured value or a plain stated figure; else the same words as a flag (R2)."""
     if measured:
         return reason

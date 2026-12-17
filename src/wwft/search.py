@@ -23,7 +23,7 @@ from wwft.employers import Employer, ats_listings, employer_stage
 from wwft.extraction.models import Practical
 from wwft.extraction.salary import pay_country
 from wwft.extraction.stage import extract_stage
-from wwft.hard_filters import Rules, main_stack, named
+from wwft.hard_filters import MEASURED_WORK_MODES, Rules, main_stack, measured_or_flag, named
 from wwft.languages import LANGUAGES
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
@@ -433,8 +433,10 @@ class Judge:
         if job["remote"] == "unknown":
             flags.append(Message.of("job.work_mode_unknown", "work mode not stated"))
             return None
-        modes = " or ".join(sorted(accepted))
-        return None if job["remote"] in accepted else Message.of("job.work_mode", "not {modes}", modes=modes)
+        if job["remote"] in accepted:
+            return None
+        reason = Message.of("job.work_mode", "not {modes}", modes=" or ".join(sorted(accepted)))
+        return measured_or_flag(reason, job["remote"] in MEASURED_WORK_MODES, flags)
 
     def _location(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if not self.filters.locations or job["remote"] == "remote":

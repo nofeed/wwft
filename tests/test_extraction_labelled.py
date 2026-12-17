@@ -5,7 +5,7 @@ from support.labelled import PASS_BAR, PUBLIC, SCALARS, evaluate, job_of, load, 
 
 from wwft.extraction import extract, listing_text
 from wwft.extraction.models import ContractType
-from wwft.hard_filters import MEASURED_CONTRACT_TYPES, MEASURED_SENIORITY
+from wwft.hard_filters import MEASURED_CONTRACT_TYPES, MEASURED_SENIORITY, MEASURED_WORK_MODES
 from wwft.packs import Seniority
 
 # field: (precision target, recall floor, fewest said, fewest labelled). The floor sits below the measured
@@ -115,6 +115,12 @@ def test_the_contract_filter_acts_on_the_measured_values_only(italian, capsys):
     with capsys.disabled():
         print(f"\ncontract values measured: {', '.join(sorted(values))}")
     assert values == MEASURED_CONTRACT_TYPES
+
+
+def test_the_work_mode_filter_acts_on_the_measured_modes_only(italian):
+    done = measured(italian, PASS_BAR)
+    modes = {mode for mode in ("onsite", "hybrid", "remote") if f"work_mode.{mode}" in done}
+    assert modes == MEASURED_WORK_MODES
 
 
 def test_the_seniority_filter_acts_on_the_measured_levels_only(scored):
