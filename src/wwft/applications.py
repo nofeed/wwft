@@ -271,17 +271,19 @@ def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
     kept: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for candidate in candidates:
         job = candidate.job
-        if candidate.set_aside or not job["company"]:
+        if not job["company"]:
             continue
         group = kept.setdefault(
             (normalize_company(job["company"], history.forms), city(job["location"], history.places)), []
         )
         twin = next((other for other in group if history.similar_titles(other["title"], job["title"])), None)
         if twin:
-            candidate.set_aside = Message.of(
-                "job.duplicate", "duplicate of job {id}: {title}", id=twin["id"], title=twin["title"]
+            candidate.set_aside.append(
+                Message.of(
+                    "job.duplicate", "duplicate of job {id}: {title}", id=twin["id"], title=twin["title"]
+                )
             )
-        else:
+        elif not candidate.set_aside:  # a job set aside is never the one that stays
             group.append(job)
 
 
