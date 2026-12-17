@@ -13,7 +13,7 @@ from wwft.companies import legal_forms, normalize_company
 from wwft.extraction import Extraction, extract
 from wwft.extraction.models import ContractType
 from wwft.jobs import phrase_work_mode
-from wwft.packs import italy, load_packs
+from wwft.packs import load_pack, load_packs
 from wwft.skills import canonical
 
 DIR = Path(__file__).parent.parent / "fixtures" / "labelled"
@@ -31,7 +31,7 @@ EACH_VALUE = {"seniority_stated", "working_time", "reserved_category"}
 # reserved_category and evergreen are labelled only on the records that state them: a record without the
 # label states none.
 UNSTATED = {"value": "unknown", "quote": None}
-WORK_MODE_PHRASES = italy().work_mode_phrases
+WORK_MODE_PHRASES = load_pack("it").work_mode_phrases
 # Pass bar 11: the fewest positives a value needs in the Italian part to be measured, with the precision
 # target (R2: below either, a filter on it only flags).
 MEASURED_PRECISION = 0.95
