@@ -248,12 +248,14 @@ def _percent(value: float | None) -> str:
 
 
 def measured(counts: dict[str, Counts], minimums: dict[str, int]) -> set[str]:
-    """The values with their minimum of labels and the precision target."""
-    return {
+    """The values with their minimum of labels and the precision target; reserved_category needs open-also
+    measured too (pass bar 11 asks for both)."""
+    done = {
         name
         for name, minimum in minimums.items()
         if (c := counts.get(name, Counts())).labelled >= minimum and (c.precision or 0) >= MEASURED_PRECISION
     }
+    return done if "reserved_category.open_also" in done else done - {"reserved_category"}
 
 
 def report(

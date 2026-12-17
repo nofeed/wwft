@@ -425,7 +425,7 @@ def test_own_companies_add_boards(in_italy):
 
 def _judged(judge, job):
     """The verdict as the user reads it."""
-    reason, flags = judge.verdict({"extraction": Extraction()} | job)
+    reason, flags = judge.verdict({"extraction": Extraction(), "remote_evidence": []} | job)
     return (reason.render() if reason else None), [flag.render() for flag in flags]
 
 
@@ -537,7 +537,7 @@ def test_age_and_work_mode_checks():
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "salary_min": None,
            "salary_max": None, "currency": None, "hiring_region": None, "disagree": [], "description": "x",
            "listings": [], "first_seen_at": f"{today}T08:00:00+00:00", "updated_at": None}  # fmt: skip
-    assert _judged(judge, job | {"posted_at": today}) == (None, ["not hybrid or remote"])
+    assert _judged(judge, job | {"posted_at": today}) == ("not hybrid or remote", [])
     assert _judged(judge, job | {"posted_at": old, "remote": "remote"}) == ("more than 7 days old", [])
     first_seen_long_ago = {"posted_at": None, "remote": "remote", "first_seen_at": f"{old}T08:00:00+00:00"}
     assert _judged(judge, job | first_seen_long_ago) == ("more than 7 days old", [])
@@ -549,6 +549,12 @@ def test_age_and_work_mode_checks():
     )  # fmt: skip
 
 
+def _work_job(mode):
+    return {"id": 1, "title": "x", "remote": mode, "location": None, "salary_min": None,
+            "salary_max": None, "currency": None, "hiring_region": None, "disagree": [], "description": "x",
+            "listings": [], "posted_at": None}  # fmt: skip
+
+
 @pytest.mark.parametrize(
     ("wanted", "mode", "verdict"),
     [
@@ -558,16 +564,27 @@ def test_age_and_work_mode_checks():
         ("onsite", "unknown", (None, ["work mode not stated"])),
         ("remote", "hybrid", ("not remote", [])),
         ("remote", "remote", (None, [])),
-        # On site is not labelled, so not measured: it only flags (R2).
-        ("hybrid", "onsite", (None, ["not hybrid or remote"])),
-        ("remote", "onsite", (None, ["not remote"])),
+        # A mode the source states (Lever workplaceType, Workable telecommuting) acts.
+        ("hybrid", "onsite", ("not hybrid or remote", [])),
+        ("remote", "onsite", ("not remote", [])),
         ("hybrid", "remote", (None, [])),
     ],
 )
 def test_work_mode_filter_per_setting(wanted, mode, verdict):
-    job = {"id": 1, "title": "x", "remote": mode, "location": None, "salary_min": None,
-           "salary_max": None, "currency": None, "hiring_region": None, "disagree": [], "description": "x",
-           "listings": [], "posted_at": None}  # fmt: skip
+    assert _judged(_judge(SearchFilters(remote=wanted)), _work_job(mode)) == verdict
+
+
+@pytest.mark.parametrize(
+    ("wanted", "mode", "verdict"),
+    [
+        ("remote", "onsite", (None, ["not remote"])),
+        ("remote", "hybrid", (None, ["not remote"])),
+        ("onsite", "remote", ("not hybrid or onsite", [])),
+    ],
+)
+def test_a_work_mode_read_from_wording_acts_only_once_measured(wanted, mode, verdict):
+    """R2: on site is not labelled and hybrid is below its bar, so read from wording they only flag."""
+    job = _work_job(mode) | {"remote_evidence": ["x"]}
     assert _judged(_judge(SearchFilters(remote=wanted)), job) == verdict
 
 

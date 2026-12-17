@@ -278,6 +278,10 @@ def test_an_unmeasured_contract_value_only_flags():
     both = rules(excluded_contract_types=frozenset({"agency_temp", "permanent"}))
     mixed = _job(contract_type=_contracts("agency_temp", "permanent"))
     assert _check(both.contract, mixed) == (None, ["contract agency_temp or permanent, which you excluded"])
+    # permanent is below 95% precision in the Italian part (T11), so excluding it alone only flags too.
+    no_permanent = rules(excluded_contract_types=frozenset({"permanent"}))
+    permanent = _job(contract_type=_contracts("permanent"))
+    assert _check(no_permanent.contract, permanent) == (None, ["contract permanent, which you excluded"])
 
 
 def test_excluded_seniority_acts_on_the_stated_level_only():

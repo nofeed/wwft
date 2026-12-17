@@ -3,6 +3,7 @@ import re
 from collections import Counter
 from pathlib import Path
 from typing import get_args
+from urllib.parse import urlparse
 
 import pytest
 
@@ -39,6 +40,15 @@ SALARY = {
     "payments_per_year",
 }  # fmt: skip
 PAY_BASES = {"employee_gross", "employee_net", "freelance_fee", "day_rate", "hourly", "stipend", None}
+# Each source's own hosts; Greenhouse's absolute_url is the employer's career site for two boards.
+HOSTS = {
+    "greenhouse": {
+        "boards.greenhouse.io", "job-boards.greenhouse.io", "job-boards.eu.greenhouse.io",
+        "careers.datadoghq.com", "jobs.elastic.co",
+    },
+    "lever": {"jobs.lever.co", "jobs.eu.lever.co"},
+    "workable": {"apply.workable.com"},
+}  # fmt: skip
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"\+\d[\d ()./-]{7,}\d|(?<![\w-])\d{3,}[ ./]\d{3,}[ ./]\d{3,}(?![\w-])")
 
@@ -108,7 +118,8 @@ def test_a_few_italian_ads_were_published_after_the_pay_transparency_deadline(re
 
 def test_public_set_holds_only_employer_ats_listings_with_their_fetch_date(records: list[dict]) -> None:
     # Aggregator terms forbid republishing (source terms rulings, 10 Dec): their records stay private.
-    assert {r["source"] for r in records} <= {"greenhouse", "lever", "workable"}
+    assert {r["source"] for r in records} <= HOSTS.keys()
+    assert all(urlparse(r["url"]).netloc in HOSTS[r["source"]] for r in records)
     assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["fetched"]) for r in records)
     assert all("country" in r for r in records)
 

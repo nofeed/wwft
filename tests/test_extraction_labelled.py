@@ -5,8 +5,9 @@ from support.labelled import PASS_BAR, PUBLIC, SCALARS, evaluate, job_of, load, 
 
 from wwft.extraction import extract, listing_text
 from wwft.extraction.models import ContractType
-from wwft.hard_filters import MEASURED_CONTRACT_TYPES, MEASURED_SENIORITY, MEASURED_WORK_MODES
+from wwft.hard_filters import MEASURED_CONTRACT_TYPES, MEASURED_SENIORITY
 from wwft.packs import Seniority
+from wwft.rank import MEASURED_WORK_MODES
 
 # field: (precision target, recall floor, fewest said, fewest labelled). The floor sits below the measured
 # recall so a field that goes silent fails, not a tuning step.
@@ -55,6 +56,7 @@ def test_report_and_targets(scored, italian, capsys):
     with capsys.disabled():
         print("\n" + report(name, counts, milliseconds))
         print("\n" + report(f"{name}, Italian part (pass bar 11)", italian, milliseconds, pass_bar=True))
+    assert "salary" in measured(italian, PASS_BAR)
     for field, (target, recall_floor, said, labelled) in TARGETS.items():
         c = counts[field]
         assert c.said >= said and c.labelled >= labelled, f"{field} said {c.said} of {c.labelled} on {name}"
@@ -72,8 +74,8 @@ def test_a_required_language_is_right_nine_times_in_ten(scored):
 def test_reserved_category_is_flag_only_until_open_also_is_measured(italian):
     """Pass bar 11 needs 5 reserved and 5 open-also ads; open-also is below it, so it flags (R2)."""
     done = measured(italian, PASS_BAR)
-    assert "reserved_category" in done
-    assert "reserved_category.open_also" not in done, "open-also is measured: reserved can act"
+    assert italian["reserved_category"].labelled >= PASS_BAR["reserved_category"]
+    assert not {"reserved_category", "reserved_category.open_also"} & done, "open-also is measured now"
 
 
 def test_evergreen_is_measured_so_hide_evergreen_sets_aside(scored, italian):
@@ -107,6 +109,16 @@ def test_the_title_only_records_come_from_at_least_ten_listings_not_in_the_set_i
     in_full = {r["url"] for r in records if "-title-only" not in r["id"]}
     assert len({r["url"] for r in cuts}) >= 10
     assert not {r["url"] for r in cuts} & in_full
+
+
+def test_the_pass_bar_holds_the_spec_minimums(italian):
+    contracts = {f"contract_type.{value}": 5 for value in get_args(ContractType)}
+    spec = {
+        "salary": 20, **contracts, "working_time.part_time": 5, "reserved_category": 5,
+        "reserved_category.open_also": 5, "evergreen": 5, "work_mode.hybrid": 10, "work_mode.remote": 10,
+    }  # fmt: skip
+    assert spec == PASS_BAR
+    assert italian["contract_type.permanent"].labelled == 14
 
 
 def test_the_contract_filter_acts_on_the_measured_values_only(italian, capsys):

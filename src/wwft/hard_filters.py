@@ -17,13 +17,12 @@ from wwft.skills import display
 
 Check = Callable[[dict[str, Any], list[Message]], Message | None]
 
-# Values the labelled set measures (pass bar 11 for contracts and work modes, T10 for levels);
+# Values the labelled set measures (pass bar 11 for contracts, T10 for levels);
 # tests/test_extraction_labelled.py fails when these differ from the report's measured values.
 MEASURED_CONTRACT_TYPES = frozenset(
     {"fixed_term", "apprenticeship", "internship", "freelance_vat", "seasonal", "employee"}
 )
 MEASURED_SENIORITY = frozenset({"intern", "entry", "junior", "senior", "lead", "director", "executive"})
-MEASURED_WORK_MODES = frozenset({"hybrid", "remote"})  # onsite is not labelled, so never measured
 
 
 @dataclass(frozen=True)
@@ -165,7 +164,10 @@ class Rules:
         if not found:
             return None
         message = Message.of("job.evergreen", "open application, not a specific vacancy", found.quote)
-        return measured_or_flag(message, self.hide_evergreen, flags)
+        if self.hide_evergreen:
+            return message
+        flags.append(message)
+        return None
 
 
 def main_stack(job: dict[str, Any]) -> frozenset[str]:
