@@ -3,7 +3,7 @@ from conftest import resume_text
 
 from wwft.claims import Claim, normalize, quotes_found
 from wwft.extract import extract_claims
-from wwft.packs import italy
+from wwft.packs import load_pack
 
 
 @pytest.mark.parametrize(
@@ -29,7 +29,7 @@ def test_quotes_must_all_be_in_the_resume():
 
 
 def _claims(name):
-    return {c.field: c.value for c in extract_claims(resume_text(name), italy().role_families)}
+    return {c.field: c.value for c in extract_claims(resume_text(name), load_pack("it").role_families)}
 
 
 def test_english_resume_prefills_only_stated_values():
@@ -62,9 +62,10 @@ def test_a_resume_that_states_nothing_prefills_nothing():
 def test_extracted_quotes_verify_against_their_resume():
     for name in ("en", "it"):
         text = resume_text(name)
-        assert all(quotes_found(claim, text) for claim in extract_claims(text, italy().role_families))
+        assert all(quotes_found(claim, text) for claim in extract_claims(text, load_pack("it").role_families))
 
 
 def test_a_bare_developer_word_does_not_add_the_it_family():
-    claims = {c.field: c.value for c in extract_claims("Real estate developer, Milan", italy().role_families)}
+    found = extract_claims("Real estate developer, Milan", load_pack("it").role_families)
+    claims = {c.field: c.value for c in found}
     assert "it" not in claims.get("role_families", [])

@@ -1,4 +1,4 @@
-"""Regenerate src/wwft/packs/it_municipalities.json.gz from ISTAT open data (standard library only).
+"""Regenerate the it pack's municipalities.json.gz from ISTAT open data (standard library only).
 
 Sources, both ISTAT, licensed CC BY 4.0 (https://www.istat.it/note-legali/):
 - Elenco dei comuni italiani: names, province, province code (sigla), provincial capitals. The xlsx is
@@ -10,7 +10,7 @@ Sources, both ISTAT, licensed CC BY 4.0 (https://www.istat.it/note-legali/):
 Changes by wwft: coordinates are the centroid of each comune's boundary polygon, converted to WGS84
 latitude and longitude and rounded to 4 decimals; columns not listed above are dropped.
 
-Usage: uv run python scripts/build_it_municipalities.py [elenco.xlsx limiti.zip]
+Usage: uv run python src/wwft/packs/it/build_municipalities.py [elenco.xlsx limiti.zip]
 With no arguments both files are downloaded.
 """
 
@@ -32,7 +32,7 @@ LIMITI_URL = (
     "https://www.istat.it/storage/cartografia/confini_amministrativi/generalizzati/2026/Limiti01012026_g.zip"
 )
 SHAPES = "Com01012026_g/Com01012026_g_WGS84"
-OUT = Path(__file__).resolve().parents[1] / "src" / "wwft" / "packs" / "it_municipalities.json.gz"
+OUT = Path(__file__).resolve().parent / "municipalities.json.gz"
 
 SHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 COLUMNS = {

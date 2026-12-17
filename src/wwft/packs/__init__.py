@@ -4,12 +4,10 @@ Every entry point registered under a pack id contributes to that pack: a built-i
 first found) defines it, the rest add families, synonyms and word lists. A merge never removes anything.
 """
 
-import gzip
 import json
 import re
 from functools import cached_property
-from importlib.metadata import entry_points
-from importlib.resources import files
+from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -31,6 +29,7 @@ from wwft.messages import t
 from wwft.paths import resolve_paths
 
 GROUP = "wwft.markets"
+NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def _has_words(text: str) -> str:
@@ -41,6 +40,7 @@ def _has_words(text: str) -> str:
 
 # Text with a letter or digit ("-" or "!!!" would match everything once normalised).
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_has_words)]
+Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
 
 
 class PackError(Exception):
@@ -48,7 +48,7 @@ class PackError(Exception):
 
 
 class RoleFamily(BaseModel):
-    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    id: str = Field(pattern=NAME_PATTERN.pattern)
     name: str
     description: str
     synonyms: dict[str, list[NonEmpty]]
@@ -381,14 +381,14 @@ class ResumeWords(BaseModel):
 
 
 class SalaryConvention(BaseModel):
-    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    currency: Currency
     period: SalaryPeriod
     basis: Literal["gross", "net"]
     term: str | None = None
 
 
 class MarketPack(BaseModel):
-    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    id: str = Field(pattern=NAME_PATTERN.pattern)
     version: int = Field(ge=1)
     name: str
     country: str = Field(pattern=r"^[A-Z]{2}$")
@@ -472,13 +472,6 @@ class MarketPack(BaseModel):
         return [family.id for family in self.role_families]
 
 
-def italy() -> MarketPack:
-    data = files("wwft.packs")
-    pack = json.loads(data.joinpath("it.json").read_text(encoding="utf-8"))
-    municipalities = json.loads(gzip.decompress(data.joinpath("it_municipalities.json.gz").read_bytes()))
-    return MarketPack.model_validate(pack | municipalities)
-
-
 def _union[T](base: list[T], extra: list[T]) -> list[T]:
     return base + [item for item in extra if item not in base]
 
@@ -539,10 +532,14 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     return base.model_copy(update=update)
 
 
+def built_in(entry: EntryPoint) -> bool:
+    return entry.module.startswith("wwft.")
+
+
 def load_pack(market: str) -> MarketPack:
     pack: MarketPack | None = None
     # Built-in packs define, plugins extend.
-    ordered = sorted(entry_points(group=GROUP, name=market), key=lambda e: not e.module.startswith("wwft."))
+    ordered = sorted(entry_points(group=GROUP, name=market), key=lambda e: not built_in(e))
     for entry in ordered:
         try:
             contributed = MarketPack.model_validate(entry.load()())

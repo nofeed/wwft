@@ -18,6 +18,7 @@ from wwft.extraction.models import ContractType, Extraction, Salary
 from wwft.messages import Message, t
 from wwft.packs import Seniority
 from wwft.paths import resolve_paths
+from wwft.pay import ECB_SNAPSHOT
 from wwft.server import ALWAYS_ALLOWED, SETUP_REQUIRED, build_server
 from wwft.settings import ALIASES, DECLARED, NO_DEFAULT, SETTINGS
 
@@ -169,8 +170,9 @@ def test_declared_defaults_are_the_ones_from_before_c0():
         "day_rate_floor": None, "excluded_seniority": [], "excluded_contract_type": [],
         "excluded_primary_stack": [], "excluded_families": [], "filters.hide_ad_languages": [],
     }  # fmt: skip
+    lane_h = {"currency.rates": ECB_SNAPSHOT}
     defaults = {spec.name: spec.default for spec in DECLARED if spec.default is not NO_DEFAULT}
-    assert defaults == before | c0b | lane_e | lane_g | lane_f
+    assert defaults == before | c0b | lane_e | lane_g | lane_f | lane_h
     assert "freelance_floor" not in SETTINGS  # R4
     assert SETTINGS["sources.max_wait_seconds"].default == 2.0
     assert SETTINGS["search.page_cache_minutes"].default == 30

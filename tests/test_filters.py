@@ -16,6 +16,7 @@ from wwft.extraction.models import (
 )
 from wwft.hard_filters import Rules
 from wwft.packs import all_families, load_packs
+from wwft.pay import ECB_SNAPSHOT, convert
 from wwft.settings import SettingError, current, parse_text, set_setting
 
 EUR = {"amount": 45000, "currency": "EUR"}
@@ -195,11 +196,39 @@ def test_an_annual_piva_fee_is_shown_but_never_compared(extraction):
         (_pay(30000, 40000, pay_basis=None), "gross or net not stated"),
         (_pay(30000, 40000, includes_variable=True), "includes variable pay"),
         (_pay(800, 800, period="month", pay_basis="stipend"), "a stipend"),
-        (_pay(30000, 40000, currency="USD"), "pay in USD, your floor in EUR"),
+        (_pay(30000, 40000, currency="AED"), "pay in AED, your floor in EUR, and no rate between them"),
     ],
 )
 def test_pay_on_another_basis_is_flagged_not_compared(pay, why):
     assert _check(SALARY_FLOOR.pay, _job(salary=pay)) == (None, [f"pay not compared with your floor: {why}"])
+
+
+def test_a_floor_in_another_currency_is_converted_at_the_dated_rates():
+    rates = {"as_of": "2026-12-16", "per_eur": {"CHF": 0.9}}
+    floor = rules(floors=floors(salary=EUR, rates=rates))
+    note = "your floor 45000 EUR is 40500 CHF at the rates of 2026-12-16"
+    assert _check(floor.pay, _job(salary=_pay(38000, 40000, currency="CHF"))) == (
+        f"below your salary floor ({note})",
+        [],
+    )
+    assert _check(floor.pay, _job(salary=_pay(41000, 50000, currency="CHF"))) == (None, [])
+
+
+def test_the_default_rates_are_the_shipped_ecb_snapshot(store):
+    assert current(store.conn, "currency.rates") == ECB_SNAPSHOT
+    assert convert(ECB_SNAPSHOT, 100, "EUR", "EUR") == 100
+
+
+def test_rates_are_set_as_a_date_and_units_per_euro(store):
+    set_setting(store, "currency.rates", parse_text("currency.rates", "2026-12-01 CHF=0.95, USD=1.1"), "user")
+    assert current(store.conn, "currency.rates") == {
+        "as_of": "2026-12-01",
+        "per_eur": {"CHF": 0.95, "USD": 1.1},
+    }
+    with pytest.raises(SettingError, match="units per euro"):
+        parse_text("currency.rates", "2026-12-01 CHF")
+    with pytest.raises(SettingError, match="invalid value for currency.rates"):
+        set_setting(store, "currency.rates", parse_text("currency.rates", "yesterday CHF=0.95"), "user")
 
 
 def test_monthly_pay_with_stated_payments_and_hourly_pay_with_stated_hours_are_annualised():

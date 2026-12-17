@@ -7,7 +7,7 @@ from support.source_mocks import fixture, mock_sources
 
 from wwft import budget, search, sources
 from wwft.budget import Budget, RecordingClient
-from wwft.packs import Company, italy
+from wwft.packs import Company, load_pack
 from wwft.search import SearchFilters, search_jobs
 from wwft.sources import RateLimited, SearchQuery, SourceError, normalise_context
 from wwft.sources.conformance import check_adapter
@@ -215,7 +215,7 @@ async def test_lever_stops_paging_when_the_budget_runs_out(store):
 
 
 def test_the_italian_seed_list_names_the_ats_boards():
-    boards = {(c.ats, c.slug): c.region for c in italy().companies}
+    boards = {(c.ats, c.slug): c.region for c in load_pack("it").companies}
     assert boards[("lever", "elty")] == "global" and boards[("workable", "aliprofessional")] is None
     assert sum(ats == "workable" for ats, _ in boards) == 19 and ("ashby", "satispay") not in boards
 
@@ -235,7 +235,7 @@ async def test_a_search_returns_ats_rows_next_to_adzuna_with_the_ats_link(ready)
     )
     assert any(n == "Workable" and u.startswith("https://apply.workable.com/j/") for n, u in links)
     assert {name for name, _ in links} >= {"Adzuna", "Lever"}
-    workable_boards = sum(c.ats == "workable" for c in italy().companies)
+    workable_boards = sum(c.ats == "workable" for c in load_pack("it").companies)
     assert routes["workable"].call_count + routes["workable_moneyfarm"].call_count == workable_boards
     again = await search_jobs(
         ready,

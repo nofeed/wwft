@@ -1,4 +1,4 @@
-"""Command line: `wwft init`, `wwft set FIELD VALUE`, `wwft undo ID`, and `wwft serve` (the default)."""
+"""Command line: `wwft init`, `set FIELD VALUE`, `undo ID`, `market`, and `serve` (the default)."""
 
 import argparse
 import asyncio
@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from wwft import __version__, embeddings, esco, lists
+from wwft import __version__, embeddings, esco, lists, markets
 from wwft.claims import Claim
 from wwft.extract import extract_claims
 from wwft.lists import ListChange
@@ -189,6 +189,41 @@ def _print_change(change: Change) -> None:
         print(t("cli.retagged", "  {count} stored jobs now {mode}", count=count, mode=mode))
 
 
+def _print_added(added: list[str]) -> None:
+    if not added:
+        line = (
+            "installed, but it registers no new wwft.markets pack: not a wwft market pack, or not a newer one"
+        )
+        print(t("cli.market_none", line))
+        return
+    line = (
+        "market packs added: {ids}. Activate them with set_markets in the chat or `wwft set markets`; "
+        "restart a running wwft server to see them."
+    )
+    print(t("cli.market_added", line, ids=", ".join(added)))
+
+
+def market(store: Store, args: argparse.Namespace) -> int:
+    if args.action == "list":
+        found = markets.list_markets(store.conn)
+        for pack in found["installed"]:
+            state = "active" if pack["active"] else "installed"
+            print(f"{pack['id']}  {pack['name']} ({pack['country']})  {state}")
+        for pack in found["available"]:
+            print(f"{pack['id']}  not installed: {pack['install']}")
+        return 0
+    if args.action == "add":
+        code, added = markets.add(args.market)
+        if code == 0:
+            _print_added(added)
+        return code
+    code = markets.remove(args.market)
+    if code == 0 and args.market in (current(store.conn, "markets") or []):
+        line = "{market} is still in your markets: change them with `wwft set markets`"
+        print(t("cli.market_still_set", line, market=args.market))
+    return code
+
+
 def version_line() -> str:
     """Odd minors (0.1, 0.3...) are experimental releases."""
     experimental = int(__version__.split(".")[1]) % 2
@@ -208,6 +243,13 @@ def _parser() -> argparse.ArgumentParser:
     undo_cmd.add_argument("change_id", type=int)
     pack_cmd = commands.add_parser("pack", help="market packs")
     pack_cmd.add_argument("action", choices=["build"], help="fetch ESCO occupation labels for your markets")
+    market_cmd = commands.add_parser("market", help="list, install or remove market packs")
+    market_actions = market_cmd.add_subparsers(dest="action", required=True)
+    market_actions.add_parser("list", help="installed packs, whether active, and official ones to add")
+    add = market_actions.add_parser("add", help="install a market pack")
+    add.add_argument("market", help="pack id (de) or its git repository, optionally @tag or @branch")
+    remove = market_actions.add_parser("remove", help="uninstall a market pack")
+    remove.add_argument("market", help="pack id, e.g. de")
     return parser
 
 
@@ -222,6 +264,8 @@ def main(argv: list[str] | None = None) -> int:
                 init(store)
             elif args.command == "pack":
                 build_packs(store)
+            elif args.command == "market":
+                return market(store, args)
             elif args.command == "undo":
                 _print_change(undo_change(store, args.change_id))
             else:

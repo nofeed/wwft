@@ -48,6 +48,7 @@ class Rules:
             current(conn, "day_rate_floor"),
             current(conn, "salary.floor_tolerance_pct"),
             current(conn, "salary.assume_gross_annual"),
+            current(conn, "currency.rates"),
         )
         spoken = current(conn, "spoken_languages")
         return cls(

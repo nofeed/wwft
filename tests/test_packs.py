@@ -1,6 +1,7 @@
 from importlib.metadata import EntryPoint
 
 import pytest
+from support.market_pack import register_packs
 
 import wwft.packs as packs
 from wwft.packs import (
@@ -51,13 +52,6 @@ PLUGIN = {
 
 def plugin_pack():
     return PLUGIN
-
-
-def _entry_points(monkeypatch, *extra):
-    builtin = EntryPoint("it", "wwft.packs:italy", packs.GROUP)
-    monkeypatch.setattr(
-        packs, "entry_points", lambda group, name: [e for e in extra + (builtin,) if e.name == name]
-    )
 
 
 def test_the_italy_pack():
@@ -129,7 +123,7 @@ def test_installed_packs():
 
 
 def test_plugins_extend_a_pack_without_removing_anything(monkeypatch):
-    _entry_points(monkeypatch, EntryPoint("it", "test_packs:plugin_pack", packs.GROUP))
+    register_packs(monkeypatch, EntryPoint("it", "test_packs:plugin_pack", packs.GROUP))
     pack = load_pack("it")
     backend = next(f for f in pack.role_families if f.id == "backend")
     assert backend.name == "Backend"
@@ -152,7 +146,7 @@ def test_plugins_extend_a_pack_without_removing_anything(monkeypatch):
 
 
 def test_plugins_add_extraction_words():
-    pack = packs.italy()
+    pack = packs.load_pack("it")
     extra = pack.model_copy(
         update={
             "branch_words": ["sede", "succursale"],
@@ -188,7 +182,7 @@ def unknown_language_pack():
 
 
 def test_a_pack_names_only_languages_core_knows(monkeypatch):
-    _entry_points(monkeypatch, EntryPoint("it", "test_packs:unknown_language_pack", packs.GROUP))
+    register_packs(monkeypatch, EntryPoint("it", "test_packs:unknown_language_pack", packs.GROUP))
     with pytest.raises(PackError, match="language_words names a language wwft does not know: sv"):
         load_pack("it")
 
@@ -204,13 +198,13 @@ def capitalless_pack():
 
 
 def test_a_province_capital_must_be_one_of_the_packs_municipalities(monkeypatch):
-    _entry_points(monkeypatch, EntryPoint("it", "test_packs:capitalless_pack", packs.GROUP))
+    register_packs(monkeypatch, EntryPoint("it", "test_packs:capitalless_pack", packs.GROUP))
     with pytest.raises(PackError, match="capital is not among the municipalities: XX"):
         load_pack("it")
 
 
 def test_a_broken_plugin_pack_is_a_pack_error(monkeypatch):
-    _entry_points(monkeypatch, EntryPoint("it", "test_packs:broken_pack", packs.GROUP))
+    register_packs(monkeypatch, EntryPoint("it", "test_packs:broken_pack", packs.GROUP))
     with pytest.raises(PackError, match="role family empty has no synonyms"):
         load_pack("it")
 
@@ -220,7 +214,7 @@ def unknown_place_pack():
 
 
 def test_a_pack_names_only_places_core_knows(monkeypatch):
-    _entry_points(monkeypatch, EntryPoint("it", "test_packs:unknown_place_pack", packs.GROUP))
+    register_packs(monkeypatch, EntryPoint("it", "test_packs:unknown_place_pack", packs.GROUP))
     with pytest.raises(PackError, match="region_names names no country or region wwft knows: narnia"):
         load_pack("it")
 
@@ -230,16 +224,16 @@ def unknown_implied_pack():
 
 
 def test_a_pack_implies_only_languages_core_knows(monkeypatch):
-    _entry_points(monkeypatch, EntryPoint("it", "test_packs:unknown_implied_pack", packs.GROUP))
+    register_packs(monkeypatch, EntryPoint("it", "test_packs:unknown_implied_pack", packs.GROUP))
     with pytest.raises(PackError, match="implied_languages names a language wwft does not know: sv"):
         load_pack("it")
 
 
 def test_a_plugin_must_return_the_pack_it_registers(monkeypatch):
-    _entry_points(
+    register_packs(
         monkeypatch,
-        EntryPoint("it", "wwft.packs:italy", packs.GROUP),
-        EntryPoint("de", "wwft.packs:italy", packs.GROUP),
+        EntryPoint("it", "wwft.packs.it:pack", packs.GROUP),
+        EntryPoint("de", "wwft.packs.it:pack", packs.GROUP),
     )
     with pytest.raises(PackError, match="returns pack 'it'"):
         load_pack("de")
@@ -255,7 +249,7 @@ def shared_name_pack():
 
 
 def test_a_pack_name_that_two_places_share_is_a_pack_error(monkeypatch):
-    _entry_points(monkeypatch, EntryPoint("it", "test_packs:shared_name_pack", packs.GROUP))
+    register_packs(monkeypatch, EntryPoint("it", "test_packs:shared_name_pack", packs.GROUP))
     with pytest.raises(PackError, match="'Europa' names both"):
         packs.load_packs(["it"])
 
@@ -273,7 +267,7 @@ def second_pack_same_key():
 
 
 def test_two_packs_may_not_name_different_places_alike(monkeypatch):
-    _entry_points(
+    register_packs(
         monkeypatch,
         EntryPoint("it", "test_packs:first_pack", packs.GROUP),
         EntryPoint("de", "test_packs:second_pack", packs.GROUP),
@@ -283,7 +277,7 @@ def test_two_packs_may_not_name_different_places_alike(monkeypatch):
 
 
 def test_two_packs_may_name_the_same_place_alike(monkeypatch):
-    _entry_points(
+    register_packs(
         monkeypatch,
         EntryPoint("it", "test_packs:first_pack", packs.GROUP),
         EntryPoint("de", "test_packs:second_pack_same_key", packs.GROUP),
@@ -298,7 +292,7 @@ def test_every_pack_resolves_a_location_by_its_own_countries(monkeypatch):
         "places": [{"name": "Xtown"}],
     }  # fmt: skip
     monkeypatch.setitem(globals(), "other_pack", lambda: other)
-    _entry_points(monkeypatch, EntryPoint("xx", "test_packs:other_pack", packs.GROUP))
+    register_packs(monkeypatch, EntryPoint("xx", "test_packs:other_pack", packs.GROUP))
     both = [load_pack("it"), load_pack("xx")]
     assert markets_for(["Xtown, Xland", "Milano, Italia", "Xland"], both) == {
         "it": ["Milano, Italia"],
