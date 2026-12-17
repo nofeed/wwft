@@ -472,8 +472,13 @@ class MarketPack(BaseModel):
         return [family.id for family in self.role_families]
 
 
+def _union_key(item: object) -> object:
+    return item.model_dump_json() if isinstance(item, BaseModel) else item
+
+
 def _union[T](base: list[T], extra: list[T]) -> list[T]:
-    return base + [item for item in extra if item not in base]
+    known = {_union_key(item) for item in base}
+    return base + [item for item in extra if _union_key(item) not in known]
 
 
 def _union_map[K, T](base: dict[K, list[T]], extra: dict[K, list[T]]) -> dict[K, list[T]]:
