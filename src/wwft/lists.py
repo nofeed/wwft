@@ -176,8 +176,6 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
     history = applications.History(apps, applications.matchers(conn), gender, common, reapply)
     forms = history.forms
     for candidate in candidates:
-        if candidate.set_aside:  # an earlier stage's verdict stands
-            continue
         view = _view(candidate.job, forms, ctx.sources)
         if white := _hit(lists["whitelist"], view, forms):
             candidate.flags.append(
@@ -186,11 +184,11 @@ async def apply_lists(candidates: list[Candidate], ctx: PipelineContext) -> list
                 )
             )
         elif black := _hit(lists["blacklist"], view, forms):
-            candidate.set_aside = _blacklisted(black)
-        if not candidate.set_aside and (found := history.message(candidate.job)):
+            candidate.set_aside.append(_blacklisted(black))
+        if found := history.message(candidate.job):
             message, aside = found
             if aside:
-                candidate.set_aside = message
+                candidate.set_aside.append(message)
             else:
                 candidate.flags.append(message)
     applications.set_aside_duplicates(candidates, history)

@@ -425,8 +425,8 @@ def test_own_companies_add_boards(in_italy):
 
 def _judged(judge, job):
     """The verdict as the user reads it."""
-    reason, flags = judge.verdict({"extraction": Extraction()} | job)
-    return (reason.render() if reason else None), [flag.render() for flag in flags]
+    reasons, flags = judge.verdict({"extraction": Extraction()} | job)
+    return (reasons[0].render() if reasons else None), [flag.render() for flag in flags]
 
 
 def _extracted(extraction):
@@ -469,8 +469,8 @@ def test_a_reserved_post_is_flagged_never_set_aside(value, flags):
 
 def test_an_evergreen_post_is_flagged_never_set_aside():
     evergreen = Extraction(evergreen=Stated(value=True, quote="Candidatura spontanea", confidence=0.9))
-    reason, flags = _judge(SearchFilters()).verdict(_extracted(evergreen))
-    assert reason is None and [flag.code for flag in flags] == ["job.evergreen"]
+    reasons, flags = _judge(SearchFilters()).verdict(_extracted(evergreen))
+    assert reasons == [] and [flag.code for flag in flags] == ["job.evergreen"]
     assert flags[0].render() == 'open application, not a specific vacancy: "Candidatura spontanea"'
 
 
@@ -519,8 +519,8 @@ def test_compliance_issues_are_flagged_never_set_aside():
     job = {"id": 1, "title": "x", "remote": "onsite", "location": "Milano", "disagree": [], "listings": [],
            "salary_min": None, "salary_max": None, "description": "x",
            "extraction": Extraction(compliance=issues)}  # fmt: skip
-    reason, flags = _judge(SearchFilters()).verdict(job)
-    assert reason is None
+    reasons, flags = _judge(SearchFilters()).verdict(job)
+    assert reasons == []
     assert [(flag.code, flag.render()) for flag in flags] == [
         ("job.may_not_comply", 'may not comply with employment law: "CV con foto"'),
         (

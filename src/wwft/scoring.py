@@ -105,7 +105,7 @@ async def score_stage(candidates: list[Candidate], ctx: PipelineContext) -> list
         c.score = rank.score(c.job, mine, semantic.get(c.job["id"]), implied)
     passed.sort(key=lambda c: c.score["score"], reverse=True)
     floor = ctx.filters.min_match
-    for c in passed:
+    for c in candidates:  # a job already set aside lists this reason too
         if floor is not None and c.score["score"] < floor:
-            c.set_aside = Message.of("job.below_match_threshold", "match below {floor}", floor=floor)
+            c.set_aside.append(Message.of("job.below_match_threshold", "match below {floor}", floor=floor))
     return [c for c in passed if not c.set_aside] + [c for c in candidates if c.set_aside]

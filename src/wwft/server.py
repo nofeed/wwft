@@ -12,11 +12,12 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from wwft import __version__, applications, employers, history, jobs, learning, lists, saved, verify
+from wwft import __version__, applications, employers, filtered, history, jobs, learning, lists, saved, verify
 from wwft.applications import Status, TrackApplication
 from wwft.claims import Claim
 from wwft.contracts import SearchFilters
 from wwft.employers import Corrected, Resolver
+from wwft.filtered import FilteredQuery
 from wwft.layers import GLOBAL, field_key
 from wwft.learning import Refusal
 from wwft.lists import ListChange
@@ -150,11 +151,21 @@ def setup_status() -> dict[str, Any]:
 async def search_jobs(filters: SearchFilters | None = None) -> dict[str, Any]:
     """Search every active job source at once; omitted filters default to your saved preferences.
 
-    Returns compact rows (use get_job for the full description), how many jobs were set aside and why,
-    which preferences were applied, and the status of every source (fetched, cached or failed).
+    Returns compact rows (use get_job for the full description), how many jobs were set aside and why
+    (list_filtered lists them), which preferences were applied, and the status of every source (fetched,
+    cached or failed).
     """
     with user_store() as store:
         return await run_search(store, filters or SearchFilters())
+
+
+def list_filtered(query: FilteredQuery | None = None) -> dict[str, Any]:
+    """The jobs the latest search (or the latest run of saved_search) set aside, best score first: each with
+    every reason, the deciding one first, its explanation, the ad's own words when a reason quotes them, and
+    what would change it. Only the latest run is kept, so there is no `since`. `reason` keeps the jobs with
+    that set-aside reason; `offset` and `limit` page them (`next_offset`). To show a job anyway, pass its id
+    in show_anyway: it comes back in full in `shown_anyway`, for this answer only; nothing is saved."""
+    return in_store(lambda store: filtered.list_filtered(store.conn, query or FilteredQuery()))
 
 
 def save_search(name: str, filters: SearchFilters | None = None) -> dict[str, Any]:
@@ -346,6 +357,7 @@ def build_server() -> MCPServer:
     server.add_tool(undo_change_tool, name="undo_change")
     server.add_tool(setup_status, name="status")
     server.add_tool(search_jobs)
+    server.add_tool(list_filtered)
     server.add_tool(get_job)
     server.add_tool(set_company)
     for tool in (save_search, list_saved_searches, delete_saved_search, run_saved_search):

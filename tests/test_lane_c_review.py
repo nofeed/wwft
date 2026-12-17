@@ -82,12 +82,25 @@ async def test_a_platform_entry_matches_the_source_id_never_the_url_host(store):
     assert [bool(c.set_aside) for c in await _stage(store, jobs)] == [True, False]
 
 
-async def test_the_lists_stage_keeps_another_stages_set_aside(store):
+async def test_the_lists_stage_adds_its_reason_after_another_stages(store):
     _add(store, "company", "Acme")
     ctx = PipelineContext(store, SearchFilters(), set(), None, [], {})  # type: ignore[arg-type]
-    earlier = Candidate(_job(), set_aside=lists.Message.of("job.too_old", "old"))
+    earlier = Candidate(_resolved(store, _job()), set_aside=[lists.Message.of("job.too_old", "old")])
     (kept,) = await lists.apply_lists([earlier], ctx)
-    assert kept.set_aside.code == "job.too_old"
+    assert [reason.code for reason in kept.set_aside] == ["job.too_old", "job.blacklisted"]
+
+
+async def test_a_job_set_aside_earlier_is_marked_duplicate_but_never_kept_as_the_original(store):
+    ctx = PipelineContext(store, SearchFilters(), set(), None, [], {})  # type: ignore[arg-type]
+    old = [lists.Message.of("job.too_old", "old")]
+    first, second = (Candidate(_resolved(store, _job(n, title="Rails Developer"))) for n in (1, 2))
+    second.set_aside = list(old)
+    await lists.apply_lists([first, second], ctx)
+    assert [m.code for m in second.set_aside] == ["job.too_old", "job.duplicate"]
+    first, second = (Candidate(_resolved(store, _job(n, title="Rails Developer"))) for n in (1, 2))
+    first.set_aside = list(old)
+    await lists.apply_lists([first, second], ctx)
+    assert second.set_aside == []
 
 
 async def test_simple_duplicates_need_the_same_company_and_city(store):
@@ -99,7 +112,7 @@ async def test_simple_duplicates_need_the_same_company_and_city(store):
         _job(5, title="Chef"),
     ]
     result = await _stage(store, jobs)
-    assert [c.set_aside.code if c.set_aside else None for c in result] == [
+    assert [c.set_aside[0].code if c.set_aside else None for c in result] == [
         None,
         "job.duplicate",
         None,
@@ -257,7 +270,7 @@ async def test_a_title_only_match_is_a_possible_duplicate_flag_not_a_set_aside(r
     rails = TrackApplication(title="Rails Developer", location="Milano", applied_at="2026-11-03")
     applications.track(ready, rails)
     result = await _stage(ready, [_job(1, title="Senior Rails Developer"), _job(2, title="Chef")])
-    assert result[0].set_aside is None
+    assert result[0].set_aside == []
     assert [flag.render() for flag in result[0].flags] == [
         'Possible duplicate: on 3 Nov you applied to "Rails Developer" (no company recorded)'
     ]
@@ -267,9 +280,9 @@ async def test_a_title_only_match_is_a_possible_duplicate_flag_not_a_set_aside(r
         TrackApplication(company="Beta", title="Ops Engineer", location="Milano", applied_at="2026-11-04"),
     )
     (nameless,) = await _stage(ready, [_job(3, title="Ops Engineer", company=None)])
-    assert nameless.set_aside is None and nameless.flags == []
+    assert nameless.set_aside == [] and nameless.flags == []
     (same,) = await _stage(ready, [_job(4, title="Ops Engineer", company="Beta Srl")])
-    assert same.set_aside.render() == "already applied on 4 Nov via your history"
+    assert same.set_aside[0].render() == "already applied on 4 Nov via your history"
 
 
 async def _possible(store, title, location="Milano"):
@@ -329,7 +342,7 @@ async def test_a_generic_title_at_the_same_employer_is_still_already_applied(rea
     here, there = await _stage(
         ready, [_job(1, title="Magazziniere"), _job(2, title="Magazziniere", location="Roma")]
     )
-    assert here.set_aside.code == "job.already_applied"
+    assert here.set_aside[0].code == "job.already_applied"
     assert [flag.code for flag in there.flags] == ["job.applied_same_role_elsewhere"]
 
 
@@ -468,13 +481,13 @@ async def test_a_company_entry_hides_only_the_whole_name_and_says_nothing_of_a_l
     _add(ready, "company", "Prima S.p.A.")
     jobs = [_job(1, company="Prima Srl"), _job(2, company="Prima Industrie SpA")]
     exact, longer = await _stage(ready, jobs)
-    assert exact.set_aside is not None and longer.set_aside is None and longer.flags == []
+    assert exact.set_aside != [] and longer.set_aside == [] and longer.flags == []
 
 
 async def test_an_entry_made_only_of_a_legal_form_matches_no_company(store):
     _add(store, "company", "S.p.A.")
     (job,) = await _stage(store, [_job(1, company="Acme S.p.A.")])
-    assert job.set_aside is None and job.flags == []
+    assert job.set_aside == [] and job.flags == []
 
 
 async def test_a_keyword_is_a_whole_word(store):
@@ -566,9 +579,9 @@ async def test_a_job_with_no_company_matches_no_application_by_title_nor_another
     applications.track(ready, TrackApplication(title="Rails Developer"))
     applications.track(ready, TrackApplication(company="Beta", title="Chef"))
     (nameless,) = await _stage(ready, [_job(1, title="Rails Developer", company=None)])
-    assert nameless.set_aside is None and nameless.flags == []
+    assert nameless.set_aside == [] and nameless.flags == []
     (other,) = await _stage(ready, [_job(2, title="Chef", company="Acme")])
-    assert other.flags == [] and other.set_aside is None
+    assert other.flags == [] and other.set_aside == []
 
 
 def test_the_newest_application_for_a_job_speaks(ready):
@@ -626,7 +639,7 @@ async def test_facts_beat_the_whitelist_an_applied_job_is_set_aside_even_when_wh
         ready, TrackApplication(company="Acme", title="Role 1", location="Milano", applied_at="2026-11-03")
     )
     (job,) = await _stage(ready, [_job(1)])
-    assert job.set_aside.render() == "already applied on 3 Nov via your history"
+    assert job.set_aside[0].render() == "already applied on 3 Nov via your history"
 
 
 async def test_a_platform_entry_matches_the_sources_display_name(store):
@@ -637,7 +650,7 @@ async def test_a_platform_entry_matches_the_sources_display_name(store):
         store, [_job(1, urls=["https://x.example/1"])], {"x": SimpleNamespace(name="Toptal Jobs", ats=None)}
     )
     (miss,) = await _stage(store, [_job(2, urls=["https://x.example/2"])])
-    assert hit.set_aside is not None and miss.set_aside is None
+    assert hit.set_aside != [] and miss.set_aside == []
 
 
 def _job_with_listing(store, job_id, city):
@@ -1045,10 +1058,10 @@ async def test_the_same_employer_and_title_in_another_city_is_flagged_not_set_as
         ready, TrackApplication(company="Acme", title="Dev", location="Bergamo (BG)", applied_at="2026-11-03")
     )
     milano, bergamo = await _stage(ready, [_job(1, title="Dev"), _job(2, title="Dev", location="Bergamo")])
-    assert milano.set_aside is None
+    assert milano.set_aside == []
     assert [flag.render() for flag in milano.flags] == ["You applied to the same role in Bergamo on 3 Nov"]
     assert milano.flags[0].code == f"job.{ReasonCode.APPLIED_SAME_ROLE_ELSEWHERE}"
-    assert bergamo.set_aside.render() == "already applied on 3 Nov via your history"
+    assert bergamo.set_aside[0].render() == "already applied on 3 Nov via your history"
 
 
 async def test_an_application_or_a_job_with_no_city_is_only_flagged(ready):
@@ -1057,7 +1070,7 @@ async def test_an_application_or_a_job_with_no_city_is_only_flagged(ready):
     unknown, nowhere = await _stage(
         ready, [_job(1, title="Dev"), _job(2, title="Ops", company="Beta", location=None)]
     )
-    assert unknown.set_aside is None and nowhere.set_aside is None
+    assert unknown.set_aside == [] and nowhere.set_aside == []
     assert [flag.render() for flag in unknown.flags] == ["You applied to the same role on 3 Nov"]
     assert nowhere.flags[0].code == "job.applied_same_role_elsewhere"
 
@@ -1111,7 +1124,7 @@ async def test_cities_compare_as_their_pack_names_them_and_the_newest_elsewhere_
         "Remote - Milan",
     ]
     staged = await _stage(ready, [_job(n, title="Dev", location=where) for n, where in enumerate(places, 1)])
-    assert [job.set_aside.render() for job in staged] == ["already applied on 3 Nov via your history"] * 5
+    assert [job.set_aside[0].render() for job in staged] == ["already applied on 3 Nov via your history"] * 5
     (torino,) = await _stage(ready, [_job(9, title="Dev", location="Torino")])
     assert [flag.render() for flag in torino.flags] == ["You applied to the same role in Roma on 5 Nov"]
 
@@ -1119,13 +1132,13 @@ async def test_cities_compare_as_their_pack_names_them_and_the_newest_elsewhere_
 async def test_a_place_the_pack_does_not_know_compares_folded(ready):
     applications.track(ready, TrackApplication(company="Acme", title="Dev", location="SESTO SAN GIOVANNI"))
     (job,) = await _stage(ready, [_job(1, title="Dev", location="Sesto San Giovanni (MI)")])
-    assert job.set_aside is not None and job.set_aside.code == "job.already_applied"
+    assert job.set_aside != [] and job.set_aside[0].code == "job.already_applied"
 
 
 async def test_no_city_on_either_side_is_only_flagged(ready):
     applications.track(ready, TrackApplication(company="Acme", title="Dev", applied_at="2026-11-03"))
     (job,) = await _stage(ready, [_job(1, title="Dev", location=None)])
-    assert job.set_aside is None
+    assert job.set_aside == []
     assert [flag.render() for flag in job.flags] == ["You applied to the same role on 3 Nov"]
 
 
@@ -1152,7 +1165,7 @@ def test_an_imported_role_in_two_cities_imports_twice(ready):
 async def test_a_homonym_abroad_is_not_the_pack_city(ready):
     applications.track(ready, TrackApplication(company="Acme", title="Dev", location="Venezia"))
     (job,) = await _stage(ready, [_job(1, title="Dev", location="Venice, CA")])
-    assert job.set_aside is None and job.flags[0].code == "job.applied_same_role_elsewhere"
+    assert job.set_aside == [] and job.flags[0].code == "job.applied_same_role_elsewhere"
 
 
 def _rows(store, columns="job_id, location, current_status"):
@@ -1224,14 +1237,14 @@ def test_a_city_given_by_name_fills_the_one_an_application_lacks(ready):
 async def test_namesake_comuni_in_other_provinces_are_other_cities(ready):
     applications.track(ready, TrackApplication(company="Acme", title="Dev", location="Castro (BG)"))
     (job,) = await _stage(ready, [_job(1, title="Dev", location="Castro (LE)")])
-    assert job.set_aside is None and job.flags[0].code == "job.applied_same_role_elsewhere"
+    assert job.set_aside == [] and job.flags[0].code == "job.applied_same_role_elsewhere"
 
 
 async def test_milan_and_milano_listings_are_duplicates(ready):
     _, second = await _stage(
         ready, [_job(1, title="Dev", location="Milan"), _job(2, title="Dev", location="Milano (MI)")]
     )
-    assert second.set_aside is not None and second.set_aside.code == "job.duplicate"
+    assert second.set_aside != [] and second.set_aside[0].code == "job.duplicate"
 
 
 async def test_a_location_that_names_no_place_is_not_shown_as_a_city(ready):
@@ -1249,7 +1262,7 @@ async def test_a_listing_that_moves_to_a_new_job_in_another_city_is_still_alread
     moved = save_job(ready, Adzuna.info, Job(**posting, company="Acme", location="Sesto San Giovanni (MI)"))
     assert moved != first
     (job,) = await _stage(ready, jobs.load_jobs(ready.conn, {moved}))
-    assert job.set_aside.render() == "already applied on 3 Nov via Adzuna"
+    assert job.set_aside[0].render() == "already applied on 3 Nov via Adzuna"
 
 
 def test_the_migration_gives_job_linked_applications_their_listing_keys(ready, monkeypatch, tmp_path):
@@ -1300,9 +1313,9 @@ def _rejected(store, days_ago):
 async def test_a_rejection_sets_aside_the_same_cluster_within_the_cooldown_and_only_flags_another(ready):
     day = _rejected(ready, 10)
     same, other = await _stage(ready, [_job(1, title="Dev"), _job(2, title="Dev")])
-    assert same.set_aside.code == f"job.{ReasonCode.ALREADY_REJECTED}"
-    assert same.set_aside.render() == "already applied on 5 Jan via Adzuna, then rejected"
-    assert other.set_aside is None
+    assert same.set_aside[0].code == f"job.{ReasonCode.ALREADY_REJECTED}"
+    assert same.set_aside[0].render() == "already applied on 5 Jan via Adzuna, then rejected"
+    assert other.set_aside == []
     assert [flag.render() for flag in other.flags] == [f"You were rejected for this role on {day}"]
     assert other.flags[0].code == f"job.{ReasonCode.REJECTED_BEFORE}"
 
@@ -1310,16 +1323,16 @@ async def test_a_rejection_sets_aside_the_same_cluster_within_the_cooldown_and_o
 async def test_after_the_cooldown_the_same_cluster_is_shown_as_rejected_before(ready):
     day = _rejected(ready, 180)
     (job,) = await _stage(ready, [_job(1, title="Dev")])
-    assert job.set_aside is None
+    assert job.set_aside == []
     assert [flag.render() for flag in job.flags] == [f"You were rejected for this role on {day}"]
 
 
 async def test_the_cooldown_follows_the_reapply_setting(ready):
     _rejected(ready, 20)
     set_setting(ready, "applications.reapply_after_days", 21, "user")
-    assert (await _stage(ready, [_job(1, title="Dev")]))[0].set_aside is not None
+    assert (await _stage(ready, [_job(1, title="Dev")]))[0].set_aside != []
     set_setting(ready, "applications.reapply_after_days", 20, "user")
-    assert (await _stage(ready, [_job(1, title="Dev")]))[0].set_aside is None
+    assert (await _stage(ready, [_job(1, title="Dev")]))[0].set_aside == []
 
 
 def _quiet(store, days, **fields):
@@ -1396,7 +1409,7 @@ async def test_a_status_other_than_applied_given_at_create_is_dated_today(ready)
     _job_with_listing(ready, 1, "Milano")
     applications.track(ready, TrackApplication(job_id=1, applied_at=date(2026, 1, 5), status="rejected"))
     (job,) = await _stage(ready, [_job(1, title="Dev")])
-    assert job.set_aside.code == f"job.{ReasonCode.ALREADY_REJECTED}"
+    assert job.set_aside[0].code == f"job.{ReasonCode.ALREADY_REJECTED}"
     _quiet(ready, 90, company="Beta", title="Ops", status="interviewing")
     assert learning.list_learned(ready.conn, None, None) == []
     table = "| Company | Role | Date | Status |\n|---|---|---|---|\n| Gamma | Dev | 2026-01-05 | rejected |\n"
