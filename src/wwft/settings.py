@@ -806,7 +806,7 @@ def set_settings(store: Store, values: dict[str, Any], source: Source) -> dict[s
         try:
             refuse_sensitive(name)
             set_setting(store, name, value, source)
-        except SettingError as exc:
+        except (SettingError, LayerError) as exc:
             refused[name] = str(exc)
     return refused
 
@@ -844,12 +844,11 @@ def undo_change(store: Store, change_id: int) -> Change:
 
 def unreported_changes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """Changes you haven't been shown yet (made by a migration, later learned), each listed once."""
-    rows = conn.execute(
-        "SELECT id, field, old_value, new_value, source, changed_at FROM preference_changes "
-        "WHERE reported = 0 AND undone = 0 ORDER BY id"
-    ).fetchall()
     with conn:
-        conn.execute("UPDATE preference_changes SET reported = 1 WHERE reported = 0")
+        rows = conn.execute(
+            "UPDATE preference_changes SET reported = 1 WHERE reported = 0 "
+            "RETURNING id, field, old_value, new_value, source, undone"
+        ).fetchall()
     return [
         {
             "change_id": row["id"],
@@ -859,7 +858,8 @@ def unreported_changes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             "source": row["source"],
             "undo": t("change.undo", "undo_change {change_id}", change_id=row["id"]),
         }
-        for row in rows
+        for row in sorted(rows, key=lambda row: row["id"])
+        if not row["undone"]
         for spec in [setting(split_key(row["field"])[1])]
     ]
 

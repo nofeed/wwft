@@ -70,8 +70,17 @@ class ReasonCode(StrEnum):
     PRACTICAL_REQUIREMENT = "practical_requirement"  # F: a driving licence, shifts, a certificate (T15)
 
 
-_CODES = list(ReasonCode)
-SET_ASIDE_CODES = frozenset(_CODES[: _CODES.index(ReasonCode.AD_LANGUAGE_FOREIGN)])  # the codes above "Flags"
+SET_ASIDE_CODES = frozenset({
+    ReasonCode.DEAL_BREAKER, ReasonCode.EXCLUDED_ROLE_FAMILY,
+    ReasonCode.EXCLUDED_STACK, ReasonCode.BELOW_MATCH_THRESHOLD, ReasonCode.REGION_RESTRICTED,
+    ReasonCode.NOT_ELIGIBLE, ReasonCode.REQUIRED_LANGUAGE, ReasonCode.AD_LANGUAGE,
+    ReasonCode.BELOW_SALARY_FLOOR, ReasonCode.BELOW_DAY_RATE_FLOOR, ReasonCode.EXCLUDED_SENIORITY,
+    ReasonCode.EXCLUDED_CONTRACT_TYPE, ReasonCode.BLACKLISTED, ReasonCode.ALREADY_APPLIED,
+    ReasonCode.ALREADY_REJECTED, ReasonCode.DUPLICATE, ReasonCode.PROBABLY_CLOSED, ReasonCode.CLOSED,
+    ReasonCode.BELOW_MIN_VERIFICATION, ReasonCode.RESERVED_CATEGORY, ReasonCode.EVERGREEN,
+    ReasonCode.NO_QUERY_MATCH, ReasonCode.OTHER_FAMILY, ReasonCode.NEEDS_STACK, ReasonCode.WORK_MODE,
+    ReasonCode.OUTSIDE_LOCATIONS, ReasonCode.TOO_OLD,
+})  # fmt: skip
 
 
 def _set_aside_code(code: ReasonCode) -> ReasonCode:
