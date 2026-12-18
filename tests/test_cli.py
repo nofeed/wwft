@@ -28,14 +28,14 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     caplog.set_level(logging.DEBUG)
     answers(
         str(resume_file("en", "pdf")),
+        "Turin, Milan",  # locations: change
+        "",  # markets: confirm what the locations suggest
         "",  # role families: accept backend, platform
         "",  # skills: accept what the resume names
-        "Turin, Milan",  # locations: change
         "",  # remote: accept
         "a lot",  # salary floor: invalid, asked again
         "55000 EUR",
         "",  # spoken languages: accept
-        "",  # markets: confirm what the locations suggest
         "",  # work rights: confirm what the locations suggest
         "Acme",  # blacklist: no kind, asked again
         "company: Acme; keyword: gambling",
@@ -95,7 +95,7 @@ def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_fi
 
 
 def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
-    answers(str(resume_file("minimal", "md")), *[""] * 6, "remote", "", "", "", "", "", "")
+    answers(str(resume_file("minimal", "md")), "", "remote", *[""] * 11)
     assert cli.main(["init"]) == 0
     assert "Remote jobs aren't a market" in capsys.readouterr().out
 

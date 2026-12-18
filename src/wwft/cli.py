@@ -21,7 +21,7 @@ from wwft.onboarding import (
     import_resume,
     work_rights_from_locations,
 )
-from wwft.packs import all_families
+from wwft.packs import RoleFamily, all_families
 from wwft.resume import ResumeError
 from wwft.server import build_server
 from wwft.settings import (
@@ -154,17 +154,24 @@ def _warm_up_model(store: Store) -> None:
         print(f"  could not load it ({type(exc).__name__}); searches will rank by skills and date")
 
 
-def init(store: Store) -> None:
-    text = _ask_resume(store)
+def _resume_claims(store: Store, text: str) -> tuple[dict[str, Claim], list[RoleFamily]]:
     families = all_families(taxonomy_packs(store.conn))
     accepted, _ = check_claims(extract_claims(text, families), text)
-    claims = {claim.field: claim for claim in accepted}
-    print("\nRole families you can choose from: " + ", ".join(family.id for family in families))
-    for name in RESUME_FIELDS:
-        _ask_setting(store, name, _from_resume(claims.get(name)))
+    return {claim.field: claim for claim in accepted}, families
+
+
+def init(store: Store) -> None:
+    text = _ask_resume(store)
+    claims, _ = _resume_claims(store, text)
+    _ask_setting(store, "locations", _from_resume(claims.get("locations")))
     if derive_markets(store):
         print("\nYour locations suggest these markets; press Enter to confirm or change them.")
     _ask_setting(store, "markets", None)
+    claims, families = _resume_claims(store, text)  # role families come from the markets just chosen
+    print("\nRole families you can choose from: " + ", ".join(family.id for family in families))
+    for name in RESUME_FIELDS:
+        if name != "locations":
+            _ask_setting(store, name, _from_resume(claims.get(name)))
     rights, places = work_rights_from_locations(store.conn)
     why = f"your locations ({', '.join(places)}) suggest it; press Enter only if it is right"
     _ask_setting(store, "work_rights", Proposal(rights, "user", places, why) if rights else None)
