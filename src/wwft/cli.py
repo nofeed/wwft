@@ -273,7 +273,7 @@ def _parser() -> argparse.ArgumentParser:
     pack_cmd = commands.add_parser("pack", help="market packs")
     pack_cmd.add_argument("action", choices=["build"], help="fetch ESCO occupation labels for your markets")
     _plugin_commands(commands, markets.MARKETS, "installed packs, whether active, and official ones to add")
-    _plugin_commands(commands, packages.SOURCES, "installed sources and official ones to add")
+    _plugin_commands(commands, packages.SOURCES, "installed sources")
     return parser
 
 

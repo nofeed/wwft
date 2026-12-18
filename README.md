@@ -143,9 +143,8 @@ is the full example. A pack registered under an id that is already installed add
 More sources install as plugins, which stay off until you add them to `sources.enabled`:
 
 ```sh
-wwft source add iprogrammatori                  # an official source: Italian IT jobs
-wwft source add https://github.com/someone/wwft-source-x   # optional @tag or @branch
-wwft source list                                # installed sources and official ones to add
+wwft source add https://github.com/nofeed/wwft-source-iprogrammatori   # Italian IT jobs; optional @tag or @branch
+wwft source list                                # installed sources
 wwft source remove iprogrammatori               # wwft's own sources can only be disabled
 wwft set sources.enabled iprogrammatori
 ```

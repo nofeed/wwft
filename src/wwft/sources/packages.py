@@ -1,4 +1,4 @@
-"""Source plugins as packages: which are installed, the official ones to add, and removing one."""
+"""Source plugins as packages: which are installed, and removing one."""
 
 from typing import Any
 
@@ -7,18 +7,17 @@ from wwft.messages import t
 from wwft.packs import PackError
 from wwft.sources import GROUP, load_sources
 
-OFFICIAL_SOURCES = {"iprogrammatori": "https://github.com/nofeed/wwft-source-iprogrammatori"}
 SOURCES = plugins.Kind(
     command="source",
     group=GROUP,
-    official=OFFICIAL_SOURCES,
+    official={},  # sources install by git URL until the registry (0.2)
     noun="source",
     enable="Switch them on with `wwft set sources.enabled` or update_preferences in the chat",
 )
 
 
 def list_installed() -> dict[str, list[dict[str, Any]]]:
-    """Installed sources, a broken registration with its reason; then the official ones to add."""
+    """Installed sources, and each broken registration with its reason."""
     found, rejected = load_sources()
     installed: list[dict[str, Any]] = [
         {"id": name, "name": it.adapter.info.name, "origin": it.origin, "version": it.version}

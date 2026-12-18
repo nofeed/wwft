@@ -276,9 +276,9 @@ def _source_dist(package, *ids):
     return dist(package, *(EntryPoint(name, f"{package.replace('-', '_')}:Source", SOURCES) for name in ids))
 
 
-def test_an_official_source_installs_by_its_id_and_reports_what_it_registered(installer, capsys):
+def test_a_source_installs_by_git_url_and_reports_what_it_registered(installer, capsys):
     installer.state.installs = [_source_dist("wwft-source-iprogrammatori", "iprogrammatori")]
-    assert cli.main(["source", "add", "iprogrammatori"]) == 0
+    assert cli.main(["source", "add", "https://github.com/nofeed/wwft-source-iprogrammatori"]) == 0
     assert installer.ran == [
         [
             sys.executable,
