@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -2316,6 +2316,7 @@ dependencies = [
     { name = "httpx" },
     { name = "mcp" },
     { name = "numpy" },
+    { name = "packaging" },
     { name = "platformdirs" },
     { name = "pydantic" },
     { name = "pypdf" },
@@ -2339,6 +2340,7 @@ dev = [
     { name = "respx" },
     { name = "ruff" },
     { name = "wwft", extra = ["embeddings"] },
+    { name = "wwft-market-it" },
 ]
 
 [package.metadata]
@@ -2347,6 +2349,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "numpy", specifier = ">=2.5.5" },
+    { name = "packaging", specifier = ">=24.0" },
     { name = "platformdirs", specifier = ">=4.14.8" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pypdf", specifier = ">=7.2.0" },
@@ -2366,4 +2369,13 @@ dev = [
     { name = "respx", specifier = ">=0.23.1" },
     { name = "ruff", specifier = ">=0.17.6" },
     { name = "wwft", extras = ["embeddings"] },
+    { name = "wwft-market-it", git = "https://github.com/nofeed/wwft-market-it?tag=v0.1.0" },
+]
+
+[[package]]
+name = "wwft-market-it"
+version = "0.1.0"
+source = { git = "https://github.com/nofeed/wwft-market-it?tag=v0.1.0#0eb823a6a2add5552ec2d59e1a14fc31c94b12e4" }
+dependencies = [
+    { name = "wwft" },
 ]

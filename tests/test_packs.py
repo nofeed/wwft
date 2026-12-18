@@ -246,11 +246,42 @@ def test_a_pack_implies_only_languages_core_knows(monkeypatch):
 def test_a_plugin_must_return_the_pack_it_registers(monkeypatch):
     register_packs(
         monkeypatch,
-        EntryPoint("it", "wwft.packs.it:pack", packs.GROUP),
-        EntryPoint("de", "wwft.packs.it:pack", packs.GROUP),
+        EntryPoint("de", "wwft_market_it:pack", packs.GROUP),
     )
     with pytest.raises(PackError, match="returns pack 'it'"):
         load_pack("de")
+
+
+@pytest.mark.parametrize(
+    ("api", "why"),
+    [
+        (">=2.0,<3", "needs market API >=2.0,<3, wwft has 1.0; update wwft"),
+        ("~=1.5", "needs market API ~=1.5, wwft has 1.0; update wwft"),
+        ("<1.0", "needs market API <1.0, wwft has 1.0; update the pack"),
+        ("==0.*", "needs market API ==0.*, wwft has 1.0; update the pack"),
+        (None, "declares no valid market API range; update the pack"),
+        ("one", "declares no valid market API range; update the pack"),
+    ],
+)
+def test_a_pack_outside_the_market_api_is_off_and_never_imported(monkeypatch, api, why):
+    register_packs(monkeypatch, EntryPoint("zz", "no_such_module:pack", packs.GROUP), api=api)
+    with pytest.raises(PackError, match=f"^market pack no_such_module {re.escape(why)}$"):
+        load_pack("zz")
+    assert [pack.id for pack in installed_packs()] == ["it"]
+
+
+def test_a_plugin_outside_the_market_api_turns_its_whole_pack_off(monkeypatch):
+    register_packs(monkeypatch, EntryPoint("it", "test_packs:plugin_pack", packs.GROUP), api=">=2")
+    with pytest.raises(PackError, match="update wwft"):
+        load_pack("it")
+    assert installed_packs() == []
+
+
+def test_with_no_pack_installed_wwft_names_the_one_to_add(monkeypatch):
+    monkeypatch.setattr(packs, "distributions", list)
+    assert installed_packs() == []
+    with pytest.raises(PackError, match="^no market installed: wwft market add it$"):
+        load_pack("it")
 
 
 def test_missing_pack():

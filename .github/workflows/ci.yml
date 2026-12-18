@@ -25,7 +25,7 @@ jobs:
         run: uv run mypy src
       - name: pip-audit (dependency vulnerability scan)
         run: |
-          uv export --frozen --no-emit-project -o requirements.txt
+          uv export --frozen --no-emit-project --no-emit-package wwft-market-it -o requirements.txt  # our own pack, from git: no hash to audit
           uvx pip-audit==2.10.1 -r requirements.txt --disable-pip --require-hashes
       - name: Build sdist and wheel
         run: uv build
@@ -94,6 +94,7 @@ jobs:
           "$bin/python" -m pip install dist/*.whl
           "$bin/wwft" --version
           "$bin/wwft" init --help
+          "$bin/wwft" market add it
           "$bin/wwft" market list | grep -q "^it  Italy"
           "$bin/python" -c "import wwft.search, wwft.server"
       - name: uv tool install
