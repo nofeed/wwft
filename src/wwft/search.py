@@ -250,11 +250,14 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     info = task.adapter.info
     query, normalise = _scoped(task, ctx)
     approximate = {"approximate": _approximate(info, task.scope, query, ctx)}
+    partial_note = t("source.partial_paging", "partial: rate limit")
     interval, fetched_at = info.feed_interval, last_fetch(ctx.store.conn, info.id, task.scope)
     if _is_fresh(interval, fetched_at):
         return {"status": "cached"} | approximate
-    # A feed source that can't be fetched now still shows the jobs of its last fetch.
-    stored = {"served": "stored"} | approximate if interval and fetched_at else {}
+    # A feed source that can't be fetched now still shows the jobs of its last fetch, a partial one too.
+    partial = interval and not fetched_at and jobs.current_job_ids(ctx.store.conn, info.id, task.scope)
+    stored = {"served": "stored"} | approximate if interval and (fetched_at or partial) else {}
+    stored |= {"partial": partial_note} if partial else {}
     budget = source_budget(ctx.store.conn, info, ctx.rate_limits)
     wait = (budget.next_slot() - datetime.now(UTC)).total_seconds()
     if wait > ctx.max_wait:
@@ -280,7 +283,7 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     status = "partial" if client.stopped_short else "ok"
     record_fetch(ctx.store.conn, info.id, task.scope, status, started)
     report: dict[str, Any] = {"status": "fetched" if status == "ok" else "partial", "count": len(listings)}
-    report |= {"note": t("source.partial_paging", "partial: rate limit")} if status == "partial" else {}
+    report |= {"note": partial_note} if status == "partial" else {}
     report |= {"skipped": dict(skipped)} if skipped else {}
     return report | approximate
 

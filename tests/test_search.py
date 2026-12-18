@@ -865,6 +865,36 @@ async def test_a_feed_that_fails_still_shows_its_stored_jobs_with_when_they_were
 
 
 @respx.mock
+async def test_a_rate_limited_feed_with_only_a_partial_fetch_shows_that_fetch(ready):
+    mock_sources(respx.mock)
+    first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    with ready.conn:
+        ready.conn.execute(
+            "UPDATE source_fetches SET status = 'partial', at = '2026-01-01T00:00:00+00:00' "
+            "WHERE kind = 'fetch'"
+        )
+        ready.conn.execute("UPDATE job_sources SET last_seen_at = '2026-01-01T00:00:00+00:00'")
+    set_setting(ready, "sources.rate_limits", {"remotive": 1}, "user")
+    again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    (remotive,) = again["sources"]
+    assert remotive.keys() == {
+        "source",
+        "scope",
+        "status",
+        "until",
+        "note",
+        "approximate",
+        "served",
+        "partial",
+    }
+    assert (remotive["status"], remotive["served"], remotive["partial"]) == (
+        "rate_limited", "stored", "partial: rate limit",
+    )  # fmt: skip
+    assert again["total"] == first["total"] > 0
+    assert {job["fetched"] for job in again["jobs"]} == {"1 Jan"}
+
+
+@respx.mock
 async def test_a_source_without_a_feed_shows_nothing_stored_when_its_fetch_fails(ready):
     routes = mock_sources(respx.mock)
     first = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
