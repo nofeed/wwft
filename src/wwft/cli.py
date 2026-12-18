@@ -79,7 +79,7 @@ def _ask_setting(store: Store, name: str, proposal: Proposal | None) -> None:
     default = proposal.value if proposal else current(store.conn, name)
     if proposal:
         print(f"\n{name}: {proposal.why}")
-    shown = f" [{_show(default)}]" if default is not None else " [unknown]"
+    shown = f" [{_show(default)}] (Enter keeps it)" if default is not None else " [unknown]"
     while True:
         answer = _ask(f"{name} ({spec.help}){shown}: ")
         try:
@@ -159,7 +159,7 @@ def init(store: Store) -> None:
     families = all_families(taxonomy_packs(store.conn))
     accepted, _ = check_claims(extract_claims(text, families), text)
     claims = {claim.field: claim for claim in accepted}
-    print("\nRole families: " + ", ".join(family.id for family in families))
+    print("\nRole families you can choose from: " + ", ".join(family.id for family in families))
     for name in RESUME_FIELDS:
         _ask_setting(store, name, _from_resume(claims.get(name)))
     if derive_markets(store):
@@ -169,7 +169,9 @@ def init(store: Store) -> None:
     why = f"your locations ({', '.join(places)}) suggest it; press Enter only if it is right"
     _ask_setting(store, "work_rights", Proposal(rights, "user", places, why) if rights else None)
     _ask_blacklist(store)
-    print()
+    print("\nJob board keys (free; press Enter to skip a board):")
+    print("- Adzuna: sign up at developer.adzuna.com and copy the app id and app key from your dashboard.")
+    print("- Jooble: fill in the API form on it.jooble.org; the key comes by email (100 requests a day).")
     for name, spec in SETTINGS.items():
         if spec.secret:
             _ask_key(store, name)

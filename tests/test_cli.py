@@ -48,6 +48,8 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     assert 'the resume says "Italian: native"; "English (C1"; "German – B1"' in out
     assert "amount and currency" in out
     assert "Still unknown" not in out
+    assert "Role families you can choose from: " in out
+    assert "- Adzuna: sign up at developer.adzuna.com" in out and "- Jooble: fill in the API form" in out
     with open_store() as store:
         rows = preference_rows(store.conn)
         assert setup_complete(store.conn)
@@ -105,7 +107,9 @@ def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     answers(str(resume_file("minimal", "md")), *[""] * 12)
     cli.main(["init"])
     out = capsys.readouterr().out
-    assert "[ruby]" in out and "[eu, ch]" in out and "suggest it" not in out
+    assert "[ruby] (Enter keeps it): " in out and "[eu, ch] (Enter keeps it): " in out
+    assert "suggest it" not in out
+    assert "[unknown] (Enter keeps it)" not in out
     with open_store() as store:
         rows = preference_rows(store.conn)
         assert (rows["skills"]["value"], rows["work_rights"]["value"]) == (["ruby"], ["eu", "ch"])
