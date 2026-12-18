@@ -1,4 +1,7 @@
-from importlib.metadata import EntryPoint
+import re
+from datetime import date
+from importlib.metadata import EntryPoint, entry_points
+from importlib.resources import files
 
 import pytest
 from support.market_pack import register_packs
@@ -311,3 +314,42 @@ def test_every_pack_resolves_a_location_by_its_own_countries(monkeypatch):
     }
     assert pack_place_name("Xtown, Xland", both) == ["Xtown"]
     assert wanted_locations(["Xtown", "Xland"], both) == []
+
+
+def exclusion_problems(readme: str) -> list[str]:
+    section = re.search(r"^## Excluded sources\n(.*?)(?=^## |\Z)", readme, re.MULTILINE | re.DOTALL)
+    rows = [line for line in section.group(1).splitlines() if line.startswith("|")][2:] if section else []
+    if not rows:
+        return ["no Excluded sources table"]
+    problems = []
+    for row in rows:
+        source, reason, checked = (cell.strip() for cell in row.strip("|").split("|"))
+        if not reason:
+            problems.append(f"{source}: no reason")
+        try:
+            date.fromisoformat(checked)
+        except ValueError:
+            problems.append(f"{source}: no ISO check date")
+    return problems
+
+
+@pytest.mark.parametrize("entry", entry_points(group=packs.GROUP), ids=lambda entry: entry.name)
+def test_every_market_pack_documents_its_excluded_sources(entry):
+    readme = files(entry.module).joinpath("README.md").read_text(encoding="utf-8")
+    assert exclusion_problems(readme) == []
+
+
+EXCLUSIONS = "## Excluded sources\n\n| Source | Reason | Checked |\n| - | - | - |\n"
+
+
+@pytest.mark.parametrize(
+    ("readme", "problem"),
+    [
+        ("# Pack\n\n## Sources\n\n- Jooble\n", "no Excluded sources table"),
+        ("## Excluded sources\n\nNone yet.\n", "no Excluded sources table"),
+        (EXCLUSIONS + "| X |  | 2026-12-17 |\n", "X: no reason"),
+        (EXCLUSIONS + "| X | Closed |  |\n", "X: no ISO check date"),
+    ],
+)
+def test_the_exclusions_check_fails_without_a_table_reason_or_date(readme, problem):
+    assert exclusion_problems(readme) == [problem]
