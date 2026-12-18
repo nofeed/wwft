@@ -9,15 +9,12 @@ same ones on Python 3.12 and 3.13, plus a gitleaks secret scan.
 Even minor lines are stable (0.2.x, 0.4.x). Each release is a `vX.Y.Z` tag with a GitHub release;
 a tag is never moved or reused.
 
-**Where a PR goes.** `main` is the latest stable release. Work for a release goes to its own branch,
-`release/X.Y.Z`; the stable release is tagged there and then merged into `main`. Experimental releases
-(odd minor lines) are tagged on their release branch and never merged into `main`; the next one
-branches from the previous release branch.
+**Where a PR goes.**
 
-Until the first stable release (0.2.0) there is no stable line yet, so for now PRs target `main`.
-The rule above applies from 0.2.0.
-
-- A fix needed by an open release branch and by the next one is cherry-picked (`git cherry-pick -x`).
+- **Until 0.2.0:** there is no stable release yet, so every PR (Dependabot's too) targets `main`, and
+  releases are tagged on `main`.
+- **From 0.2.0:** `main` is the latest stable release. Work for a release, Dependabot's included, goes to
+  `release/X.Y.Z`; when that release is tagged, the branch is merged into `main`.
 - Branch names: `feature/…`, `fix/…`, `docs/…`, `chore/…`.
 
 **Who merges.** Only the maintainer (@ngw) merges. `main` and `release/*` take changes only through a
