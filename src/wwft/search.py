@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -18,7 +19,7 @@ from wwft.claims import normalize
 from wwft.companies import legal_forms
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.db import now, pop_notices
-from wwft.eligibility import Places, hiring_places, region_verdict
+from wwft.eligibility import Places, hiring_places, region_verdict, zone_overlap
 from wwft.employers import Employer, ats_listings, employer_stage
 from wwft.extraction.models import Practical
 from wwft.extraction.salary import pay_country
@@ -337,6 +338,8 @@ class Judge:
     implied_languages: dict[str, list[str]]  # country: the languages its market pack implies
     rules: Rules
     respect_regions: bool = True  # off: a restricted region is shown, still flagged when unrecognised
+    local_offset: float = 0  # your UTC offset in hours
+    min_overlap_hours: int | None = None  # None: remote.timezone_overlap_check is off
 
     def verdict(self, job: dict[str, Any]) -> tuple[list[Message], list[Message]]:
         """Every reason it is set aside, the deciding one first, and the flags it is shown with."""
@@ -346,6 +349,7 @@ class Judge:
             flags.append(Message.of("job.sources_disagree", "sources disagree: {fields}", fields=fields))
         checks = (
             self._region,
+            self._zone,
             self._note,
             self._query,
             self._family,
@@ -383,6 +387,17 @@ class Judge:
         return Message.of(
             "job.region_restricted", "region restricted", "; ".join(dict.fromkeys(verdicts["restricted"]))
         )
+
+    def _zone(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
+        if job["remote"] != "remote" or self.min_overlap_hours is None:
+            return None
+        zones = (listing["fields"].get("stated_zone") for listing in job["listings"])
+        stated = "; ".join(dict.fromkeys(zone for zone in zones if zone))
+        hours = zone_overlap(stated, self.local_offset) if stated else None
+        if hours is not None and hours < self.min_overlap_hours:
+            message = "{hours:g} h of working-hour overlap with you"
+            flags.append(Message.of("job.timezone_overlap_low", message, stated, hours=hours))
+        return None
 
     def _note(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if job["remote"] != "remote":
@@ -720,6 +735,12 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
         {pack.country: pack.implied_languages for pack in packs},
         Rules.load(store.conn, filters),
         current(store.conn, "remote.respect_region_restrictions"),
+        local_offset=time.localtime().tm_gmtoff / 3600,
+        min_overlap_hours=(
+            current(store.conn, "remote.min_overlap_hours")
+            if current(store.conn, "remote.timezone_overlap_check")
+            else None
+        ),
     )
 
 
