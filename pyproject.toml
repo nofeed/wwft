@@ -28,8 +28,6 @@ dependencies = [
     "pypdf>=7.2.0",
     "python-docx>=1.2.0",
     "tomli-w>=1.2.0",
-    "trafilatura>=2.4.0",
-    "urllib3>=2.8.0",
 ]
 
 [project.optional-dependencies]

@@ -4,6 +4,7 @@ import respx
 from conftest import resume_text
 from support.documents import write_pdf
 
+from wwft.extract import extract_claims
 from wwft.resume import LINKEDIN_REFUSAL, ResumeError, load_resume, store_resume
 
 SENTINEL = "Zyxwvut Sentinel-Line 4242"
@@ -72,20 +73,32 @@ def test_redirect_to_linkedin_is_refused():
 
 
 @respx.mock
-def test_html_page_goes_through_trafilatura():
-    body = "".join(
-        f"<p>{line} with enough words to count as main content here.</p>"
-        for line in resume_text("en").splitlines()
-        if line
+def test_html_page_keeps_every_section_and_its_lines():
+    early = "".join(
+        f'<article class="job early"><h3>Developer at Sample Co {i}</h3>'
+        f"<p>2010–201{i}</p><p>Built tools.</p></article>"
+        for i in range(5)
     )
-    respx.get("https://cv.example/alex").mock(
-        return_value=httpx.Response(
-            200, html=f"<html><body><nav>Menu</nav><article>{body}</article></body></html>"
-        )
+    page = (
+        "<html><body><nav>Menu</nav><main><h1>Alex Example</h1><p>Location: Turin, Italy</p>"
+        "<p>Backend engineer, fully remote, Python and PostgreSQL.</p>"
+        f"<section><h2>Experience</h2>{early}</section>"
+        "<section><h2>Education</h2><p>BSc Computer Science, Example University</p></section>"
+        "<section><h2>Languages</h2><p>Italian (native) · English (native)</p></section>"
+        "</main><footer>© Alex Example</footer></body></html>"
     )
+    respx.get("https://cv.example/alex").mock(return_value=httpx.Response(200, html=page))
     resume = load_resume("https://cv.example/alex")
     assert resume.kind == "html"
-    assert "Location: Turin, Italy" in resume.text
+    assert "Developer at Sample Co 4" in resume.text and "Education" in resume.text
+    claims = {claim.field: claim.value for claim in extract_claims(resume.text, [])}
+    assert claims["spoken_languages"] == [
+        {"language": "it", "level": "native"},
+        {"language": "en", "level": "native"},
+    ]
+    assert claims["locations"] == ["Turin, Italy"]
+    assert claims["remote"] == "remote"
+    assert set(claims["skills"]) == {"python", "postgresql"}
 
 
 @respx.mock

@@ -3,7 +3,6 @@
 import hashlib
 import io
 import sqlite3
-import warnings
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,15 +13,10 @@ import httpx
 from docx.opc.exceptions import PackageNotFoundError
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
-from urllib3.exceptions import DependencyWarning
 
 from wwft.db import now
 from wwft.settings import Store
-
-# trafilatura pulls in urllib3's optional SOCKS support, which warns on import.
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore", DependencyWarning)
-    import trafilatura
+from wwft.sources import html_to_text
 
 FETCH_TIMEOUT_SECONDS = 20
 SUFFIX_BY_KIND = {"pdf": ".pdf", "docx": ".docx", "markdown": ".md", "text": ".txt", "html": ".html"}
@@ -81,7 +75,7 @@ def _extract(kind: str, raw: bytes) -> str:
     if kind == "docx":
         return _docx_text(raw)
     if kind == "html":
-        return trafilatura.extract(_decode(raw)) or ""
+        return html_to_text(_decode(raw))
     return _decode(raw)
 
 
