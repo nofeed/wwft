@@ -116,7 +116,7 @@ def test_init_offers_to_install_a_chosen_market_that_is_missing(
         return 0, [target]
 
     monkeypatch.setattr(markets, "add", add)
-    answers(str(resume_file("minimal", "md")), *[""] * 6, "it", "y", *[""] * 12)
+    answers(str(resume_file("minimal", "md")), "", "it", "y", *[""] * 17)
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
     assert "The it market pack is not installed." in out and "market packs added: it." in out
@@ -126,7 +126,7 @@ def test_init_offers_to_install_a_chosen_market_that_is_missing(
 
 def test_init_installs_nothing_without_a_yes(answers, resume_file, capsys, monkeypatch, no_packs):
     monkeypatch.setattr(markets, "run", lambda command: pytest.fail("installed without a yes"))
-    answers(str(resume_file("minimal", "md")), *[""] * 6, "it", "", *[""] * 12)
+    answers(str(resume_file("minimal", "md")), "", "it", "", *[""] * 17)
     assert cli.main(["init"]) == 0
     assert "no market installed: wwft market add it" in capsys.readouterr().out
 
