@@ -158,8 +158,7 @@ def undo_change_tool(change_id: int) -> dict[str, Any]:
 
 def setup_status() -> dict[str, Any]:
     """Whether setup is complete, which settings are still unknown, and which API keys are configured."""
-    with open_store() as store:
-        return status(store)
+    return in_store(status)
 
 
 async def search_jobs(filters: SearchFilters | None = None) -> dict[str, Any]:
@@ -190,8 +189,7 @@ def save_search(name: str, filters: SearchFilters | None = None) -> dict[str, An
 
 def list_saved_searches() -> dict[str, Any]:
     """Every saved search with its stored filters."""
-    with open_store() as store:
-        return saved.list_saved_searches(store.conn)
+    return in_store(lambda store: saved.list_saved_searches(store.conn))
 
 
 def delete_saved_search(name: str) -> dict[str, Any]:
@@ -214,8 +212,7 @@ def create_profile(name: str) -> dict[str, Any]:
 
 def list_profiles() -> dict[str, Any]:
     """Every profile and which one is active."""
-    with open_store() as store:
-        return saved.list_profiles(store.conn)
+    return in_store(lambda store: saved.list_profiles(store.conn))
 
 
 def set_active_profile(name: str) -> dict[str, Any]:
@@ -265,7 +262,7 @@ def get_job(job_id: int) -> dict[str, Any]:
     """Full detail for one job: description, salary, every source listing with its link, every date
     labelled for what it is, who the employer is and how sure, and its latest verification."""
     infos = installed_infos()
-    with open_store() as store:
+    with user_store() as store:
         found = jobs.load_jobs(store.conn, {job_id})
         if not found:
             raise ToolError(f"no job with id {job_id}")
