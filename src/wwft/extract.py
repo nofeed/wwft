@@ -25,7 +25,7 @@ def _patterns() -> _Patterns:
     """Core's words and the installed packs'; built per call, as the prefill runs once per resume."""
     found = vocabulary()
     words = found.resume
-    lang = "|".join(sorted(found.code_by_name, key=len, reverse=True))
+    lang = any_of(sorted(found.code_by_name, key=len, reverse=True))
     return _Patterns(
         # The gap between a language and its level may not cross a sentence, a list item or another language.
         lang_then_level=re.compile(

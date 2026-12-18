@@ -1,8 +1,10 @@
 import pytest
 from conftest import resume_text
 
+from wwft import extract
 from wwft.claims import Claim, normalize, quotes_found
 from wwft.extract import extract_claims
+from wwft.extraction.vocabulary import vocabulary
 from wwft.packs import load_pack
 
 
@@ -69,3 +71,11 @@ def test_a_bare_developer_word_does_not_add_the_it_family():
     found = extract_claims("Real estate developer, Milan", load_pack("it").role_families)
     claims = {c.field: c.value for c in found}
     assert "it" not in claims.get("role_families", [])
+
+
+def test_a_pack_language_name_is_matched_literally(monkeypatch):
+    found = vocabulary()
+    names = found.code_by_name | {"swiss (german)": "de"}
+    monkeypatch.setattr(extract, "vocabulary", lambda: found._replace(code_by_name=names))
+    claim = extract.spoken_languages("Swiss (German): B2")
+    assert claim and claim.value == [{"language": "de", "level": "B2"}]
