@@ -36,6 +36,13 @@ wwft set sources.enabled iprogrammatori                                # sources
 wwft market list && wwft source list                                   # what is installed
 ```
 
+Known plugins (until the plugin registry in 0.2):
+
+| Plugin | Kind | Install |
+|---|---|---|
+| [Italy](https://github.com/nofeed/wwft-market-it) | market pack | `wwft market add it` |
+| [iProgrammatori.it](https://github.com/nofeed/wwft-source-iprogrammatori) | source: Italian IT jobs | `wwft source add https://github.com/nofeed/wwft-source-iprogrammatori` |
+
 Upgrading from 0.1.0: the Italy pack used to be built in. After the upgrade, run
 `wwft market add it` once, or searches stop with "no market installed".
 
