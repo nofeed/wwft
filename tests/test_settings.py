@@ -19,6 +19,7 @@ from wwft.settings import (
     preference_rows,
     set_setting,
     setup_complete,
+    stored_value,
     undo_change,
     unknown_fields,
     unreported_changes,
@@ -202,14 +203,17 @@ def test_undo_holds_the_write_lock_from_its_check_to_its_write(store, monkeypatc
     change = set_setting(store, "remote", "remote", "user")
     blocked = []
 
-    def write_after_another_process(conn, name, value, source, evidence):
-        with closing(sqlite3.connect(store.paths.db_file, timeout=0)) as other:
-            with pytest.raises(sqlite3.OperationalError, match="locked"):
+    def checked_while_another_process_writes(conn, field):
+        if not blocked:
+            with (
+                closing(sqlite3.connect(store.paths.db_file, timeout=0)) as other,
+                pytest.raises(sqlite3.OperationalError, match="locked"),
+            ):
                 other.execute("UPDATE preferences SET value = '\"onsite\"' WHERE field = 'remote'")
-            blocked.append(name)
-        return write_preference(conn, name, value, source, evidence)
+            blocked.append(field)
+        return stored_value(conn, field)
 
-    monkeypatch.setattr(settings, "write_preference", write_after_another_process)
+    monkeypatch.setattr(settings, "stored_value", checked_while_another_process_writes)
     undo_change(store, change.change_id)
     assert (blocked, current(store.conn, "remote")) == (["remote"], "hybrid")
 

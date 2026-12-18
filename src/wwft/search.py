@@ -792,12 +792,15 @@ async def run_search(
     filters, applied = _apply_preferences(store, requested)
     reports = await _fetch(store, filters, packs, families)
     fetched = {(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "partial")}
-    stored = {(r["source"], r["scope"]) for r in reports if r["status"] == "cached" or "served" in r}
-    served = [*fetched, *stored]
+    stored = {(r["source"], r["scope"]) for r in reports if "served" in r}
+    cached = {(r["source"], r["scope"]) for r in reports if r["status"] == "cached"}
+    served = [*fetched, *cached, *stored]
     infos = installed_infos()
     by_scope = {key: jobs.current_job_ids(store.conn, *key) for key in served}
     ids = set().union(*by_scope.values())
-    not_refetched = ids - set().union(*(by_scope[key] for key in fetched))
+    not_refetched = set().union(*(by_scope[key] for key in stored)) - set().union(
+        *(by_scope[key] for key in fetched)
+    )
     searched = {key: infos[key[0]].filters_for(key[1]) for key in served}
     queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
     ctx = PipelineContext(store, filters, ids, _judge(store, filters, packs, queried), families, infos)
