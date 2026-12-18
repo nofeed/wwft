@@ -16,6 +16,9 @@ a tag is never moved or reused.
 - **From 0.2.0:** `main` is the latest stable release. Work for a release, Dependabot's included, goes to
   `release/X.Y.Z`; when that release is tagged, the branch is merged into `main`.
 - Branch names: `feature/…`, `fix/…`, `docs/…`, `chore/…`.
+- Merging: feature, fix and dependency PRs are squashed. A `release/X.Y.Z` branch is merged into `main`
+  with a merge commit, never squashed, so its tag stays in `main`'s history. Don't stack a PR on another
+  open PR: branch from `main` and wait for the first to merge.
 
 **Who merges.** Only the maintainer (@ngw) merges. `main` and `release/*` take changes only through a
 pull request, with the `ci` check green; nobody pushes to them directly. A PR is merged when the
