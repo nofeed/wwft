@@ -9,7 +9,6 @@ from wwft.sources import (
     RawJob,
     SearchQuery,
     SourceAdapter,
-    SourceError,
     SourceInfo,
     checked,
     day_of,
@@ -54,8 +53,6 @@ class Adzuna(SourceAdapter):
     )
 
     async def search(self, query: SearchQuery) -> list[RawJob]:
-        if query.country not in self.info.countries:
-            raise SourceError(f"Adzuna does not cover {query.country!r}")
         params: dict[str, Any] = {
             "app_id": self.keys["app_id"],
             "app_key": self.keys["app_key"],

@@ -250,16 +250,17 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     info = task.adapter.info
     query, normalise = _scoped(task, ctx)
     approximate = {"approximate": _approximate(info, task.scope, query, ctx)}
-    interval = info.feed_interval
-    if _is_fresh(interval, last_fetch(ctx.store.conn, info.id, task.scope)):
+    interval, fetched_at = info.feed_interval, last_fetch(ctx.store.conn, info.id, task.scope)
+    if _is_fresh(interval, fetched_at):
         return {"status": "cached"} | approximate
+    # A feed source that can't be fetched now still shows the jobs of its last fetch.
+    stored = {"served": "stored"} | approximate if interval and fetched_at else {}
     budget = source_budget(ctx.store.conn, info, ctx.rate_limits)
     wait = (budget.next_slot() - datetime.now(UTC)).total_seconds()
     if wait > ctx.max_wait:
         until = budget.next_slot().isoformat(timespec="seconds")
-        served = "cached" if interval and last_fetch(ctx.store.conn, info.id, task.scope) else None
         message = t("source.rate_limited", "rate limited until {until}", until=until)
-        return {"status": served or "rate_limited", "until": until, "note": message} | approximate
+        return {"status": "rate_limited", "until": until, "note": message} | approximate | stored
     await asyncio.sleep(max(wait, 0))
     client = RecordingClient(ctx.http, budget, task.scope, SOURCE_TIMEOUT_SECONDS, SOURCE_TOTAL_SECONDS)
     keys = config.source_keys(ctx.store.paths, info.id, info.key_fields)
@@ -268,12 +269,12 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     except RateLimited as exc:
         record_fetch(ctx.store.conn, info.id, task.scope, "rate_limited", started)
         note = t("source.refused", "rate limited until {until}; nothing saved", until=exc.until)
-        return {"status": "rate_limited", "until": exc.until, "note": note}
+        return {"status": "rate_limited", "until": exc.until, "note": note} | stored
     except SOURCE_ERRORS as exc:
         record_fetch(ctx.store.conn, info.id, task.scope, "failed", started)
         # The type, never the message or a traceback: an HTTP error carries the request URL and its API key.
         code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
-        return {"status": "failed", "error": type(exc).__name__ + (f" {code}" if code else "")}
+        return {"status": "failed", "error": type(exc).__name__ + (f" {code}" if code else "")} | stored
     keyed = [(jobs.dedupe_key(job, ctx.legal_forms, ctx.gender_forms), job) for job in listings]
     jobs.save_listings(ctx.store.conn, info, keyed, task.scope, started)
     status = "partial" if client.stopped_short else "ok"
@@ -790,14 +791,20 @@ async def run_search(
     prefill_skills(store)
     filters, applied = _apply_preferences(store, requested)
     reports = await _fetch(store, filters, packs, families)
-    served = [(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "cached", "partial")]
+    fetched = {(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "partial")}
+    stored = {(r["source"], r["scope"]) for r in reports if r["status"] == "cached" or "served" in r}
+    served = [*fetched, *stored]
     infos = installed_infos()
     by_scope = {key: jobs.current_job_ids(store.conn, *key) for key in served}
     ids = set().union(*by_scope.values())
+    not_refetched = ids - set().union(*(by_scope[key] for key in fetched))
     searched = {key: infos[key[0]].filters_for(key[1]) for key in served}
     queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
     ctx = PipelineContext(store, filters, ids, _judge(store, filters, packs, queried), families, infos)
     candidates = await pipeline.run(ctx)
+    for c in candidates:
+        if c.row and c.job["id"] in not_refetched:
+            c.row.fetched = jobs.short_day(max(item["last_seen_at"] for item in c.job["listings"]))
     rows = [(c.row, c.set_aside) for c in candidates if c.row]
     filtered.record_run(store.conn, search, [row for row, aside in rows if aside])
     kept = [row.output() for row, aside in rows if not aside]

@@ -104,12 +104,6 @@ async def test_adzuna_leaves_what_a_listing_does_not_state_empty(source_client):
     )  # fmt: skip
 
 
-async def test_adzuna_refuses_an_uncovered_country():
-    async with httpx.AsyncClient() as client:
-        with pytest.raises(SourceError):
-            await Adzuna(KEYS, client).search(SearchQuery(country="jp"))
-
-
 @respx.mock
 async def test_jooble_sends_one_request_and_keeps_pointers(source_client):
     routes = mock_sources(respx.mock)
@@ -149,11 +143,6 @@ async def test_a_429_is_rate_limited(source_client, adapter_cls, route, keys):
     mock_sources(respx.mock)[route].mock(side_effect=None, return_value=httpx.Response(429))
     with pytest.raises(RateLimited):
         await adapter_cls(keys, source_client).search(SearchQuery(country="it"))
-
-
-async def test_jooble_refuses_an_uncovered_country(source_client):
-    with pytest.raises(SourceError):
-        await Jooble({"key": "test-key"}, source_client).search(SearchQuery(country="de"))
 
 
 @respx.mock

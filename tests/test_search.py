@@ -817,8 +817,34 @@ async def test_a_rate_limited_feed_serves_its_last_complete_fetch(ready):
     set_setting(ready, "sources.rate_limits", {"remotive": 1}, "user")
     again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
     (remotive,) = again["sources"]
-    assert (remotive["status"], "until" in remotive, again["total"]) == ("cached", True, first["total"])
-    assert "locations" in remotive["approximate"]
+    assert (remotive["status"], remotive["served"], again["total"]) == (
+        "rate_limited",
+        "stored",
+        first["total"],
+    )
+    assert remotive["note"].startswith("rate limited until") and "locations" in remotive["approximate"]
+    assert {job["fetched"] for job in again["jobs"]} == {"1 Jan"}
+    assert not any("fetched" in job for job in first["jobs"])
+
+
+@respx.mock
+async def test_a_failed_feed_still_shows_its_stored_jobs_with_when_they_were_fetched(ready):
+    routes = mock_sources(respx.mock)
+    first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    with ready.conn:
+        ready.conn.execute("UPDATE source_fetches SET at = '2026-01-01T00:00:00+00:00' WHERE kind = 'fetch'")
+        ready.conn.execute("UPDATE job_sources SET last_seen_at = '2026-01-01T00:00:00+00:00'")
+    routes["remotive"].mock(side_effect=None, return_value=httpx.Response(500))
+    set_setting(ready, "sources.rate_limits", {"remotive": 1000}, "user")
+    again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    (remotive,) = again["sources"]
+    assert (remotive["status"], remotive["error"], remotive["served"]) == (
+        "failed",
+        "HTTPStatusError 500",
+        "stored",
+    )
+    assert again["total"] == first["total"] > 0
+    assert {job["fetched"] for job in again["jobs"]} == {"1 Jan"}
 
 
 @respx.mock

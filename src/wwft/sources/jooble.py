@@ -7,7 +7,6 @@ from wwft.sources import (
     RawJob,
     SearchQuery,
     SourceAdapter,
-    SourceError,
     SourceInfo,
     checked,
     day_of,
@@ -41,8 +40,6 @@ class Jooble(SourceAdapter):
     )
 
     async def search(self, query: SearchQuery) -> list[RawJob]:
-        if query.country not in self.info.countries:
-            raise SourceError(f"Jooble does not cover {query.country!r}")
         # One request, no paging: with several places, the whole country; the core filters by place.
         body = {
             "keywords": query.query or ", ".join(query.keywords),
