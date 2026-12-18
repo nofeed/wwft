@@ -270,9 +270,13 @@ def get_job(job_id: int) -> dict[str, Any]:
         employer = Resolver.load(store.conn, active_packs(store.conn), infos).resolve(job)
         checked = verify.stored(store.conn, {job_id}, since=None).get(job_id)
     dates = [message.render() for message in jobs.dates(job, infos)]
+    listings = [
+        item | ({"credit": credit} if (credit := jobs.credit(item, infos)) else {})
+        for item in job["listings"]
+    ]
     return (
         job
-        | {"dates": dates, "employer_evidence": employer.how.render()}
+        | {"listings": listings, "dates": dates, "employer_evidence": employer.how.render()}
         | employer.shown_fields()
         | verify.shown_fields(checked, employer)
     )

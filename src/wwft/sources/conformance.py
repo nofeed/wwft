@@ -35,6 +35,8 @@ def metadata_problems(adapter: type[SourceAdapter]) -> list[str]:
         for attr in ("name", "legal_basis", "attribution")
         if not getattr(info, attr).strip()
     ]
+    if info.credit is not None and (not info.credit.strip() or info.credit.splitlines() != [info.credit]):
+        problems.append("credit, when set, must be one non-empty line")
     if not NAME_PATTERN.match(info.id):
         problems.append("id must be lowercase letters, digits and underscores")
     problems += [

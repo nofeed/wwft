@@ -1,14 +1,15 @@
-"""Command line: `wwft init`, `set FIELD VALUE`, `undo ID`, `market`, and `serve` (the default)."""
+"""Command line: `wwft init`, `set FIELD VALUE`, `undo ID`, `market`, `source`, and `serve` (the default)."""
 
 import argparse
 import asyncio
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
 
-from wwft import __version__, embeddings, esco, lists, markets
+from wwft import __version__, embeddings, esco, lists, markets, plugins
 from wwft.claims import Claim
 from wwft.extract import extract_claims
 from wwft.lists import ListChange
@@ -43,6 +44,7 @@ from wwft.settings import (
     undo_change,
     unknown_fields,
 )
+from wwft.sources import packages
 
 
 def _show(value: Any) -> str:
@@ -97,13 +99,11 @@ def _ask_setting(store: Store, name: str, proposal: Proposal | None) -> None:
 def _offer_install(chosen: list[str]) -> None:
     """Offer to install each chosen official pack that isn't installed; nothing installs without a yes."""
     for market in chosen:
-        if market in installed_ids() or market not in markets.OFFICIAL:
+        if market in installed_ids() or market not in markets.MARKETS.official:
             continue
         print(t("cli.market_missing", "The {market} market pack is not installed.", market=market))
         if _ask(f"Install it now (wwft market add {market})? [y/N]: ").lower() in ("y", "yes"):
-            code, added = markets.add(market)
-            if code == 0:
-                _print_added(added)
+            _add(markets.MARKETS, market)
 
 
 def _ask_blacklist(store: Store) -> None:
@@ -212,39 +212,45 @@ def _print_change(change: Change) -> None:
         print(t("cli.retagged", "  {count} stored jobs now {mode}", count=count, mode=mode))
 
 
-def _print_added(added: list[str]) -> None:
+def _add(kind: plugins.Kind, target: str) -> int:
+    """Install one package and say which ids it added."""
+    code, added = plugins.add(kind, target)
+    if code != 0:
+        return code
     if not added:
-        line = (
-            "installed, but it registers no new wwft.markets pack: not a wwft market pack, or not a newer one"
-        )
-        print(t("cli.market_none", line))
-        return
-    line = (
-        "market packs added: {ids}. Activate them with set_markets in the chat or `wwft set markets`; "
-        "restart a running wwft server to see them."
-    )
-    print(t("cli.market_added", line, ids=", ".join(added)))
+        line = "installed, but it registers no new {group} entry: not a wwft {noun}, or not a newer one"
+        print(t("cli.plugin_none", line, group=kind.group, noun=kind.noun))
+        return code
+    line = "{noun}s added: {ids}. {enable}; restart a running wwft server to see them."
+    print(t("cli.plugin_added", line, noun=kind.noun, ids=", ".join(added), enable=kind.enable))
+    return code
 
 
-def _print_markets(found: dict[str, list[dict[str, Any]]]) -> None:
-    for pack in found["installed"]:
-        state = "active" if pack["active"] else "installed"
-        what = f"broken: {pack['broken']}" if "broken" in pack else f"{pack['name']} ({pack['country']})"
-        print(f"{pack['id']}  {what}  {state}")
-    for pack in found["available"]:
-        print(f"{pack['id']}  not installed: {pack['install']}")
+def _print_installed(found: dict[str, list[dict[str, Any]]], what: Callable[[dict[str, Any]], str]) -> None:
+    for item in found["installed"]:
+        state = ("  active" if item["active"] else "  installed") if "active" in item else ""
+        print(f"{item['id']}  " + (f"broken: {item['broken']}" if "broken" in item else what(item)) + state)
+    for item in found["available"]:
+        print(f"{item['id']}  not installed: {item['install']}")
 
 
 def market(store: Store, args: argparse.Namespace) -> int:
     if args.action == "list":
-        _print_markets(markets.list_markets(store.conn))
+        found = markets.list_markets(store.conn)
+        _print_installed(found, lambda pack: f"{pack['name']} ({pack['country']})")
         return 0
     if args.action == "add":
-        code, added = markets.add(args.repository)
-        if code == 0:
-            _print_added(added)
-        return code
-    return markets.remove(store.conn, args.market)
+        return _add(markets.MARKETS, args.repository)
+    return markets.remove(store.conn, args.id)
+
+
+def source(args: argparse.Namespace) -> int:
+    if args.action == "list":
+        _print_installed(packages.list_installed(), lambda s: f"{s['name']}  {s['origin']} {s['version']}")
+        return 0
+    if args.action == "add":
+        return _add(packages.SOURCES, args.repository)
+    return packages.remove(args.id)
 
 
 def version_line() -> str:
@@ -266,17 +272,23 @@ def _parser() -> argparse.ArgumentParser:
     undo_cmd.add_argument("change_id", type=int)
     pack_cmd = commands.add_parser("pack", help="market packs")
     pack_cmd.add_argument("action", choices=["build"], help="fetch ESCO occupation labels for your markets")
-    market_cmd = commands.add_parser("market", help="list, install or remove market packs")
-    market_actions = market_cmd.add_subparsers(dest="action", required=True)
-    market_actions.add_parser("list", help="installed packs, whether active, and official ones to add")
-    add = market_actions.add_parser("add", help="install a market pack by official id or git repository")
+    _plugin_commands(commands, markets.MARKETS, "installed packs, whether active, and official ones to add")
+    _plugin_commands(commands, packages.SOURCES, "installed sources")
+    return parser
+
+
+def _plugin_commands(commands: Any, kind: plugins.Kind, listing: str) -> None:
+    actions = commands.add_parser(kind.command, help=f"list, install or remove {kind.noun}s").add_subparsers(
+        dest="action", required=True
+    )
+    actions.add_parser("list", help=listing)
+    add = actions.add_parser("add", help=f"install a {kind.noun} by official id or git repository")
     add.add_argument(
         "repository",
-        help="official pack id, or https://, git+https:// or git+ssh:// address, optionally @tag or @branch",
+        help="official id, or https://, git+https:// or git+ssh:// address, optionally @tag or @branch",
     )
-    remove = market_actions.add_parser("remove", help="uninstall a market pack no markets setting names")
-    remove.add_argument("market", help="pack id, e.g. de")
-    return parser
+    remove = actions.add_parser("remove", help=f"uninstall a {kind.noun} wwft does not depend on")
+    remove.add_argument("id", help=f"{kind.noun} id")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -292,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
                 build_packs(store)
             elif args.command == "market":
                 return market(store, args)
+            elif args.command == "source":
+                return source(args)
             elif args.command == "undo":
                 _print_change(undo_change(store, args.change_id))
             else:

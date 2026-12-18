@@ -385,6 +385,12 @@ def _source_date(source: str, day: str, sources: dict[str, SourceInfo]) -> Messa
             return Message.of("search.date_listed", "listed on {source} {date}", source=name, date=day)
 
 
+def credit(item: dict[str, Any], sources: dict[str, SourceInfo]) -> str | None:
+    """What a listing's source requires next to its link, if anything."""
+    info = sources.get(item["source"])
+    return info.credit if info else None
+
+
 def dates(job: dict[str, Any], sources: dict[str, SourceInfo]) -> list[Message]:
     """Every date of a job, labelled for what it is, earliest first."""
     found = [

@@ -232,17 +232,16 @@ def _scoped(task: Task, ctx: Context) -> tuple[SearchQuery, NormaliseContext]:
 async def _listings(
     adapter: SourceAdapter, query: SearchQuery, normalise: NormaliseContext, phrases: WorkModePhrases
 ) -> tuple[list[Job], Counter[str]]:
-    """The source's jobs, skipping (and logging, for a fixture) any record that doesn't normalise."""
+    """The source's jobs, skipping (and logging by id, never its text) any record that doesn't normalise."""
     listings, skipped = [], Counter[str]()
     for raw in await adapter.search(query):
         try:
             job = jobs.with_stated_zone(adapter.normalise(raw, normalise))
             listings.append(jobs.tag_work_mode(job, phrases))
-        except Exception as exc:  # a plugin's or a source's bad record: skip it, keep the rest
+        except (LookupError, TypeError, ValueError, AttributeError) as exc:
+            # a bad record: skip it, keep the rest
             skipped[type(exc).__name__] += 1
-            log.warning(
-                "%s: skipped a record: %s", adapter.info.id, json.dumps(raw, default=str), exc_info=True
-            )
+            log.warning("%s: skipped record %s (%s)", adapter.info.id, raw.get("id"), type(exc).__name__)
     return listings, skipped
 
 
@@ -537,7 +536,7 @@ def _links(
     others = [item for item in job["listings"] if item not in ats]
 
     def name(item: dict[str, Any]) -> str:
-        found = names.get(item["source"], item["source"])
+        found = jobs.credit(item, sources) or names.get(item["source"], item["source"])
         return t("search.found_via", "found via {source}", source=found) if ats and item in others else found
 
     return [{"name": name(item), "url": item["url"]} for item in ats + others]
