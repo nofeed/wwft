@@ -29,14 +29,14 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     caplog.set_level(logging.DEBUG)
     answers(
         str(resume_file("en", "pdf")),
+        "Turin, Milan",  # locations: change
+        "",  # markets: confirm what the locations suggest
         "",  # role families: accept backend, platform
         "",  # skills: accept what the resume names
-        "Turin, Milan",  # locations: change
         "",  # remote: accept
         "a lot",  # salary floor: invalid, asked again
         "55000 EUR",
         "",  # spoken languages: accept
-        "",  # markets: confirm what the locations suggest
         "",  # work rights: confirm what the locations suggest
         "Acme",  # blacklist: no kind, asked again
         "company: Acme; keyword: gambling",
@@ -49,6 +49,8 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     assert 'the resume says "Italian: native"; "English (C1"; "German – B1"' in out
     assert "amount and currency" in out
     assert "Still unknown" not in out
+    assert "Role families you can choose from: " in out
+    assert "- Adzuna: sign up at developer.adzuna.com" in out and "- Jooble: fill in the API form" in out
     with open_store() as store:
         rows = preference_rows(store.conn)
         assert setup_complete(store.conn)
@@ -94,7 +96,7 @@ def test_init_on_a_resume_that_states_nothing_asks_everything(answers, resume_fi
 
 
 def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
-    answers(str(resume_file("minimal", "md")), *[""] * 6, "remote", "", "", "", "", "", "")
+    answers(str(resume_file("minimal", "md")), "", "remote", *[""] * 11)
     assert cli.main(["init"]) == 0
     assert "Remote jobs aren't a market" in capsys.readouterr().out
 
@@ -114,7 +116,7 @@ def test_init_offers_to_install_a_chosen_market_that_is_missing(
         return 0, [target]
 
     monkeypatch.setattr(markets, "add", add)
-    answers(str(resume_file("minimal", "md")), *[""] * 6, "it", "y", *[""] * 12)
+    answers(str(resume_file("minimal", "md")), "", "it", "y", *[""] * 17)
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
     assert "The it market pack is not installed." in out and "market packs added: it." in out
@@ -124,7 +126,7 @@ def test_init_offers_to_install_a_chosen_market_that_is_missing(
 
 def test_init_installs_nothing_without_a_yes(answers, resume_file, capsys, monkeypatch, no_packs):
     monkeypatch.setattr(markets, "run", lambda command: pytest.fail("installed without a yes"))
-    answers(str(resume_file("minimal", "md")), *[""] * 6, "it", "", *[""] * 12)
+    answers(str(resume_file("minimal", "md")), "", "it", "", *[""] * 17)
     assert cli.main(["init"]) == 0
     assert "no market installed: wwft market add it" in capsys.readouterr().out
 
@@ -136,7 +138,9 @@ def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     answers(str(resume_file("minimal", "md")), *[""] * 12)
     cli.main(["init"])
     out = capsys.readouterr().out
-    assert "[ruby]" in out and "[eu, ch]" in out and "suggest it" not in out
+    assert "[ruby] (Enter keeps it): " in out and "[eu, ch] (Enter keeps it): " in out
+    assert "suggest it" not in out
+    assert "[unknown] (Enter keeps it)" not in out
     with open_store() as store:
         rows = preference_rows(store.conn)
         assert (rows["skills"]["value"], rows["work_rights"]["value"]) == (["ruby"], ["eu", "ch"])
