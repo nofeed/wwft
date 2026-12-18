@@ -9,20 +9,21 @@ searches, job tracking and resume-based ranking come next.
 
 ## Install and set up
 
-0.1.x is experimental (odd minor versions are; `wwft --version` says so). Install it any of these
-ways, or run it without installing:
+0.1.x is experimental (odd minor versions are; `wwft --version` says so) and installs from this
+repository's release tags until it is on PyPI. Install it any of these ways, or
+run it without installing:
 
 ```sh
-pip install wwft          # or: pipx install wwft
-uv tool install wwft
-uvx wwft init             # no install
+uv tool install git+https://github.com/nofeed/wwft@v0.1.0
+pip install git+https://github.com/nofeed/wwft@v0.1.0     # or: pipx install ...
+uvx --from git+https://github.com/nofeed/wwft@v0.1.0 wwft init   # no install
 ```
 
 Ranking by resume similarity uses a local embedding model and is off by default. To use it, install
 the extra and pick a model:
 
 ```sh
-pip install 'wwft[embeddings]'    # or: uv tool install 'wwft[embeddings]'
+uv tool install 'wwft[embeddings] @ git+https://github.com/nofeed/wwft@v0.1.0'   # or: pip install '...'
 wwft set ranking.embedding_model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 ```
 
@@ -189,16 +190,18 @@ database. Before an upgrade changes the database, wwft copies it to `wwft.db.bak
 
 ## Use it from Claude
 
-Add wwft to Claude Desktop's `claude_desktop_config.json` (or `claude mcp add wwft -- uvx wwft` in
-Claude Code):
+Add wwft to Claude Desktop's `claude_desktop_config.json` (or `claude mcp add wwft -- wwft serve` in
+Claude Code), after installing it as above:
 
 ```json
 {
   "mcpServers": {
-    "wwft": { "command": "uvx", "args": ["wwft"] }
+    "wwft": { "command": "wwft", "args": ["serve"] }
   }
 }
 ```
+
+If Claude Desktop can't find `wwft`, give the full path that `which wwft` prints.
 
 `wwft` with no command, or `wwft serve`, runs the server over stdio. Tools:
 
