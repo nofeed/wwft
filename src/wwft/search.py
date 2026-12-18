@@ -37,8 +37,10 @@ from wwft.packs import (
     all_families,
     family_hits,
     groups_of,
+    installed_ids,
     installed_packs,
     markets_for,
+    none_installed,
     pack_place_name,
     place_names,
     wanted_locations,
@@ -601,6 +603,8 @@ def _markets_or_ask(store: Store) -> list[MarketPack]:
     packs = active_packs(store.conn)
     if packs:
         return packs
+    if not installed_ids():
+        raise SettingError(none_installed())
     suggested = markets_for(current(store.conn, "locations") or [], installed_packs())
     hint = f" Your locations suggest: {', '.join(suggested)}." if suggested else ""
     raise SettingError(f"Which countries should wwft search? Set markets (e.g. it).{hint}")

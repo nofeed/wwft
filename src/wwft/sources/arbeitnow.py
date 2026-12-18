@@ -11,6 +11,7 @@ from wwft.sources import (
     SearchQuery,
     SourceAdapter,
     SourceInfo,
+    checked,
     html_to_text,
     stated_region,
 )
@@ -43,8 +44,7 @@ class Arbeitnow(SourceAdapter):
             if page > 1 and not self.client.budget_left():
                 break
             response = await self.client.get(API, params={"page": page})
-            response.raise_for_status()
-            body = response.json()
+            body = checked(response).json()
             items.extend(body["data"])
             if not (body.get("links") or {}).get("next"):
                 break

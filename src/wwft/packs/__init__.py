@@ -1,16 +1,19 @@
 """Market packs: what one country needs, discovered through the "wwft.markets" entry-point group.
 
-Every entry point registered under a pack id contributes to that pack: a built-in one (or else the
-first found) defines it, the rest add families, synonyms and word lists. A merge never removes anything.
+Every entry point registered under a pack id contributes to that pack: the first found defines it, the
+rest add families, synonyms and word lists. A merge never removes anything. Each package states the market
+API range it needs under "wwft.market_api", read before its code is imported.
 """
 
 import json
 import re
 from functools import cached_property
-from importlib.metadata import EntryPoint, entry_points
+from importlib.metadata import Distribution, EntryPoint, distributions
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import Version
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -29,6 +32,8 @@ from wwft.messages import t
 from wwft.paths import resolve_paths
 
 GROUP = "wwft.markets"
+API_GROUP = "wwft.market_api"
+MARKET_API = "1.0"
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -537,15 +542,41 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     return base.model_copy(update=update)
 
 
-def built_in(entry: EntryPoint) -> bool:
-    return entry.module.startswith("wwft.")
+def registrations(market: str | None = None) -> list[tuple[Distribution, EntryPoint]]:
+    """Each wwft.markets entry point, of one pack id or all, with the distribution that registers it."""
+    return [
+        (dist, entry)
+        for dist in distributions()
+        for entry in dist.entry_points.select(group=GROUP)
+        if market in (None, entry.name)
+    ]
+
+
+def api_problem(dist: Distribution, market: str) -> str | None:
+    """Why a package's declared market API range rules it out, read from metadata alone; None if it fits."""
+    declared = next((entry.value for entry in dist.entry_points.select(group=API_GROUP, name=market)), "")
+    try:
+        needed = SpecifierSet(declared)
+    except InvalidSpecifier:
+        needed = None
+    if not declared or needed is None:
+        message = "market pack {pack} declares no valid market API range; update the pack"
+        return t("pack.no_api", message, pack=dist.name)
+    if needed.contains(MARKET_API):
+        return None
+    floors = (s.version for s in needed if s.operator in (">=", ">", "~=", "==") and "*" not in s.version)
+    what = "wwft" if any(Version(floor) > Version(MARKET_API) for floor in floors) else "the pack"
+    message = "market pack {pack} needs market API {needed}, wwft has {api}; update {what}"
+    return t("pack.api_mismatch", message, pack=dist.name, needed=declared, api=MARKET_API, what=what)
 
 
 def load_pack(market: str) -> MarketPack:
     pack: MarketPack | None = None
-    # Built-in packs define, plugins extend.
-    ordered = sorted(entry_points(group=GROUP, name=market), key=lambda e: not built_in(e))
-    for entry in ordered:
+    found = registrations(market)
+    problem = next(filter(None, (api_problem(dist, market) for dist, _ in found)), None)
+    if problem:
+        raise PackError(problem)
+    for _, entry in found:
         try:
             contributed = MarketPack.model_validate(entry.load()())
         except (ImportError, AttributeError, TypeError) as exc:  # the plugin's code fails to load or run
@@ -570,7 +601,8 @@ def load_pack(market: str) -> MarketPack:
         pack = contributed if pack is None else _merge(pack, contributed)
     if pack is None:
         installed = installed_ids()
-        raise PackError(f"no market pack {market!r} is installed; installed: {', '.join(installed)}")
+        missing = f"no market pack {market!r} is installed; installed: {', '.join(installed)}"
+        raise PackError(missing if installed else none_installed())
     return _with_esco(pack)
 
 
@@ -609,12 +641,18 @@ def load_packs(markets: list[str]) -> list[MarketPack]:
     return packs
 
 
+def none_installed() -> str:
+    return t("pack.none_installed", "no market installed: wwft market add it")
+
+
 def installed_ids() -> list[str]:
-    return sorted({entry.name for entry in entry_points(group=GROUP)})
+    return sorted({entry.name for _, entry in registrations()})
 
 
 def installed_packs() -> list[MarketPack]:
-    return load_packs(installed_ids())
+    """Every installed pack but those whose market API range rules them out: they stay off, never imported."""
+    off = {entry.name for dist, entry in registrations() if api_problem(dist, entry.name)}
+    return load_packs([market for market in installed_ids() if market not in off])
 
 
 def location_parts(location: str) -> list[str]:

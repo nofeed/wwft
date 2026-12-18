@@ -140,10 +140,15 @@ async def test_jooble_asks_the_whole_country_for_several_places(source_client):
 
 
 @respx.mock
-async def test_jooble_over_its_daily_limit_is_rate_limited(source_client):
-    respx.post("https://it.jooble.org/api/test-key").respond(429)
+@pytest.mark.parametrize(
+    ("adapter_cls", "route", "keys"),
+    [(Adzuna, "adzuna", KEYS), (Arbeitnow, "arbeitnow", {}), (Jooble, "jooble", {"key": "test-key"}),
+     (Remotive, "remotive", {})],
+)  # fmt: skip
+async def test_a_429_is_rate_limited(source_client, adapter_cls, route, keys):
+    mock_sources(respx.mock)[route].mock(side_effect=None, return_value=httpx.Response(429))
     with pytest.raises(RateLimited):
-        await Jooble({"key": "test-key"}, source_client).search(SearchQuery(country="it"))
+        await adapter_cls(keys, source_client).search(SearchQuery(country="it"))
 
 
 async def test_jooble_refuses_an_uncovered_country(source_client):
