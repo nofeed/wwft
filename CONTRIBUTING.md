@@ -11,17 +11,14 @@ a tag is never moved or reused.
 
 **Where a PR goes.**
 
-| Branch | What lands |
-|---|---|
-| `main` | The current line: fixes, docs, small improvements, and features of the next patch release. |
-| `release/X.Y.0` | The next minor release, when one is open (for example `release/0.2.0`): its features and breaking changes. |
-
-Current branches: `main` is 0.1.x; no `release/X.Y.0` is open.
-
-- Open the PR against `main` unless it belongs to an open `release/X.Y.0`. Any other base is closed.
-- A fix merged to `main` while a `release/X.Y.0` is open is cherry-picked onto it (`git cherry-pick -x`).
-  Before `vX.Y.0` is tagged, the release branch is merged into `main`.
+- **Until 0.2.0:** there is no stable release yet, so every PR (Dependabot's too) targets `main`, and
+  releases are tagged on `main`.
+- **From 0.2.0:** `main` is the latest stable release. Work for a release, Dependabot's included, goes to
+  `release/X.Y.Z`; when that release is tagged, the branch is merged into `main`.
 - Branch names: `feature/…`, `fix/…`, `docs/…`, `chore/…`.
+- Merging: feature, fix and dependency PRs are squashed. A `release/X.Y.Z` branch is merged into `main`
+  with a merge commit, never squashed, so its tag stays in `main`'s history. Don't stack a PR on another
+  open PR: branch from `main` and wait for the first to merge.
 
 **Who merges.** Only the maintainer (@ngw) merges. `main` and `release/*` take changes only through a
 pull request, with the `ci` check green; nobody pushes to them directly. A PR is merged when the
