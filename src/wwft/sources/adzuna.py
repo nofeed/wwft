@@ -11,6 +11,7 @@ from wwft.sources import (
     SourceAdapter,
     SourceError,
     SourceInfo,
+    checked,
     day_of,
 )
 
@@ -79,8 +80,7 @@ class Adzuna(SourceAdapter):
             response = await self.client.get(
                 API.format(country=query.country), params=params | ({"where": where} if where else {})
             )
-            response.raise_for_status()
-            for raw in response.json()["results"]:
+            for raw in checked(response).json()["results"]:
                 # A record without an id still reaches normalise, which skips it.
                 found.setdefault(str(raw.get("id") or f"no id {len(found)}"), raw)
         return list(found.values())
