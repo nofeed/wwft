@@ -104,6 +104,9 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("sources.companies", "ashby:acme", "unknown sources.companies"),
         ("sources.companies", "acme", "invalid value for sources.companies"),
         ("nope", "x", "unknown setting"),
+        ("markets", " , ", "markets needs at least one country pack, e.g. it"),
+        ("verify.top_n", "many", r"write verify.top_n as a number, e.g. 5$"),
+        ("sources.max_wait_seconds", "soon", r"write sources.max_wait_seconds as a number, e.g. 5.0$"),
     ],
 )
 def test_invalid_values_are_refused(store, name, text, message):

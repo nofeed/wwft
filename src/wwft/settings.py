@@ -169,16 +169,6 @@ def _rates(text: str) -> dict[str, Any]:
     return {"as_of": as_of, "per_eur": _pairs(RATES_HOW)(" ".join(rest).upper())}
 
 
-def _number(name: str, kind: type[float] | type[int]) -> Callable[[str], float]:
-    def parse(text: str) -> float:
-        try:
-            return kind(text)
-        except ValueError as exc:
-            raise SettingError(f"write {name} as a number, e.g. {kind(5)}") from exc
-
-    return parse
-
-
 def groups(how: str) -> Callable[[str], dict[str, list[str]]]:
     """Parses "key: a, b; other: c" into lists per key (a repeated key adds to its list); `how` says how to
     write it."""
@@ -276,7 +266,7 @@ DECLARED: tuple[Setting, ...] = (
         "remote.min_overlap_hours",
         "working hours a remote job's stated time zone must share with yours, e.g. 4",
         TypeAdapter(Annotated[int, Field(ge=0)]),
-        _number("remote.min_overlap_hours", int),
+        int,
         default=4,
     ),
     Setting("salary_floor", "yearly gross, e.g. 60000 EUR", TypeAdapter(SalaryFloor), _salary),
@@ -324,21 +314,21 @@ DECLARED: tuple[Setting, ...] = (
         "sources.max_wait_seconds",
         "longest a search waits for a source's rate limit before skipping it",
         TypeAdapter(Annotated[float, Field(ge=0)]),
-        _number("sources.max_wait_seconds", float),
+        float,
         default=2.0,
     ),
     Setting(
         "sources.adzuna.max_locations_per_search",
         "Adzuna calls per search, one per location; the rest are filtered locally",
         TypeAdapter(Annotated[int, Field(ge=1)]),
-        _number("sources.adzuna.max_locations_per_search", int),
+        int,
         default=5,
     ),
     Setting(
         "search.page_cache_minutes",
         "how long later pages of a search stay available",
         TypeAdapter(Annotated[int, Field(ge=1)]),
-        _number("search.page_cache_minutes", int),
+        int,
         default=30,
     ),
     Setting(
@@ -435,7 +425,7 @@ DECLARED: tuple[Setting, ...] = (
         "salary.floor_tolerance_pct",
         "how far below your floor, in percent, pay may be and still pass; also for the day rate floor",
         TypeAdapter(Annotated[float, Field(ge=0, le=100)]),
-        _number("salary.floor_tolerance_pct", float),
+        float,
         default=0.0,
     ),
     Setting(
@@ -463,28 +453,28 @@ DECLARED: tuple[Setting, ...] = (
         "location.max_commute_km",
         "the longest commute you would take, in km",
         TypeAdapter(Annotated[int, Field(ge=1)]),
-        _number("location.max_commute_km", int),
+        int,
         default=None,
     ),
     Setting(
         "applications.reapply_after_days",
         "days after a rejection before the same role is shown again",
         TypeAdapter(Annotated[int, Field(ge=1)]),
-        _number("applications.reapply_after_days", int),
+        int,
         default=180,
     ),
     Setting(
         "applications.generic_title_per_week",
         "times a title may be seen in your searches this week before it is too common for a duplicate note",
         TypeAdapter(Annotated[int, Field(ge=1)]),
-        _number("applications.generic_title_per_week", int),
+        int,
         default=10,
     ),
     Setting(
         "applications.no_response_days",
         "days with no update before wwft proposes no response",
         TypeAdapter(Annotated[int, Field(ge=1)]),
-        _number("applications.no_response_days", int),
+        int,
         default=30,
     ),
     Setting(
@@ -505,7 +495,7 @@ DECLARED: tuple[Setting, ...] = (
         "verify.top_n",
         "how many of the best results each search verifies",
         TypeAdapter(Annotated[int, Field(ge=0)]),
-        _number("verify.top_n", int),
+        int,
         default=20,
     ),
     Setting(
@@ -519,7 +509,7 @@ DECLARED: tuple[Setting, ...] = (
         "verify.max_age_days",
         "days after its first date a job no employer page confirms is probably closed",
         TypeAdapter(Annotated[int, Field(ge=1)]),
-        _number("verify.max_age_days", int),
+        int,
         default=60,
     ),
     Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
@@ -630,6 +620,8 @@ def validate(name: str, value: Any, conn: sqlite3.Connection) -> Any:
     if name == "ranking.embedding_model" and clean != embeddings.OFF:
         _check_model(clean)
     if name == "markets":
+        if not clean:
+            raise SettingError(t("setting.markets_empty", "markets needs at least one country pack, e.g. it"))
         clean = list(dict.fromkeys(clean))
         try:
             load_packs(clean)
@@ -874,7 +866,13 @@ def unreported_changes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def parse_text(name: str, text: str) -> Any:
-    return None if text.strip().lower() == UNKNOWN else setting(name).parse_text(text)
+    if text.strip().lower() == UNKNOWN:
+        return None
+    spec = setting(name)
+    try:
+        return spec.parse_text(text)
+    except ValueError as exc:  # int and float, the number settings' parsers
+        raise SettingError(f"write {spec.name} as a number, e.g. {spec.parse_text('5')}") from exc
 
 
 def setup_complete(conn: sqlite3.Connection) -> bool:
