@@ -1,9 +1,10 @@
 import logging
 
 import pytest
+from support.market_pack import IT, dist
 
-from wwft import cli, config, embeddings, lists
-from wwft.settings import open_store, preference_rows, setup_complete, unknown_fields
+from wwft import cli, config, embeddings, lists, markets, packs
+from wwft.settings import current, open_store, preference_rows, setup_complete, unknown_fields
 
 
 @pytest.fixture
@@ -98,6 +99,36 @@ def test_a_wrong_market_is_asked_again(answers, resume_file, capsys):
     answers(str(resume_file("minimal", "md")), "", "remote", *[""] * 11)
     assert cli.main(["init"]) == 0
     assert "Remote jobs aren't a market" in capsys.readouterr().out
+
+
+@pytest.fixture
+def no_packs(monkeypatch):
+    installed = []
+    monkeypatch.setattr(packs, "distributions", lambda: installed)
+    return installed
+
+
+def test_init_offers_to_install_a_chosen_market_that_is_missing(
+    answers, resume_file, capsys, monkeypatch, no_packs
+):
+    def add(target):
+        no_packs.append(dist("wwft-market-it", IT))
+        return 0, [target]
+
+    monkeypatch.setattr(markets, "add", add)
+    answers(str(resume_file("minimal", "md")), *[""] * 6, "it", "y", *[""] * 12)
+    assert cli.main(["init"]) == 0
+    out = capsys.readouterr().out
+    assert "The it market pack is not installed." in out and "market packs added: it." in out
+    with open_store() as store:
+        assert current(store.conn, "markets") == ["it"]
+
+
+def test_init_installs_nothing_without_a_yes(answers, resume_file, capsys, monkeypatch, no_packs):
+    monkeypatch.setattr(markets, "run", lambda command: pytest.fail("installed without a yes"))
+    answers(str(resume_file("minimal", "md")), *[""] * 6, "it", "", *[""] * 12)
+    assert cli.main(["init"]) == 0
+    assert "no market installed: wwft market add it" in capsys.readouterr().out
 
 
 def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):

@@ -3,9 +3,10 @@ import os
 import sys
 
 from mcp import Client, StdioServerParameters
+from support.stored import store_job
 
 from wwft.server import SETUP_REQUIRED, build_server
-from wwft.settings import open_store, setup_complete
+from wwft.settings import open_store, setup_complete, write_preference
 
 
 def gated_server():
@@ -53,7 +54,7 @@ async def test_setup_in_two_calls_checks_every_quote(resume_file, caplog):
         ]
         answers = {
             "remote": "hybrid", "sources.adzuna.app_id": "test-id", "salary_floor": "lots",
-            "protected_category": "no",
+            "protected_category": "no", "profile:nope/skills": ["go"],
         }  # fmt: skip
         error, done = await call(client, "setup", {"resume": path, "claims": claims, "answers": answers})
     assert not error
@@ -64,7 +65,7 @@ async def test_setup_in_two_calls_checks_every_quote(resume_file, caplog):
         "sources.enabled",
         "role_families",
     ]
-    assert list(done["rejected_answers"]) == ["salary_floor", "protected_category"]
+    assert list(done["rejected_answers"]) == ["salary_floor", "protected_category", "profile:nope/skills"]
     assert "wwft set protected_category" in done["rejected_answers"]["protected_category"]
     assert done["preferences"]["protected_category"] == {"value": "not set", "source": "default"}
     assert done["preferences"]["locations"] == {"value": ["Milano"], "source": "resume"}
@@ -155,3 +156,13 @@ async def test_undo_change_over_mcp():
         assert not error and (undone["field"], undone["value"]) == ("remote", "hybrid")
         error, body = await call(client, "undo_change", {"change_id": second["change_id"]})
         assert error and "already undone" in body
+
+
+async def test_a_broken_market_pack_comes_back_as_a_tool_error(ready):
+    job_id = store_job(ready, "arbeitnow", title="Dev", url="https://www.arbeitnow.com/jobs/1")
+    with ready.conn:
+        write_preference(ready.conn, "markets", ["zz"], "user", None)
+    async with Client(build_server()) as client:
+        for name, args in [("status", {}), ("get_job", {"job_id": job_id})]:
+            error, body = await call(client, name, args)
+            assert error and body.endswith(": no market pack 'zz' is installed; installed: it")

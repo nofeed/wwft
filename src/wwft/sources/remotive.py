@@ -9,6 +9,7 @@ from wwft.sources import (
     SearchQuery,
     SourceAdapter,
     SourceInfo,
+    checked,
     day_of,
     html_to_text,
 )
@@ -35,8 +36,7 @@ class Remotive(SourceAdapter):
 
     async def search(self, query: SearchQuery) -> list[RawJob]:
         response = await self.client.get(API)
-        response.raise_for_status()
-        jobs: list[RawJob] = response.json()["jobs"]
+        jobs: list[RawJob] = checked(response).json()["jobs"]
         return jobs
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:

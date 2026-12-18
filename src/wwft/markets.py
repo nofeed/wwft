@@ -7,16 +7,16 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from importlib.metadata import distributions, version
+from importlib.metadata import version
 from typing import Any, Literal, NamedTuple
 
 from wwft.layers import split_key
 from wwft.messages import t
-from wwft.packs import GROUP, PackError, built_in, installed_ids, load_pack
+from wwft.packs import PackError, installed_ids, load_pack, registrations
 from wwft.settings import current
 
-# Official packs by id -> their git repository; none before 0.2, which reads them from a registry.
-OFFICIAL: dict[str, str] = {}
+# Official packs by id -> their git repository, until 0.2 reads them from a registry.
+OFFICIAL = {"it": "https://github.com/nofeed/wwft-market-it"}
 # A git repository with a host and a path, optionally @tag or @branch: https, git+https or git+ssh.
 REPOSITORY = re.compile(
     r"(?P<scheme>https|git\+https|git\+ssh)://(?:(?!-)[^\s/@#?]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?"
@@ -53,9 +53,7 @@ def list_markets(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
 
 def available() -> list[dict[str, str]]:
     """The official packs anyone can install, each with its command."""
-    return [
-        {"id": market, "install": f"wwft market add {repository}"} for market, repository in OFFICIAL.items()
-    ]
+    return [{"id": market, "install": f"wwft market add {market}"} for market in OFFICIAL]
 
 
 def _installer(action: Literal["install", "uninstall"], *targets: str) -> list[str]:
@@ -70,26 +68,21 @@ class Registered(NamedTuple):
     market: str
     package: str
     version: str
-    built_in: bool
 
 
 def _registered() -> set[Registered]:
     """Every wwft.markets entry point with the distribution that registers it."""
-    return {
-        Registered(entry.name, dist.name, dist.version, built_in(entry))
-        for dist in distributions()
-        for entry in dist.entry_points.select(group=GROUP)
-    }
+    return {Registered(entry.name, dist.name, dist.version) for dist, entry in registrations()}
 
 
 def run(command: list[str]) -> int:
     return subprocess.run(command, check=False).returncode
 
 
-def add(repository: str) -> tuple[int, list[str]]:
-    """The installer's exit code and the pack ids the install registered anew; wwft itself stays as it is."""
+def add(target: str) -> tuple[int, list[str]]:
+    """Install a pack by official id or git repository: exit code, ids registered anew; wwft stays put."""
     before = _registered()
-    code = run(_installer("install", requirement(repository), f"wwft=={version('wwft')}"))
+    code = run(_installer("install", requirement(OFFICIAL.get(target, target)), f"wwft=={version('wwft')}"))
     importlib.invalidate_caches()
     return code, sorted({found.market for found in _registered() - before})
 
@@ -108,14 +101,11 @@ def _still_active(conn: sqlite3.Connection, ids: set[str]) -> list[str]:
 
 
 def remove(conn: sqlite3.Connection, market: str) -> int:
-    """Uninstall the packages that register a pack id: never a built-in pack, nor one your markets name."""
+    """Uninstall the packages that register a pack id, unless your markets name one of their ids."""
     found = _registered()
     owners = {r.package for r in found if r.market == market}
     if not owners:
         raise PackError(t("market.not_installed", "no market pack {market!r} is installed", market=market))
-    if any(r.built_in for r in found if r.market == market):
-        message = "{market} is built in until 0.2; deactivate it with set_markets or `wwft set markets`"
-        raise PackError(t("market.built_in", message, market=market))
     active = _still_active(conn, {r.market for r in found if r.package in owners})
     if active:
         message = "{active} still in your markets: take them out with set_markets first"

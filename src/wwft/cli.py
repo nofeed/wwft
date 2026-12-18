@@ -21,7 +21,7 @@ from wwft.onboarding import (
     import_resume,
     work_rights_from_locations,
 )
-from wwft.packs import RoleFamily, all_families
+from wwft.packs import RoleFamily, all_families, installed_ids
 from wwft.resume import ResumeError
 from wwft.server import build_server
 from wwft.settings import (
@@ -84,12 +84,26 @@ def _ask_setting(store: Store, name: str, proposal: Proposal | None) -> None:
         answer = _ask(f"{name} ({spec.help}){shown}: ")
         try:
             if answer:
+                if name == "markets":
+                    _offer_install(parse_text(name, answer))
                 set_setting(store, name, parse_text(name, answer), "user")
             elif proposal:
                 set_setting(store, name, proposal.value, proposal.source, proposal.evidence)
             return
         except SettingError as exc:
             print(f"  {exc}")
+
+
+def _offer_install(chosen: list[str]) -> None:
+    """Offer to install each chosen official pack that isn't installed; nothing installs without a yes."""
+    for market in chosen:
+        if market in installed_ids() or market not in markets.OFFICIAL:
+            continue
+        print(t("cli.market_missing", "The {market} market pack is not installed.", market=market))
+        if _ask(f"Install it now (wwft market add {market})? [y/N]: ").lower() in ("y", "yes"):
+            code, added = markets.add(market)
+            if code == 0:
+                _print_added(added)
 
 
 def _ask_blacklist(store: Store) -> None:
@@ -255,9 +269,10 @@ def _parser() -> argparse.ArgumentParser:
     market_cmd = commands.add_parser("market", help="list, install or remove market packs")
     market_actions = market_cmd.add_subparsers(dest="action", required=True)
     market_actions.add_parser("list", help="installed packs, whether active, and official ones to add")
-    add = market_actions.add_parser("add", help="install a market pack from its git repository")
+    add = market_actions.add_parser("add", help="install a market pack by official id or git repository")
     add.add_argument(
-        "repository", help="https://, git+https:// or git+ssh:// address, optionally @tag or @branch"
+        "repository",
+        help="official pack id, or https://, git+https:// or git+ssh:// address, optionally @tag or @branch",
     )
     remove = market_actions.add_parser("remove", help="uninstall a market pack no markets setting names")
     remove.add_argument("market", help="pack id, e.g. de")

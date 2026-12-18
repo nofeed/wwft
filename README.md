@@ -27,9 +27,10 @@ uv tool install 'wwft[embeddings] @ git+https://github.com/nofeed/wwft@v0.1.0'  
 wwft set ranking.embedding_model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 ```
 
-Then run setup:
+Then add the Italy market pack and run setup:
 
 ```sh
+wwft market add it
 wwft init
 ```
 
@@ -43,13 +44,13 @@ else stays `unknown` until you fill it in; the end of setup lists what is still 
 
 Your markets (the countries to search) come from your locations: a city or region from a market pack
 sets that market, and setup shows it for you to confirm. If none matches, setup asks; wwft never
-assumes a country. Italy (`it`) is the first pack: its place names are the 20 regions and the
-provincial capitals from ISTAT's list of Italian municipalities (CC BY 4.0), plus English names such
-as Milan and Turin. The pack also ships every Italian comune with its province and coordinates,
+assumes a country. Italy (`it`, [wwft-market-it](https://github.com/nofeed/wwft-market-it)) is the
+first pack: its place names are the 20 regions and the provincial capitals from ISTAT's list of
+Italian municipalities (CC BY 4.0), plus English names such as Milan and Turin. The pack also ships every Italian comune with its province and coordinates,
 from ISTAT's [list of municipalities](https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.xlsx)
 and [administrative boundaries](https://www.istat.it/storage/cartografia/confini_amministrativi/generalizzati/2026/Limiti01012026_g.zip)
 (© ISTAT, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); coordinates are boundary
-centroids computed by wwft, regenerated with `src/wwft/packs/it/build_municipalities.py`).
+centroids computed by wwft, regenerated with the pack's `build_municipalities.py`).
 Restart the server after installing or removing a market pack: extraction reads the installed packs'
 words once, when it starts.
 
@@ -91,10 +92,12 @@ the next search result with its undo.
 ## Market packs
 
 `wwft market list` shows the installed packs and which are active; `set_markets` and `list_markets`
-do the same from the chat. Italy (`it`) is built in until 0.2. Packs install only from their git
-repository, as a terminal step:
+do the same from the chat. With no pack installed, wwft says which to add. Packs install by their
+official id or from their git repository, as a terminal step; `wwft init` offers to install a market
+you choose that isn't installed:
 
 ```sh
+wwft market add it                                               # an official pack
 wwft market add https://github.com/someone/wwft-market-de        # optional @tag or @branch
 wwft market add git+ssh://git@github.com/someone/wwft-market-de
 wwft market remove de        # refused while a markets setting, in any layer, still names its ids
@@ -112,10 +115,19 @@ A pack is a Python package that registers a function under the `wwft.markets` en
 de = "wwft_market_de:pack"
 ```
 
+A pack also states the market API range it needs, which wwft reads before importing it (wwft 0.1.1 has
+market API 1.0). A pack outside the range stays off and `wwft market list` says whether to update wwft
+or the pack:
+
+```toml
+[project.entry-points."wwft.market_api"]
+de = ">=1.0,<2"
+```
+
 `pack()` returns a dict that validates as `wwft.packs.MarketPack`: at least `id` (the entry point name),
 `version`, `name`, `country`, `locales` and `role_families`; everything else (places, salary
-convention, agency and pay words...) is optional. `src/wwft/packs/it/` is the full example. A pack
-registered under an id that is already installed adds to it instead.
+convention, agency and pay words...) is optional. [wwft-market-it](https://github.com/nofeed/wwft-market-it)
+is the full example. A pack registered under an id that is already installed adds to it instead.
 
 ## Sources
 

@@ -3,6 +3,30 @@
 Issues and pull requests are welcome. Run the checks in the README before opening a PR; CI runs the
 same ones on Python 3.12 and 3.13, plus a gitleaks secret scan.
 
+## Releases and pull requests
+
+**Versions.** Odd minor lines are experimental (0.1.x, 0.3.x): anything may change between releases.
+Even minor lines are stable (0.2.x, 0.4.x). Each release is a `vX.Y.Z` tag with a GitHub release;
+a tag is never moved or reused.
+
+**Where a PR goes.**
+
+| Branch | What lands |
+|---|---|
+| `main` | The current line: fixes, docs, small improvements, and features of the next patch release. |
+| `release/X.Y.0` | The next minor release, when one is open (for example `release/0.2.0`): its features and breaking changes. |
+
+Current branches: `main` is 0.1.x; no `release/X.Y.0` is open.
+
+- Open the PR against `main` unless it belongs to an open `release/X.Y.0`. Any other base is closed.
+- A fix merged to `main` while a `release/X.Y.0` is open is cherry-picked onto it (`git cherry-pick -x`).
+  Before `vX.Y.0` is tagged, the release branch is merged into `main`.
+- Branch names: `feature/…`, `fix/…`, `docs/…`, `chore/…`.
+
+**Who merges.** Only the maintainer (@ngw) merges. `main` and `release/*` take changes only through a
+pull request, with the `ci` check green; nobody pushes to them directly. A PR is merged when the
+maintainer decides so, not when CI passes.
+
 ## Job sources
 
 wwft only uses sources whose terms allow this kind of access. No scraping of sites that forbid it
@@ -44,8 +68,8 @@ mysource = "mypackage.adapter:MySource"
 
 A market pack bundles what one country needs: role-family synonyms, legal suffixes, staffing-agency
 phrases and names, remote and hybrid wording, the country's own names, city and region names, the
-salary convention, and seed company boards. Packs register under the `wwft.markets` entry-point group; the Italy pack (`it`) is
-built in. A plugin that registers a pack under an existing id extends it: new role families are added,
+salary convention, and seed company boards. Packs register under the `wwft.markets` entry-point group, each its own package; the Italy pack
+(`it`) is [wwft-market-it](https://github.com/nofeed/wwft-market-it). A plugin that registers a pack under an existing id extends it: new role families are added,
 synonyms and word lists are merged; nothing is removed.
 
 ## Personal data
