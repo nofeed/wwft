@@ -153,7 +153,8 @@ def test_declared_defaults_are_the_ones_from_before_c0():
         "sources.rate_limits": {}, "sources.max_wait_seconds": 2.0,
         "sources.adzuna.max_locations_per_search": 5, "remote.region_coverage": {},
         "search.page_cache_minutes": 30, "remote.respect_region_restrictions": True,
-        "remote.timezone_overlap_check": False, "work_mode.phrases": None, "sources.companies": [],
+        "remote.timezone_overlap_check": True, "remote.min_overlap_hours": 4, "work_mode.phrases": None,
+        "sources.companies": [],
     }  # fmt: skip
     c0b = {
         "part_time_floor": None, "driving_licence": None, "own_car": None, "shifts_ok": None,
@@ -344,7 +345,7 @@ def test_the_shared_codes_and_scales_are_pinned():
         "ad_text_unavailable", "pay_not_compared", "below_floor_at_entry", "reserved_category_unknown",
         "evergreen", "italian_likely_required", "may_not_comply", "asks_candidate_to_pay",
         "applied_same_role_elsewhere", "rejected_before", "whitelisted", "possible_duplicate",
-        "possible_duplicate_agency", "practical_requirement",
+        "possible_duplicate_agency", "practical_requirement", "timezone_overlap_low",
     }  # fmt: skip
     assert get_args(Seniority) == (
         "intern", "entry", "junior", "mid", "senior", "lead", "manager", "director", "executive",

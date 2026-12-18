@@ -13,9 +13,25 @@ from wwft.claims import normalize
 Region = Literal["open", "restricted", "unrecognised"]
 # A time zone an ad states ("CET +/- 3 hours", "GMT+1", "European time zones") is not a hiring region.
 _ONE_ZONE = (
-    r"\b(?:CET|CEST|EET|EEST|WET|WEST|BST|GMT|UTC|PST|PDT|EST|EDT|CST|CDT|MST|MDT)\b"
-    r"(?:\s*(?:\+/-|[+±-])\s*\d{1,2}(?:[:.]\d+)?(?:\s*(?:h|hrs?|hours?)\b)?)?"
+    r"\b(CET|CEST|EET|EEST|WET|WEST|BST|GMT|UTC|PST|PDT|EST|EDT|CST|CDT|MST|MDT)\b"
+    r"(?:\s*(\+/-|[+±-])\s*(\d{1,2}(?:[:.]\d+)?)(?:\s*(?:h|hrs?|hours?)\b)?)?"
 )
+_ONE = re.compile(_ONE_ZONE)
+_ZONE_WORDS = re.compile(r"\b(?:time\s*zones?|fusi\s+orari)\b")
+# Standard UTC offsets in hours, daylight saving time ignored.
+_OFFSETS = {
+    "WET": 0, "GMT": 0, "UTC": 0, "CET": 1, "WEST": 1, "BST": 1, "CEST": 2, "EET": 2, "EEST": 3,
+    "EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8, "PDT": -7,
+}  # fmt: skip
+_US = (-8, -5)
+_EUROPE = (0, 3)
+_ZONE_PLACES: dict[str, tuple[float, float]] = {
+    "usa": _US, "us": _US, "united states": _US, "north america": _US, "canada": _US,
+    "americas": (-8, -3), "latam": (-8, -3), "europe": _EUROPE, "european": _EUROPE, "europei": _EUROPE,
+    "emea": (-1, 4), "uk": (0, 0), "africa": (-1, 4), "middle east": (2, 4), "india": (5.5, 5.5),
+    "apac": (5, 12), "asia": (5, 9),
+}  # fmt: skip
+_WORKDAY_HOURS = 9  # 9:00 to 18:00 on both sides
 _PLACE = r"(?:\w+\s+){0,2}\w+"  # one to three words: "Europe", "North America", "United States"
 _JOIN = r"(?:\s*[&,/]\s*|\s+and\s+)"
 _ZONE = re.compile(
@@ -176,3 +192,36 @@ def region_verdict(hiring_region: str | None, work_rights: list[str], known: Pla
     if known.has_unnamed(text):
         return "unrecognised"
     return "restricted" if named else "open"  # nothing but glue ("Remote", "Hybrid") states no region
+
+
+def _abbreviation_range(name: str, sign: str | None, number: str | None) -> tuple[float, float]:
+    offset = _OFFSETS[name]
+    if not number:
+        return offset, offset
+    hours, _, minutes = number.partition(":")
+    shift = float(hours) + float(minutes or 0) / 60
+    if name in ("GMT", "UTC") and sign in ("+", "-"):  # "GMT+1" is a zone, "CET +/- 3h" a tolerance
+        zone = offset + shift if sign == "+" else offset - shift
+        return zone, zone
+    return offset - shift, offset + shift
+
+
+def _zone_range(part: str) -> tuple[float, float] | None:
+    named = [_abbreviation_range(*found.groups()) for found in _ONE.finditer(part)]
+    if not named:
+        places = re.split(_JOIN, _ZONE_WORDS.sub("", part.lower()).strip())
+        if any(place.strip() not in _ZONE_PLACES for place in places):
+            return None
+        named = [_ZONE_PLACES[place.strip()] for place in places]
+    return min(low for low, _ in named), max(high for _, high in named)
+
+
+def zone_overlap(stated: str, local: float) -> float | None:
+    """The most hours a workday at your UTC offset shares with one in a stated zone ("EST to PST";
+    "Europe time zones"); None when any part of it is not recognised."""
+    ranges = [_zone_range(part) for part in stated.split("; ")]
+    known = [found for found in ranges if found]
+    if len(known) < len(ranges):
+        return None
+    gap = min(max(low - x, x - high, 0) for low, high in known for x in (local - 24, local, local + 24))
+    return max(_WORKDAY_HOURS - gap, 0)

@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from wwft.eligibility import hiring_places, region_verdict, rights_for, split_zone, work_right
+from wwft.eligibility import hiring_places, region_verdict, rights_for, split_zone, work_right, zone_overlap
 
 CORE = hiring_places([], {})
 
@@ -190,3 +190,26 @@ def test_work_rights_are_blocs_or_iso_countries():
 def test_a_us_state_names_a_hiring_region_but_is_not_a_work_right():
     with pytest.raises(ValueError, match="unknown country or bloc"):
         work_right("California")
+
+
+@pytest.mark.parametrize(
+    ("zone", "local", "hours"),
+    [
+        ("USA, Canada, USA timezones", 1, 3),  # EST is 6 h from CET
+        ("CET", 1, 9),
+        ("CET +/- 3h", -5, 6),  # the tolerance widens the zone to UTC-2
+        ("EST to PST", 1, 3),
+        ("UTC-3 to UTC+3", -5, 7),
+        ("GMT+1", -5, 3),
+        ("EST; PST", -8, 9),
+        ("fusi orari europei", 1, 9),
+        ("Europe/Africa time zone", -5, 5),
+        ("UTC+5:30", 1, 4.5),
+        ("India time zones", 1, 4.5),
+        ("APAC time zones", -8, 5),  # NZ evening meets the US West morning across the date line
+        ("Poland time zones", 1, None),
+        ("Brand and Europe time zones", 1, None),
+    ],
+)
+def test_overlap_is_the_most_workday_hours_a_stated_zone_shares_with_yours(zone, local, hours):
+    assert zone_overlap(zone, local) == hours
