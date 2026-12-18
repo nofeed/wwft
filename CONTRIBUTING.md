@@ -44,8 +44,8 @@ mysource = "mypackage.adapter:MySource"
 
 A market pack bundles what one country needs: role-family synonyms, legal suffixes, staffing-agency
 phrases and names, remote and hybrid wording, the country's own names, city and region names, the
-salary convention, and seed company boards. Packs register under the `wwft.markets` entry-point group; the Italy pack (`it`) is
-built in. A plugin that registers a pack under an existing id extends it: new role families are added,
+salary convention, and seed company boards. Packs register under the `wwft.markets` entry-point group, each its own package; the Italy pack
+(`it`) is [wwft-market-it](https://github.com/nofeed/wwft-market-it). A plugin that registers a pack under an existing id extends it: new role families are added,
 synonyms and word lists are merged; nothing is removed.
 
 ## Personal data

@@ -94,6 +94,7 @@ jobs:
           "$bin/python" -m pip install dist/*.whl
           "$bin/wwft" --version
           "$bin/wwft" init --help
+          "$bin/wwft" market add it
           "$bin/wwft" market list | grep -q "^it  Italy"
           "$bin/python" -c "import wwft.search, wwft.server"
       - name: uv tool install

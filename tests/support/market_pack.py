@@ -1,12 +1,13 @@
 """A second market pack, and choosing the installed packs for tests."""
 
-from importlib.metadata import EntryPoint
+from importlib.metadata import EntryPoint, EntryPoints
+from types import SimpleNamespace
 
 import pytest
 
 import wwft.packs as packs
 
-BUILT_IN = EntryPoint("it", "wwft.packs.it:pack", packs.GROUP)
+IT = EntryPoint("it", "wwft_market_it:pack", packs.GROUP)
 TESTLAND = EntryPoint("zz", "support.market_pack:pack", packs.GROUP)
 
 
@@ -30,11 +31,13 @@ def pack():
     }
 
 
-def register_packs(monkeypatch: pytest.MonkeyPatch, *extra: EntryPoint) -> None:
-    """Make the built-in it and `extra` the only installed market packs."""
-    installed = (*extra, BUILT_IN)
+def dist(package: str, *entries: EntryPoint, api: str | None = ">=1.0,<2") -> SimpleNamespace:
+    """A distribution registering `entries`, each declaring the market API range `api` (None: none)."""
+    ranges = [EntryPoint(entry.name, api, packs.API_GROUP) for entry in entries if api is not None]
+    return SimpleNamespace(name=package, version="1", entry_points=EntryPoints([*entries, *ranges]))
 
-    def found(group: str, name: str | None = None) -> list[EntryPoint]:
-        return [entry for entry in installed if name in (None, entry.name)]
 
-    monkeypatch.setattr(packs, "entry_points", found)
+def register_packs(monkeypatch: pytest.MonkeyPatch, *extra: EntryPoint, api: str | None = ">=1.0,<2") -> None:
+    """Make wwft-market-it and `extra`, each its own package declaring `api`, the only installed packs."""
+    installed = [dist("wwft-market-it", IT), *(dist(entry.module, entry, api=api) for entry in extra)]
+    monkeypatch.setattr(packs, "distributions", lambda: installed)

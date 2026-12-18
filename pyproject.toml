@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Will Work For Tokens: a local job-search MCP server."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE", "NOTICE"]
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Nicholas Wieland", email = "ngw@nofeed.org" }]
 classifiers = [
@@ -23,6 +23,7 @@ dependencies = [
     "httpx>=0.29.0",
     "mcp>=2.3.0",
     "numpy>=2.5.5",
+    "packaging>=24.0",
     "platformdirs>=4.14.8",
     "pydantic>=2.14.4",
     "pypdf>=7.2.0",
@@ -52,13 +53,6 @@ lever = "wwft.sources.lever:Lever"
 remotive = "wwft.sources.remotive:Remotive"
 workable = "wwft.sources.workable:Workable"
 
-[project.entry-points."wwft.markets"]
-it = "wwft.packs.it:pack"
-
-[tool.uv.build-backend]
-# The it pack's data build script stays beside its data, out of the wheel.
-wheel-exclude = ["wwft/packs/it/build_municipalities.py"]
-
 [tool.ruff]
 line-length = 110
 target-version = "py312"
@@ -78,9 +72,6 @@ addopts = "--cov=wwft --cov-report=term-missing"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
-[tool.coverage.run]
-omit = ["*/wwft/packs/it/build_municipalities.py"]
-
 [tool.coverage.report]
 show_missing = true
 fail_under = 95
@@ -98,4 +89,8 @@ dev = [
     "respx>=0.23.1",
     "ruff>=0.17.6",
     "wwft[embeddings]",
+    "wwft-market-it",
 ]
+
+[tool.uv.sources]
+wwft-market-it = { git = "https://github.com/nofeed/wwft-market-it", tag = "v0.1.0" }
