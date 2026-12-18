@@ -1,5 +1,4 @@
-# Keep dependency PRs small and reviewable. Cap open PRs so the queue
-# does not grow unbounded; Dependabot opens the next after merges.
+# One grouped PR per ecosystem a week; the maintainer merges them, so keep the count low.
 version: 2
 updates:
   - package-ecosystem: "uv"
@@ -8,6 +7,9 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+    groups:
+      all:
+        patterns: ["*"]
     labels:
       - "dependencies"
 
@@ -17,5 +19,8 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+    groups:
+      all:
+        patterns: ["*"]
     labels:
       - "dependencies"
