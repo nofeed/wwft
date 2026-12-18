@@ -12,7 +12,8 @@ wwft only uses sources whose terms allow this kind of access. No scraping of sit
 - **Legality.** One of `official_api`, `public_feed` or `permitted_by_terms` (`legality`; scraping is
   not a value), plus one or two sentences on why this use is allowed by those terms (`legal_basis`).
 - **Attribution.** What the terms require (`attribution`). Every listing keeps the source's name and
-  the original URL.
+  the original URL. If the terms require a line next to each ad, set it as `credit` (one line); it is
+  shown next to that listing's link instead of the source's name.
 - **A rate limit.** The number of HTTP requests per minute the terms state, or a conservative one
   (`rate_limit_per_minute`); users can change it with the `sources.rate_limits` setting.
 - **Recorded fixtures.** Tests run offline against recorded HTTP responses, and pass

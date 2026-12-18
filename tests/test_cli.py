@@ -3,7 +3,7 @@ import logging
 import pytest
 from support.market_pack import IT, dist
 
-from wwft import cli, config, embeddings, lists, markets, packs
+from wwft import cli, config, embeddings, lists, packs, plugins
 from wwft.settings import current, open_store, preference_rows, setup_complete, unknown_fields
 
 
@@ -109,11 +109,11 @@ def no_packs(monkeypatch):
 def test_init_offers_to_install_a_chosen_market_that_is_missing(
     answers, resume_file, capsys, monkeypatch, no_packs
 ):
-    def add(target):
+    def add(kind, target):
         no_packs.append(dist("wwft-market-it", IT))
         return 0, [target]
 
-    monkeypatch.setattr(markets, "add", add)
+    monkeypatch.setattr(plugins, "add", add)
     answers(str(resume_file("minimal", "md")), *[""] * 6, "it", "y", *[""] * 12)
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
@@ -123,7 +123,7 @@ def test_init_offers_to_install_a_chosen_market_that_is_missing(
 
 
 def test_init_installs_nothing_without_a_yes(answers, resume_file, capsys, monkeypatch, no_packs):
-    monkeypatch.setattr(markets, "run", lambda command: pytest.fail("installed without a yes"))
+    monkeypatch.setattr(plugins, "run", lambda command: pytest.fail("installed without a yes"))
     answers(str(resume_file("minimal", "md")), *[""] * 6, "it", "", *[""] * 12)
     assert cli.main(["init"]) == 0
     assert "no market installed: wwft market add it" in capsys.readouterr().out

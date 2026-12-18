@@ -139,6 +139,16 @@ is the full example. A pack registered under an id that is already installed add
 | [Arbeitnow](https://www.arbeitnow.com) | Remote jobs from its mostly German board; cached 6 hours | None |
 | Lever | The Italian companies seeded in the `it` pack, plus your `companies` | None |
 
+More sources install as plugins, which stay off until you add them to `sources.enabled`:
+
+```sh
+wwft source add iprogrammatori                  # an official source: Italian IT jobs
+wwft source add https://github.com/someone/wwft-source-x   # optional @tag or @branch
+wwft source list                                # installed sources and official ones to add
+wwft source remove iprogrammatori               # wwft's own sources can only be disabled
+wwft set sources.enabled iprogrammatori
+```
+
 Adzuna rows are pointers: Adzuna shares only a summary of each ad, so wwft keeps no ad text, labels
 every row "Adzuna" linked to adzuna.it, and flags it as not checked for spoken languages, experience,
 stack and seniority (title and structured fields are still checked). Its pay is shown raw, with no

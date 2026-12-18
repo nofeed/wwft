@@ -82,6 +82,8 @@ class SourceInfo:
     legal_basis: str
     attribution: str
     rate_limit_per_minute: float
+    # The text the source's terms require next to each ad's link, shown there instead of its name.
+    credit: str | None = None
     key_fields: tuple[str, ...] = ()
     countries: Mapping[str, Country] = field(default_factory=dict)
     remote: bool = False

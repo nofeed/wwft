@@ -542,13 +542,13 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     return base.model_copy(update=update)
 
 
-def registrations(market: str | None = None) -> list[tuple[Distribution, EntryPoint]]:
-    """Each wwft.markets entry point, of one pack id or all, with the distribution that registers it."""
+def registrations(group: str, name: str | None = None) -> list[tuple[Distribution, EntryPoint]]:
+    """Each entry point of a group, of one id or all, with the distribution that registers it."""
     return [
         (dist, entry)
         for dist in distributions()
-        for entry in dist.entry_points.select(group=GROUP)
-        if market in (None, entry.name)
+        for entry in dist.entry_points.select(group=group)
+        if name in (None, entry.name)
     ]
 
 
@@ -572,7 +572,7 @@ def api_problem(dist: Distribution, market: str) -> str | None:
 
 def load_pack(market: str) -> MarketPack:
     pack: MarketPack | None = None
-    found = registrations(market)
+    found = registrations(GROUP, market)
     problem = next(filter(None, (api_problem(dist, market) for dist, _ in found)), None)
     if problem:
         raise PackError(problem)
@@ -646,12 +646,12 @@ def none_installed() -> str:
 
 
 def installed_ids() -> list[str]:
-    return sorted({entry.name for _, entry in registrations()})
+    return sorted({entry.name for _, entry in registrations(GROUP)})
 
 
 def installed_packs() -> list[MarketPack]:
     """Every installed pack but those whose market API range rules them out: they stay off, never imported."""
-    off = {entry.name for dist, entry in registrations() if api_problem(dist, entry.name)}
+    off = {entry.name for dist, entry in registrations(GROUP) if api_problem(dist, entry.name)}
     return load_packs([market for market in installed_ids() if market not in off])
 
 

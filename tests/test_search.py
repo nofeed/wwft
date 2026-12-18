@@ -16,7 +16,7 @@ from support.source_mocks import fixture, mock_sources
 from support.stored import save_job
 
 import wwft.search as search
-from wwft import embeddings
+from wwft import embeddings, server
 from wwft.db import set_notice
 from wwft.extraction import Extraction, extract
 from wwft.extraction.models import SpokenLanguage, Stated
@@ -36,6 +36,7 @@ from wwft.settings import (
     write_preference,
 )
 from wwft.sources import Country, Job
+from wwft.sources.adzuna import Adzuna
 from wwft.sources.remotive import Remotive
 
 
@@ -615,6 +616,7 @@ async def test_search_tools_over_mcp(ready):
         job_id = found["jobs"][0]["id"]
         job = (await client.call_tool("get_job", {"job_id": job_id})).structured_content
         assert job["description"] and job["listings"][0]["url"].startswith("https://")
+        assert "credit" not in job["listings"][0]
         assert found["jobs"][0]["date"] == job["dates"][0] and job["dates"][-1].startswith(
             "first seen by wwft"
         )
@@ -655,6 +657,15 @@ async def test_an_unexpected_error_fails_only_its_own_source(ready, caplog):
 
 
 @respx.mock
+async def test_a_source_credit_stands_next_to_each_of_its_links(ready, monkeypatch):
+    monkeypatch.setattr(Adzuna, "info", replace(Adzuna.info, credit="Fonte: Adzuna Italia"))
+    mock_sources(respx.mock)
+    job = (await search_jobs(ready, SearchFilters(sources=["adzuna"])))["jobs"][0]
+    assert [link["name"] for link in job["sources"]] == ["Fonte: Adzuna Italia"]
+    assert [item["credit"] for item in server.get_job(job["id"])["listings"]] == ["Fonte: Adzuna Italia"]
+
+
+@respx.mock
 async def test_bad_records_are_skipped_counted_and_logged(ready, caplog):
     routes = mock_sources(respx.mock)
     set_setting(ready, "sources.disabled", ["adzuna:it:remote"], "user")  # located calls only
@@ -665,7 +676,12 @@ async def test_bad_records_are_skipped_counted_and_logged(ready, caplog):
     result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
     (adzuna,) = result["sources"]
     assert (adzuna["status"], adzuna["count"], adzuna["skipped"]) == ("fetched", 4, {"KeyError": 2})
-    assert "skipped a record" in caplog.text and '"title": "Product Manager"' in caplog.text
+    first = body["results"][0]["id"]
+    assert caplog.messages[-2:] == [
+        f"adzuna: skipped record {first} (KeyError)",
+        "adzuna: skipped record None (KeyError)",
+    ]
+    assert "Product Manager" not in caplog.text
 
 
 @respx.mock

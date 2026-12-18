@@ -10,13 +10,15 @@ from support.fake_source import FakeSource, register_sources
 from support.market_pack import IT, TESTLAND, dist, register_packs
 from test_server import call
 
-from wwft import cli, markets, packs
+from wwft import cli, markets, packs, plugins
 from wwft.contracts import SearchFilters
 from wwft.packs import GROUP, PackError
 from wwft.search import search_jobs
 from wwft.server import build_server
 from wwft.settings import current, open_store, set_setting
+from wwft.sources import GROUP as SOURCES
 from wwft.sources import Country, Job
+from wwft.sources import packages as source_packages
 
 
 def test_installed_packs_show_whether_they_are_active(store):
@@ -29,7 +31,11 @@ def test_installed_packs_show_whether_they_are_active(store):
 
 
 def test_official_packs_not_installed_are_offered_with_the_cli_line(store, monkeypatch):
-    monkeypatch.setattr(markets, "OFFICIAL", {"it": "https://x.example/it", "de": "https://x.example/de"})
+    monkeypatch.setattr(
+        markets,
+        "MARKETS",
+        replace(markets.MARKETS, official={"it": "https://x.example/it", "de": "https://x.example/de"}),
+    )
     assert markets.list_markets(store.conn)["available"] == [{"id": "de", "install": "wwft market add de"}]
 
 
@@ -92,7 +98,7 @@ async def test_with_no_pack_installed_wwft_starts_and_says_which_to_add(monkeypa
     ],
 )
 def test_a_git_repository_is_what_gets_installed(repository, installed):
-    assert markets.requirement(repository) == installed
+    assert plugins.requirement(repository) == installed
 
 
 @pytest.mark.parametrize(
@@ -108,7 +114,7 @@ def test_a_git_repository_is_what_gets_installed(repository, installed):
 )  # fmt: skip
 def test_anything_but_a_git_repository_never_reaches_the_installer(repository):
     with pytest.raises(PackError, match="is not a git repository"):
-        markets.requirement(repository)
+        plugins.requirement(repository)
 
 
 def _dist(package, *ids):
@@ -126,8 +132,8 @@ def installer(monkeypatch):
         state.dists += state.installs
         return subprocess.CompletedProcess(command, 0)
 
-    monkeypatch.setattr(markets.subprocess, "run", run)
-    monkeypatch.setattr(markets.shutil, "which", lambda name: None)
+    monkeypatch.setattr(plugins.subprocess, "run", run)
+    monkeypatch.setattr(plugins.shutil, "which", lambda name: None)
     monkeypatch.setattr(packs, "distributions", lambda: state.dists)
     return SimpleNamespace(ran=ran, state=state)
 
@@ -137,8 +143,8 @@ PINNED = f"wwft=={version('wwft')}"
 
 
 def test_uv_installs_into_wwfts_own_environment_and_never_moves_wwft(installer, monkeypatch):
-    monkeypatch.setattr(markets.shutil, "which", lambda name: "/bin/uv")
-    markets.add(REPO)
+    monkeypatch.setattr(plugins.shutil, "which", lambda name: "/bin/uv")
+    plugins.add(markets.MARKETS, REPO)
     assert installer.ran == [["/bin/uv", "pip", "install", "--python", sys.executable, f"git+{REPO}", PINNED]]
 
 
@@ -195,14 +201,14 @@ def test_removing_it_uninstalls_every_package_that_registers_it(installer):
 
 
 def test_an_official_pack_installs_by_its_id(installer):
-    markets.add("it")
+    plugins.add(markets.MARKETS, "it")
     assert installer.ran == [
         [sys.executable, "-m", "pip", "install", "git+https://github.com/nofeed/wwft-market-it", PINNED]
     ]
 
 
 def test_cli_market_list(capsys, monkeypatch):
-    monkeypatch.setattr(markets, "OFFICIAL", {"de": "https://x.example/de"})
+    monkeypatch.setattr(markets, "MARKETS", replace(markets.MARKETS, official={"de": "https://x.example/de"}))
     register_packs(monkeypatch, EntryPoint("zz", "test_packs:broken_pack", GROUP))
     cli.main(["set", "markets", "it"])
     capsys.readouterr()
@@ -264,3 +270,74 @@ async def test_markets_merge_into_one_list_and_none_is_hard_wired(two_markets, a
 
 def test_it_comes_from_its_own_package():
     assert list(entry_points(group=GROUP, name="it")) == [IT]
+
+
+def _source_dist(package, *ids):
+    return dist(package, *(EntryPoint(name, f"{package.replace('-', '_')}:Source", SOURCES) for name in ids))
+
+
+def test_an_official_source_installs_by_its_id_and_reports_what_it_registered(installer, capsys):
+    installer.state.installs = [_source_dist("wwft-source-iprogrammatori", "iprogrammatori")]
+    assert cli.main(["source", "add", "iprogrammatori"]) == 0
+    assert installer.ran == [
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "git+https://github.com/nofeed/wwft-source-iprogrammatori",
+            PINNED,
+        ]
+    ]
+    out = capsys.readouterr().out
+    assert "sources added: iprogrammatori. Switch them on with `wwft set sources.enabled`" in out
+
+
+def test_source_add_says_when_the_package_is_no_source(installer, capsys):
+    installer.state.installs = [_dist("wwft-market-de", "de")]
+    assert cli.main(["source", "add", REPO]) == 0
+    assert "registers no new wwft.sources entry: not a wwft source" in capsys.readouterr().out
+
+
+def test_a_failed_install_reports_nothing(installer, capsys, monkeypatch):
+    monkeypatch.setattr(plugins, "run", lambda command: 2)
+    assert cli.main(["source", "add", REPO]) == 2
+    assert capsys.readouterr().out == ""
+
+
+def test_source_remove_uninstalls_the_package_that_registers_it(installer):
+    installer.state.dists.append(_source_dist("wwft-source-acme", "acme"))
+    assert cli.main(["source", "remove", "acme"]) == 0
+    assert installer.ran == [[sys.executable, "-m", "pip", "uninstall", "-y", "wwft-source-acme"]]
+
+
+@pytest.mark.parametrize(
+    ("dists", "error"),
+    [
+        ([_source_dist("wwft", "lever")], "lever is built into wwft"),
+        ([_source_dist("wwft", "lever"), _source_dist("acme", "lever")], "lever is built into wwft"),
+        ([], "no source 'lever' is installed"),
+    ],
+)
+def test_core_and_missing_sources_are_not_removed(installer, capsys, dists, error):
+    installer.state.dists += dists
+    assert cli.main(["source", "remove", "lever"]) == 1
+    assert error in capsys.readouterr().err
+    assert installer.ran == []
+
+
+def test_cli_source_list(capsys, monkeypatch):
+    monkeypatch.setattr(
+        source_packages,
+        "SOURCES",
+        replace(
+            source_packages.SOURCES, official={"fake": "https://x.example/f", "de": "https://x.example/d"}
+        ),
+    )
+    register_sources(monkeypatch, ("fake", "support.fake_source:FakeSource"), ("zz", "no_such_module:Source"))
+    assert cli.main(["source", "list"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "fake  Fake jobs  third-party unknown",
+        "no_such_module:Source  broken: No module named 'no_such_module'",
+        "de  not installed: wwft source add de",
+    ]

@@ -104,11 +104,18 @@ def test_info_must_be_declared_and_filters_known():
             FAKE_INFO, rate_limit_per_minute=0, countries={"it": Country("EUR", frozenset({"colour"}))}
         )
 
+    class Credited(FakeSource):
+        info = replace(FAKE_INFO, credit="Fonte: Fake")
+
     assert metadata_problems(NoInfo) == ["info must be a SourceInfo"]
     assert metadata_problems(OddFilters) == [
         "rate_limit_per_minute must be positive",
         "unknown supported filters ['colour']",
     ]
+    assert metadata_problems(Credited) == []
+    for credit in ("", "  ", "Fonte: Fake\n", "Fonte:\nFake"):
+        Credited.info = replace(FAKE_INFO, credit=credit)
+        assert metadata_problems(Credited) == ["credit, when set, must be one non-empty line"]
 
 
 def test_a_country_can_override_the_supported_filters():
