@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 from collections import Counter
 from dataclasses import replace
 from datetime import date, timedelta
@@ -871,6 +872,28 @@ def test_a_work_mode_note_is_shown_as_a_flag(location, flag):
     assert _judged(_judge(SearchFilters(), ["eu"]), job) == (None, [flag] if flag else [])
 
 
+@pytest.mark.parametrize(
+    ("zone", "local", "flags"),
+    [
+        (
+            "USA, Canada, USA timezones",
+            1,
+            ['3 h of working-hour overlap with you: "USA, Canada, USA timezones"'],
+        ),
+        ("CET", 1, []),
+        ("CET +/- 3h", -5, []),
+        ("CET", -5, ['3 h of working-hour overlap with you: "CET"']),
+        ("Poland time zones", 1, []),  # not recognised: no verdict
+    ],
+)
+def test_a_stated_zone_far_from_yours_is_flagged_never_set_aside(zone, local, flags):
+    judge = replace(_judge(SearchFilters(), ["eu"]), local_offset=local, min_overlap_hours=4)
+    job = _remote_job(None) | {"listings": [{"scope": "x", "fields": {"stated_zone": zone}}]}
+    assert _judged(judge, job) == (None, flags)
+    assert _judged(judge, job | {"remote": "hybrid"}) == (None, [])  # remote jobs only
+    assert _judged(replace(judge, min_overlap_hours=None), job) == (None, [])
+
+
 def test_a_listing_with_no_region_does_not_outvote_one_that_restricts():
     judge = _judge(SearchFilters(), ["eu"])
     job = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": r}} for r in (None, "US only")]}
@@ -932,6 +955,39 @@ async def test_a_remote_job_whose_region_is_outside_your_markets_is_included(rea
     assert result["set_aside"]['region restricted ("USA Only")'] == 1
 
 
+@pytest.fixture
+def in_cet(monkeypatch):
+    monkeypatch.setenv("TZ", "CET-1")  # UTC+1 all year, whatever zone the machine is in
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("settings", "flags"),
+    [
+        ({}, ['3 h of working-hour overlap with you: "USA, Canada, USA timezones"']),
+        ({"remote.min_overlap_hours": "3"}, []),
+        ({"remote.timezone_overlap_check": "off"}, []),
+    ],
+)
+async def test_a_remotive_zone_is_checked_against_your_local_zone(ready, in_cet, settings, flags):
+    routes = mock_sources(respx.mock)
+    body = fixture("remotive.json")
+    zoned = body["jobs"][1] | {
+        "id": 298,
+        "company_name": "ZoneCo",
+        "candidate_required_location": "USA, Canada, USA timezones",
+    }
+    routes["remotive"].respond(json=body | {"jobs": [*body["jobs"], zoned]})
+    for name, value in settings.items():
+        set_setting(ready, name, parse_text(name, value), "user")
+    result = await search_jobs(ready, SearchFilters())
+    assert _by_title(result)[("Backend Engineer", "ZoneCo")]["flags"] == flags
+
+
 @pytest.mark.parametrize("remote", ["hybrid", "any", None])
 def test_only_an_onsite_seeker_skips_remote_only_sources(in_italy, remote):
     set_setting(in_italy, "remote", remote, "user")
@@ -979,10 +1035,10 @@ def test_work_rights_and_switches_are_validated(store):
     assert (
         current(store.conn, "remote.respect_region_restrictions"),
         current(store.conn, "remote.timezone_overlap_check"),
-    ) == (True, False)
+    ) == (True, True)
     with pytest.raises(SettingError, match="unknown country or bloc 'mars'"):
         set_setting(store, "work_rights", ["mars"], "user")
-    assert set_setting(store, "remote.timezone_overlap_check", "on", "user").value is True
+    assert set_setting(store, "remote.timezone_overlap_check", "off", "user").value is False
     with pytest.raises(SettingError, match="invalid value for remote.respect_region_restrictions"):
         set_setting(store, "remote.respect_region_restrictions", "maybe", "user")
     coverage = parse_text("remote.region_coverage", "EU: at, CH; europe: it")

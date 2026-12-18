@@ -265,10 +265,18 @@ DECLARED: tuple[Setting, ...] = (
     ),
     Setting(
         "remote.timezone_overlap_check",
-        "flag remote jobs with little working-hour overlap: on or off (no flag yet)",
+        "flag remote jobs whose stated time zone shares fewer than remote.min_overlap_hours of a 9-18 "
+        "workday with your own: on or off",
         TypeAdapter(bool),
         str.strip,
-        default=False,
+        default=True,
+    ),
+    Setting(
+        "remote.min_overlap_hours",
+        "working hours a remote job's stated time zone must share with yours, e.g. 4",
+        TypeAdapter(Annotated[int, Field(ge=0)]),
+        _number("remote.min_overlap_hours", int),
+        default=4,
     ),
     Setting("salary_floor", "yearly gross, e.g. 60000 EUR", TypeAdapter(SalaryFloor), _salary),
     Setting(
