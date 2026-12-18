@@ -8,8 +8,15 @@ from typing import NamedTuple, cast, get_args
 
 from wwft.companies import without_company
 from wwft.extraction.models import Inferred, Stated
-from wwft.extraction.requirements import BULLETS, clause_bounds, headings, section_at
-from wwft.extraction.vocabulary import CLAUSE_END, any_of, named_groups, negator_before, vocabulary
+from wwft.extraction.requirements import BULLETS, headings, section_at
+from wwft.extraction.vocabulary import (
+    CLAUSE_END,
+    any_of,
+    clause_bounds,
+    named_groups,
+    negator_before,
+    vocabulary,
+)
 from wwft.packs import Seniority
 
 _WORD = r"(?<![\w-]){}(?![\w-])"

@@ -11,7 +11,7 @@ from wwft.extraction.vocabulary import CEFR, any_of, named_groups, negator_befor
 
 _PROFICIENCY = (
     r"fluen|proficien|command|knowledge|skills?|speaker|speaking|spoken|written|kenntnisse|sprech|"
-    r"native|mother tongue|muttersprach|\b[ABC][12]\b|level|niveau|competen|languages?\b|"
+    rf"native|mother tongue|muttersprach|\b{CEFR}\b|level|niveau|competen|languages?\b|"
     r"advanced|intermediate|conversational|business|professional|pratique|maîtrise|connaissance|sprachen"
 )
 _REQUIRED = r"need|necessary"

@@ -14,7 +14,7 @@ from wwft.eligibility import split_zone
 from wwft.extraction.vocabulary import any_of, any_spelling, negator_before
 from wwft.messages import Message, t
 from wwft.packs import MarketPack, WorkModePhrases
-from wwft.sources import Job, SourceInfo, WorkMode
+from wwft.sources import Job, SourceInfo, WorkMode, source_name
 
 _SPLIT = re.compile(r"[,(/]")
 # Each listing's own values; the job's are recomputed from them on every save.
@@ -374,8 +374,7 @@ def age_day(job: dict[str, Any]) -> str:
 
 
 def _source_date(source: str, day: str, sources: dict[str, SourceInfo]) -> Message:
-    info = sources.get(source)  # a source no longer installed: its id, with the default kind
-    name = info.name if info else source
+    info, name = sources.get(source), source_name(source, sources)  # not installed: the default kind
     match info.date_kind if info else SourceInfo.date_kind:
         case "posted":
             return Message.of("search.date_posted", "posted on {source} {date}", source=name, date=day)

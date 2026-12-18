@@ -10,7 +10,7 @@ from wwft.companies import legal_forms, normalize_company
 from wwft.extraction.agency import agency_signals
 from wwft.extraction.language import FUNCTION_WORDS
 from wwft.extraction.models import Stated
-from wwft.extraction.vocabulary import any_of, vocabulary
+from wwft.extraction.vocabulary import any_of, clause_bounds, vocabulary, whole
 from wwft.packs import installed_packs
 
 _BRANCH_WORDS = ("branch", "division", "office")
@@ -71,7 +71,7 @@ def _pack_words() -> _PackWords:
     generic = [w for pack in packs for w in pack.generic_name_words + pack.country_names]
     words = vocabulary().agency
     return _PackWords(
-        phrases=re.compile(rf"(?<!\w)(?:{any_of(phrases)})(?!\w)", re.IGNORECASE),
+        phrases=re.compile(whole(any_of(phrases)), re.IGNORECASE),
         agency_name=re.compile(
             rf"{_AGENCY_NAME}|{any_of(w for pack in packs for w in pack.agency_name_words)}", re.IGNORECASE
         ),
@@ -80,7 +80,7 @@ def _pack_words() -> _PackWords:
         generic=frozenset(normalize(w) for w in (*_GENERIC_NAME_WORDS, *generic)),
         forms=forms,
         client_words=frozenset(normalize(w) for w in (*_CLIENT_WORDS, *words.client_words)),
-        recruiting=re.compile(rf"(?<!\w)(?:{_RECRUITING}|{any_of(words.recruiting)})(?!\w)", re.IGNORECASE),
+        recruiting=re.compile(whole(f"{_RECRUITING}|{any_of(words.recruiting)}"), re.IGNORECASE),
     )
 
 
@@ -93,13 +93,6 @@ def _is_agency_name(company: str) -> bool:
         if words[: len(name)] == name and (set(rest) <= known.generic or rest[0] in known.branch):
             return True
     return False
-
-
-def _sentence(text: str, match: re.Match[str]) -> tuple[int, int]:
-    """Where the sentence around a match starts and ends."""
-    start = max((m.end() for m in SENTENCE_END.finditer(text, 0, match.start())), default=0)
-    end = SENTENCE_END.search(text, match.end())
-    return start, end.start() if end else len(text)
 
 
 def _words(text: str) -> list[str]:
@@ -115,7 +108,10 @@ def _named_clients(text: str) -> Iterator[re.Match[str]]:
 def _recruits_for_a_client(text: str) -> bool:
     """A client a consultancy might also serve, in a sentence that recruits."""
     recruiting = _pack_words().recruiting
-    return any(recruiting.search(text, *_sentence(text, m)) for m in _CLIENT_MENTIONS.finditer(text))
+    return any(
+        recruiting.search(text, *clause_bounds(text, m.start(), m.end(), SENTENCE_END))
+        for m in _CLIENT_MENTIONS.finditer(text)
+    )
 
 
 def is_agency_post(text: str, company: str | None) -> bool:
@@ -139,7 +135,8 @@ def client_description(title: str, description: str, company: str) -> frozenset[
         return frozenset()
     cue = min(cues, key=lambda found: found.start())
     dropped = known.client_words.union(*FUNCTION_WORDS.values(), _words(f"{company} {title}"))
-    words = _words(known.recruiting.sub(" ", description[cue.end() : _sentence(description, cue)[1]]))
+    end = clause_bounds(description, cue.start(), cue.end(), SENTENCE_END)[1]
+    words = _words(known.recruiting.sub(" ", description[cue.end() : end]))
     return frozenset(w for w in words if len(w) >= _DESCRIBED and w not in dropped)
 
 

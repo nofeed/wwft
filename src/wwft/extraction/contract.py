@@ -7,8 +7,8 @@ from typing import Literal, NamedTuple, get_args
 
 from wwft.extraction.models import Contract, ContractType, Stated, WorkingTime
 from wwft.extraction.profile import CONFIDENCE
-from wwft.extraction.requirements import clause_bounds
-from wwft.extraction.vocabulary import CLAUSE_END, any_of, negator_before, vocabulary
+from wwft.extraction.salary import parse_number
+from wwft.extraction.vocabulary import CLAUSE_END, any_of, clause_bounds, negator_before, vocabulary
 
 type AgencyTerm = Literal["fixed", "open_ended"]
 _CORE: dict[ContractType, str] = {
@@ -241,7 +241,7 @@ def hours_per_week(text: str) -> Stated[float] | None:
         for m in islice(_patterns().hours.finditer(text), MENTIONS_PER_PATTERN)
         if not _RANGE_BEFORE.search(text[max(0, m.start() - 6) : m.start()])
     ]
-    hours = {float(m[1].replace(",", ".")) for m in found}
+    hours = {parse_number(m[1]) for m in found}
     if len(hours) != 1 or not 0 < (value := hours.pop()) <= MAX_WEEKLY_HOURS:
         return None
     return Stated(value=value, quote=found[0][0], confidence=CONFIDENCE)

@@ -37,6 +37,7 @@ from wwft.packs import (
     Seniority,
     WorkModePhrases,
     all_families,
+    boards,
     installed_packs,
     load_packs,
     union_words,
@@ -680,10 +681,9 @@ def taxonomy_packs(conn: sqlite3.Connection) -> list[MarketPack]:
 
 def watched_boards(conn: sqlite3.Connection, packs: list[MarketPack]) -> list[Company]:
     """The packs' seeded company boards, then your own (sources.companies)."""
-    seeded = [company for pack in packs for company in pack.companies]
-    known = {(company.ats, company.slug) for company in seeded}
     own = [ref.split(":", 1) for ref in current(conn, "sources.companies")]
-    return seeded + [Company(name=slug, ats=ats, slug=slug) for ats, slug in own if (ats, slug) not in known]
+    seeded = [company for pack in packs for company in pack.companies]
+    return boards(seeded, [Company(name=slug, ats=ats, slug=slug) for ats, slug in own])
 
 
 def work_mode_phrases(conn: sqlite3.Connection, packs: list[MarketPack]) -> WorkModePhrases:
@@ -747,12 +747,20 @@ def _set_secret(store: Store, spec: Setting, value: str | None, source: str) -> 
     return _log(store.conn, spec.name, spec.shown(old), spec.shown(value), source)
 
 
+def stored_value(conn: sqlite3.Connection, field: str) -> str | None:
+    row = conn.execute("SELECT value FROM preferences WHERE field = ?", (field,)).fetchone()
+    return row["value"] if row else None
+
+
+def decoded(text: str | None) -> Any:
+    return None if text is None else json.loads(text)
+
+
 def write_preference(
     conn: sqlite3.Connection, name: str, value: Any, source: str, evidence: list[str] | None
 ) -> int:
     """Store one validated value and log it, inside the caller's transaction."""
-    row = conn.execute("SELECT value FROM preferences WHERE field = ?", (name,)).fetchone()
-    old = row["value"] if row else None
+    old = stored_value(conn, name)
     new = None if value is None else json.dumps(value, ensure_ascii=False)
     conn.execute(
         "INSERT INTO preferences (field, value, source, evidence, updated_at) VALUES (?, ?, ?, ?, ?) "
@@ -812,30 +820,31 @@ def set_settings(store: Store, values: dict[str, Any], source: Source) -> dict[s
 
 
 def undo_change(store: Store, change_id: int) -> Change:
-    """Restore the value a logged change replaced; the undo is logged as a change of its own."""
-    row = store.conn.execute("SELECT * FROM preference_changes WHERE id = ?", (change_id,)).fetchone()
-    if row is None:
-        raise SettingError(t("undo.no_change", "no change {change_id}", change_id=change_id))
-    layer, name = split_key(row["field"])
-    spec = setting(name)
-    field = field_key(layer, spec.name)
-    if row["undone"]:
-        raise SettingError(t("undo.done", "change {change_id} is already undone", change_id=change_id))
-    if spec.secret:
-        message = "API keys are not kept in the log: set the key again with wwft set"
-        raise SettingError(t("undo.secret", message))
-    stored = store.conn.execute("SELECT value FROM preferences WHERE field = ?", (field,)).fetchone()
-    if (stored["value"] if stored else None) != row["new_value"]:
-        later = store.conn.execute(
-            "SELECT id FROM preference_changes WHERE field IN (?, ?) AND id > ? AND undone = 0 "
-            "ORDER BY id DESC",
-            (field, row["field"], change_id),
-        )
-        message = "{field} has changed since change {change_id}: undo change {later} first"
-        ids = ", ".join(str(r["id"]) for r in later)
-        raise SettingError(t("undo.later_change", message, field=field, change_id=change_id, later=ids))
-    old = None if row["old_value"] is None else json.loads(row["old_value"])
+    """Restore the value a logged change replaced; the undo is logged as a change of its own. The check and
+    the write share one write lock, so a change made in between can't be undone over."""
+    store.conn.execute("BEGIN IMMEDIATE")
     with store.conn:
+        row = store.conn.execute("SELECT * FROM preference_changes WHERE id = ?", (change_id,)).fetchone()
+        if row is None:
+            raise SettingError(t("undo.no_change", "no change {change_id}", change_id=change_id))
+        layer, name = split_key(row["field"])
+        spec = setting(name)
+        field = field_key(layer, spec.name)
+        if row["undone"]:
+            raise SettingError(t("undo.done", "change {change_id} is already undone", change_id=change_id))
+        if spec.secret:
+            message = "API keys are not kept in the log: set the key again with wwft set"
+            raise SettingError(t("undo.secret", message))
+        if stored_value(store.conn, field) != row["new_value"]:
+            later = store.conn.execute(
+                "SELECT id FROM preference_changes WHERE field IN (?, ?) AND id > ? AND undone = 0 "
+                "ORDER BY id DESC",
+                (field, row["field"], change_id),
+            )
+            message = "{field} has changed since change {change_id}: undo change {later} first"
+            ids = ", ".join(str(r["id"]) for r in later)
+            raise SettingError(t("undo.later_change", message, field=field, change_id=change_id, later=ids))
+        old = decoded(row["old_value"])
         new_id = write_preference(store.conn, field, old, "undo", None)
         store.conn.execute("UPDATE preference_changes SET undone = 1 WHERE id = ?", (change_id,))
         effect = spec.after(store.conn) if spec.after else {}
@@ -853,8 +862,8 @@ def unreported_changes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         {
             "change_id": row["id"],
             "field": row["field"],
-            "before": spec.shown(None if row["old_value"] is None else json.loads(row["old_value"])),
-            "after": spec.shown(None if row["new_value"] is None else json.loads(row["new_value"])),
+            "before": spec.shown(decoded(row["old_value"])),
+            "after": spec.shown(decoded(row["new_value"])),
             "source": row["source"],
             "undo": t("change.undo", "undo_change {change_id}", change_id=row["id"]),
         }

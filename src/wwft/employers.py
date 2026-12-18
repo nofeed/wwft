@@ -22,7 +22,7 @@ from wwft.messages import Message, t
 from wwft.packs import Company, MarketPack, place_names
 from wwft.pipeline import Candidate, PipelineContext
 from wwft.settings import SettingError, Store, active_packs, watched_boards
-from wwft.sources import SourceInfo
+from wwft.sources import SourceInfo, source_name
 
 Confidence = Literal["confirmed", "likely", "unknown"]
 Corrected = Literal["confirmed", "likely"]
@@ -211,12 +211,11 @@ class Resolver:
 
     def _posted(self, job: dict[str, Any], name: str) -> Employer:
         source = job["listings"][0]["source"] if job["listings"] else ""
-        info = self.sources.get(source)
         how = Message.of(
             "employer.posted",
             "Employer {name} as posted on {source}, not confirmed by an ATS board or domain.",
             name=name,
-            source=info.name if info else source,
+            source=source_name(source, self.sources),
         )
         return Employer(name, "likely", how)
 
@@ -306,15 +305,19 @@ async def employer_stage(candidates: list[Candidate], ctx: PipelineContext) -> l
     return trace_to_ats(candidates, resolver, packs)
 
 
+def require_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
+    found = jobs.load_jobs(conn, {job_id})
+    if not found:
+        raise SettingError(t("employer.no_job", "no job with id {job_id}", job_id=job_id))
+    return found[0]
+
+
 def set_company(
     store: Store, job_id: int, company: str, confidence: Corrected, reason: str
 ) -> dict[str, Any]:
     """Record who is behind a job; for a job not posted by an agency, every job posted under the same
     name gets it too (the alias table)."""
-    found = jobs.load_jobs(store.conn, {job_id})
-    if not found:
-        raise SettingError(t("employer.no_job", "no job with id {job_id}", job_id=job_id))
-    job = found[0]
+    job = require_job(store.conn, job_id)
     posted = company_name(job)
     forms = legal_forms(active_packs(store.conn))
     alias = "" if not posted or agency_employer(job) else normalize_company(posted, forms)

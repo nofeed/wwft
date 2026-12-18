@@ -156,7 +156,7 @@ def undo_change_tool(change_id: int) -> dict[str, Any]:
     return in_store(lambda store: asdict(undo_change(store, change_id)))
 
 
-def setup_status() -> dict[str, Any]:
+def status_tool() -> dict[str, Any]:
     """Whether setup is complete, which settings are still unknown, and which API keys are configured."""
     return in_store(status)
 
@@ -230,32 +230,21 @@ def save_profile(fields: dict[str, Any], profile: str | None = None) -> dict[str
     """Save profile fields in one call: the field names and value shapes are those get_profile returns
     (null marks a field unknown). Without `profile` they are global; with it, overrides of that profile.
     Fields left out keep their values; each change is logged and undoable. Returns refused fields and why."""
-    try:
-        with open_store() as store:
-            return saved.save_profile(store, fields, profile)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.save_profile(store, fields, profile))
 
 
 def get_profile(profile: str | None = None) -> dict[str, Any]:
     """The profile (skills, preferred_stack, locations, remote, spoken_languages, salary_floor and the rest)
     as the named or active profile sees it: each field's value, its layer, and who set it (resume, user,
     unknown). protected_category shows only as set or not set."""
-    try:
-        with open_store() as store:
-            return saved.get_profile(store.conn, profile)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: saved.get_profile(store.conn, profile))
 
 
 async def match_job(job_id: int) -> dict[str, Any]:
     """Score one job against your profile (0 to 100), with matched and missing skills, red flags, and the
     reason it would be set aside, if any. Write the "why this fits" from these."""
-    try:
-        with open_store() as store:
-            return await score_job(store, job_id)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    with user_store() as store:
+        return await score_job(store, job_id)
 
 
 def get_job(job_id: int) -> dict[str, Any]:
@@ -263,10 +252,7 @@ def get_job(job_id: int) -> dict[str, Any]:
     labelled for what it is, who the employer is and how sure, and its latest verification."""
     infos = installed_infos()
     with user_store() as store:
-        found = jobs.load_jobs(store.conn, {job_id})
-        if not found:
-            raise ToolError(f"no job with id {job_id}")
-        job = found[0]
+        job = employers.require_job(store.conn, job_id)
         employer = Resolver.load(store.conn, active_packs(store.conn), infos).resolve(job)
         checked = verify.stored(store.conn, {job_id}, since=None).get(job_id)
     dates = [message.render() for message in jobs.dates(job, infos)]
@@ -287,11 +273,7 @@ def set_company(
 ) -> dict[str, Any]:
     """Record or correct the employer behind a job (from what the user says, or what the ad shows). For a
     job not posted by an agency, every job posted under the same name gets this employer too."""
-    try:
-        with open_store() as store:
-            return employers.set_company(store, job_id, company, confidence, reason)
-    except USER_ERRORS as exc:
-        raise ToolError(str(exc)) from exc
+    return in_store(lambda store: employers.set_company(store, job_id, company, confidence, reason))
 
 
 def list_sources() -> dict[str, list[dict[str, Any]]]:
@@ -375,35 +357,19 @@ def revert_learning(learning_id: int | Literal["all"]) -> list[dict[str, Any]]:
     return in_store(lambda store: learning.revert_learning(store, learning_id))
 
 
+TOOLS: tuple[Callable[..., Any], ...] = (
+    setup, update_preferences, undo_change_tool, status_tool, search_jobs, list_filtered, get_job,
+    set_company, save_search, list_saved_searches, delete_saved_search, run_saved_search, create_profile,
+    list_profiles, set_active_profile, get_config, save_profile, get_profile, match_job, list_sources,
+    list_markets, set_markets, update_list, get_list, track_application, list_applications, import_history,
+    give_feedback, confirm_learning, list_learned, revert_learning,
+)  # fmt: skip
+
+
 def build_server() -> MCPServer:
     # httpx logs every request URL at INFO, and some sources take their API key in the URL.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     server = MCPServer("wwft", version=__version__, middleware=[setup_gate])
-    server.add_tool(setup)
-    server.add_tool(update_preferences)
-    server.add_tool(undo_change_tool, name="undo_change")
-    server.add_tool(setup_status, name="status")
-    server.add_tool(search_jobs)
-    server.add_tool(list_filtered)
-    server.add_tool(get_job)
-    server.add_tool(set_company)
-    for tool in (save_search, list_saved_searches, delete_saved_search, run_saved_search):
-        server.add_tool(tool)
-    for tool in (create_profile, list_profiles, set_active_profile, get_config):
-        server.add_tool(tool)
-    server.add_tool(save_profile)
-    server.add_tool(get_profile)
-    server.add_tool(match_job)
-    server.add_tool(list_sources)
-    server.add_tool(list_markets)
-    server.add_tool(set_markets)
-    server.add_tool(update_list)
-    server.add_tool(get_list)
-    server.add_tool(track_application)
-    server.add_tool(list_applications)
-    server.add_tool(import_history)
-    server.add_tool(give_feedback)
-    server.add_tool(confirm_learning)
-    server.add_tool(list_learned)
-    server.add_tool(revert_learning)
+    for tool in TOOLS:
+        server.add_tool(tool, name=tool.__name__.removesuffix("_tool"))
     return server

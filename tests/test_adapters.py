@@ -389,7 +389,7 @@ def test_a_lever_listing_keeps_its_lists_and_closing_text(source_client):
         "lists": [{"text": "What you'll do", "content": "<li>Ship <b>APIs</b></li><li>Review code</li>"}],
         "additionalPlain": "We hire everyone.",
     }
-    job = Lever({}, source_client).normalise(raw, NormaliseContext(SearchQuery(), company=PRIMA))
+    job = Lever({}, source_client).normalise(raw, NormaliseContext(SearchQuery(company=PRIMA)))
     assert job.description == "Build things.\nWhat you'll do\n- Ship APIs\n- Review code\nWe hire everyone."
 
 

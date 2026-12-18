@@ -72,7 +72,7 @@ class Workable(BoardAdapter):
         return await self._board(self.board(query.company))
 
     async def get(self, source_id: str, ctx: NormaliseContext) -> RawJob | None:
-        board = await self._board(self.board(ctx.company))
+        board = await self._board(self.board(ctx.query.company))
         return next((raw for raw in board if raw["listing_id"] == source_id), None)
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:

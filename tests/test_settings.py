@@ -1,8 +1,10 @@
 import json
+import sqlite3
+from contextlib import closing
 
 import pytest
 
-from wwft import config
+from wwft import config, settings
 from wwft.jobs import phrase_work_mode, save_listings
 from wwft.settings import (
     NOT_SET,
@@ -193,6 +195,23 @@ def test_undo_restores_the_replaced_value_and_is_logged(store):
         undo_change(store, change.change_id)
     undo_change(store, undone.change_id)
     assert current(store.conn, "remote") == "remote"
+
+
+def test_undo_holds_the_write_lock_from_its_check_to_its_write(store, monkeypatch):
+    set_setting(store, "remote", "hybrid", "user")
+    change = set_setting(store, "remote", "remote", "user")
+    blocked = []
+
+    def write_after_another_process(conn, name, value, source, evidence):
+        with closing(sqlite3.connect(store.paths.db_file, timeout=0)) as other:
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                other.execute("UPDATE preferences SET value = '\"onsite\"' WHERE field = 'remote'")
+            blocked.append(name)
+        return write_preference(conn, name, value, source, evidence)
+
+    monkeypatch.setattr(settings, "write_preference", write_after_another_process)
+    undo_change(store, change.change_id)
+    assert (blocked, current(store.conn, "remote")) == (["remote"], "hybrid")
 
 
 def test_undo_to_unknown_and_what_cannot_be_undone(store):

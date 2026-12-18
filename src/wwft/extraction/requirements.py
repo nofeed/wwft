@@ -14,7 +14,9 @@ from wwft.extraction.vocabulary import (
     TECH_AFTER,
     TECH_BEFORE,
     any_of,
+    clause_bounds,
     vocabulary,
+    whole,
 )
 from wwft.packs import RoleFamily, all_families, family_hits, installed_packs, with_subfamilies
 from wwft.skills import display, skill_spans, taxonomy
@@ -43,7 +45,6 @@ _REQUIRED_HEADING = (
     rf"what we(?:{_APOSTROPHE}re| are) looking for|who we look for|what we look for|what you will need|"
     r"lo que estamos buscando|^[\W_]*skills?\b|you(?:['’]ll)? have\b|you bring|must[- ]have"
 )
-CLAUSE_REACH = 250
 MENTIONS_PER_SKILL = 20
 _LIST_GAP = 70
 _ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|z\.\s?B|ad es|etc)\.", re.IGNORECASE)
@@ -74,7 +75,7 @@ def _patterns() -> _Patterns:
         example=re.compile(rf"(?:{_EXAMPLE}|{any_of(words.examples)})\s*:?\s*", re.IGNORECASE),
         required_cue=re.compile(
             rf"(?:{found.required_words})(?! for (?:the|our|an?) (?!role\b|position\b|job\b|post\b)\w)|"
-            rf"{_REQUIRED_CUE}|(?<!\w)(?:{any_of(words.candidate_cues)})(?!\w)",
+            rf"{_REQUIRED_CUE}|{whole(any_of(words.candidate_cues))}",
             re.IGNORECASE,
         ),
         heading_kinds=(
@@ -128,15 +129,6 @@ def section_at(
     """The part of the listing a position falls in: the last heading at or before it, None before any."""
     index = bisect_right(marks, (position, "\U0010ffff"))
     return marks[index - 1][1] if index else None  # type: ignore[return-value]
-
-
-def clause_bounds(text: str, start: int, end: int, ends: re.Pattern[str]) -> tuple[int, int]:
-    """Where the clause around a span begins and ends (at `ends`), looking at most CLAUSE_REACH characters
-    each way."""
-    low = max(0, start - CLAUSE_REACH)
-    left = max((m.end() for m in ends.finditer(text, low, start)), default=low)
-    right = ends.search(text, end, end + CLAUSE_REACH)
-    return left, right.start() if right else min(len(text), end + CLAUSE_REACH)
 
 
 def _is_example(text: str, left: int, start: int) -> bool:

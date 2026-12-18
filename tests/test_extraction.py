@@ -1244,6 +1244,13 @@ def test_a_consultancy_serving_clients_is_not_an_agency_one_recruiting_for_them_
     assert (run(description, company="Talentia Srl").agency_name is not None) == agency
 
 
+def test_a_recruiting_word_counts_only_within_250_characters_of_the_client_mention():
+    filler = "with teams in many cities " * 10
+    near = run(f"On behalf of our client {filler[:200]} we are hiring", company="Talentia Srl")
+    far = run(f"On behalf of our client {filler} we are hiring", company="Talentia Srl")
+    assert (near.agency_name is not None, far.agency_name is not None) == (True, False)
+
+
 def test_what_an_agency_does_for_its_client_is_a_signal():
     text = "Ali Professional, società di ricerca e selezione. Contratto di somministrazione. Staff leasing."
     found = {signal.value: signal.quote for signal in run(text, company="Ali Professional").agency_signals}

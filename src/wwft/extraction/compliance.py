@@ -6,14 +6,16 @@ from itertools import islice
 from typing import NamedTuple, cast, get_args
 
 from wwft.extraction.models import Compliance, Contract, Stated
-from wwft.extraction.requirements import clause_bounds
 from wwft.extraction.vocabulary import (
     CLAUSE_END,
     any_of,
     any_spelling,
+    clause_bounds,
     named_groups,
     negator_before,
     vocabulary,
+    whole,
+    whole_words,
 )
 
 ADULT = 18  # the legal age to work: alone, it is a limit only as a maximum
@@ -34,10 +36,6 @@ class _Patterns(NamedTuple):
     exempt: re.Pattern[str]
 
 
-def _words(words: list[str]) -> str:
-    return rf"(?<!\w)(?:{any_spelling(words)})(?!\w)"
-
-
 @cache
 def _patterns() -> _Patterns:
     found = vocabulary()
@@ -46,18 +44,18 @@ def _patterns() -> _Patterns:
         issue: any_spelling(getattr(words, issue)) for issue in get_args(Compliance) if issue != "age_limit"
     }
     return _Patterns(
-        wording=re.compile(rf"(?<!\w)(?:{named_groups(phrases)})(?!\w)", re.IGNORECASE),
+        wording=re.compile(whole(named_groups(phrases)), re.IGNORECASE),
         # "età 25-35", "età massima 29 anni", "giovani tra i 18 e i 29 anni", "età max anni 35", "under 30".
         age=re.compile(
             rf"(?<!\w)(?:(?P<age>{found.ages}|{any_spelling(words.young)})|(?P<bare>{any_spelling(words.no_unit)}))(?!\w)"
-            rf"(?![ \t]+{_words(words.not_limit)})(?P<gap>[^\d.;\n]{{0,{AGE_GAP}}}?)"
+            rf"(?![ \t]+{whole(any_spelling(words.not_limit))})(?P<gap>[^\d.;\n]{{0,{AGE_GAP}}}?)"
             rf"(?:(?P<before>{years})[ \t]+)?{_NUMBER}(?:[ \t]*(?P<after>{years})(?!\w))?"
-            rf"(?![\d%])(?![ \t]+{_words(words.not_age_after)})",
+            rf"(?![\d%])(?![ \t]+{whole(any_spelling(words.not_age_after))})",
             re.IGNORECASE,
         ),
-        maximum=re.compile(_words(words.maximum), re.IGNORECASE),
-        since=re.compile(rf"{_words(words.since)}\s*$", re.IGNORECASE),
-        exempt=re.compile(_words(words.exempt), re.IGNORECASE),
+        maximum=whole_words(words.maximum),
+        since=re.compile(rf"{whole(any_spelling(words.since))}\s*$", re.IGNORECASE),
+        exempt=whole_words(words.exempt),
     )
 
 

@@ -14,7 +14,7 @@ from wwft import jobs
 from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.db import inserted_id
-from wwft.employers import Employer
+from wwft.employers import Employer, require_job
 from wwft.extraction import company_name
 from wwft.extraction.employer import client_description, employer_and_agency, same_client
 from wwft.messages import Message, t
@@ -23,7 +23,7 @@ from wwft.packs.localities import Gazetteer, Locality
 from wwft.pipeline import Candidate
 from wwft.settings import SettingError, Store, active_packs, current
 from wwft.skills import find_skills, taxonomy
-from wwft.sources import discover_sources
+from wwft.sources import installed_infos, source_name
 
 Status = Literal["applied", "screening", "interviewing", "offer", "rejected", "withdrawn", "no_response"]
 STATUSES: tuple[str, ...] = get_args(Status)
@@ -302,19 +302,6 @@ def listing_keys(job: dict[str, Any]) -> list[tuple[str, str]]:
     return [(listing["source"], listing["source_id"]) for listing in job["listings"]]
 
 
-def require_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
-    found = jobs.load_jobs(conn, {job_id})
-    if not found:
-        raise SettingError(t("track.no_job", "no job with id {job_id}", job_id=job_id))
-    return found[0]
-
-
-def _source_name(job: dict[str, Any]) -> str:
-    source = job["listings"][0]["source"]
-    found = discover_sources().get(source)
-    return found.adapter.info.name if found else source
-
-
 def set_status(conn: sqlite3.Connection, application_id: int, **fields: str | None) -> None:
     """Set the status and add it to the history, with optionally note, date (default today) and source
     (default user)."""
@@ -426,7 +413,8 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
     linked: dict[str, Any] = {}
     if update.job_id is not None:
         job = require_job(conn, update.job_id)
-        company, title, via = job["company"], job["title"], _source_name(job)
+        via = source_name(job["listings"][0]["source"], installed_infos())
+        company, title = job["company"], job["title"]
         update = update.model_copy(update={"location": job["location"]})
         linked = {"job_id": update.job_id, "listings": json.dumps(listing_keys(job))}
     if not title:

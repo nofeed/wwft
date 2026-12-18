@@ -31,7 +31,7 @@ class BoardAdapter(SourceAdapter):
 
     def employer_hint(self, raw: RawJob, ctx: NormaliseContext) -> str | None:
         named = raw.get(self.employer_key) if self.employer_key else None
-        return str(named) if named else ctx.company.name if ctx.company else None
+        return str(named) if named else ctx.query.company.name if ctx.query.company else None
 
     async def is_live(self, job: Job, ctx: NormaliseContext) -> bool | None:
         try:

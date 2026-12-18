@@ -159,18 +159,24 @@ class NormaliseContext:
     query: SearchQuery
     country: str | None = None
     currency: str | None = None
-    company: Company | None = None
 
 
 def normalise_context(info: SourceInfo, query: SearchQuery) -> NormaliseContext:
-    """What normalise needs for one call: the query's country (and its currency) or company board."""
+    """What normalise needs for one call: the query's country and its currency."""
     country = info.countries.get(query.country or "")
     return NormaliseContext(
         query,
         country=query.country if country else None,
         currency=country.currency if country else None,
-        company=query.company,
     )
+
+
+def unique_by_id(records: list[RawJob]) -> list[RawJob]:
+    """The first record of each id; a record without an id still reaches normalise, which skips it."""
+    found: dict[str, RawJob] = {}
+    for raw in records:
+        found.setdefault(str(raw.get("id") or f"no id {len(found)}"), raw)
+    return list(found.values())
 
 
 class Client(Protocol):
@@ -365,3 +371,9 @@ def discover_sources() -> dict[str, Installed]:
 
 def installed_infos() -> dict[str, SourceInfo]:
     return {name: found.adapter.info for name, found in discover_sources().items()}
+
+
+def source_name(source: str, sources: dict[str, SourceInfo]) -> str:
+    """A source's display name; its id once it is no longer installed."""
+    info = sources.get(source)
+    return info.name if info else source

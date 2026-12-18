@@ -15,7 +15,7 @@ import httpx
 
 from wwft import config, filtered, jobs, lists, pipeline, verify
 from wwft.budget import RecordingClient, last_fetch, latest_fetch, open_http, record_fetch, source_budget
-from wwft.claims import normalize
+from wwft.claims import normalize, phrase_pattern
 from wwft.companies import legal_forms
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.db import now, pop_notices
@@ -74,6 +74,7 @@ from wwft.sources import (
     load_sources,
     market_of,
     normalise_context,
+    source_name,
     work_mode_note,
 )
 
@@ -457,9 +458,7 @@ class Judge:
             flags.append(Message.of("job.location_unknown", "location not stated"))
             return None
         where = normalize(job["location"])
-        named = any(
-            re.search(rf"(?<!\w){re.escape(normalize(p))}(?!\w)", where) for p in self.filters.locations
-        )
+        named = any(phrase_pattern(p).search(where) for p in self.filters.locations)
         near = self.commute is not None and self.commute.reaches(job["location"])
         return None if named or near else Message.of("job.outside_locations", "outside your locations")
 
@@ -528,15 +527,13 @@ class Judge:
         return None
 
 
-def _links(
-    job: dict[str, Any], sources: dict[str, SourceInfo], names: dict[str, str]
-) -> list[dict[str, str]]:
+def _links(job: dict[str, Any], sources: dict[str, SourceInfo]) -> list[dict[str, str]]:
     """The employer's ATS posting first, as the link to apply; an aggregator is then where it was found."""
     ats = [item for item, _ in ats_listings(job, sources)]
     others = [item for item in job["listings"] if item not in ats]
 
     def name(item: dict[str, Any]) -> str:
-        found = jobs.credit(item, sources) or names.get(item["source"], item["source"])
+        found = jobs.credit(item, sources) or source_name(item["source"], sources)
         return t("search.found_via", "found via {source}", source=found) if ats and item in others else found
 
     return [{"name": name(item), "url": item["url"]} for item in ats + others]
@@ -550,10 +547,8 @@ def _checked(job: dict[str, Any]) -> dict[str, Any]:
     return verify.shown_fields(job.get("verification"), employer) | employer.shown_fields()
 
 
-def _row(
-    job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInfo], names: dict[str, str]
-) -> dict[str, Any]:
-    source = ", ".join(dict.fromkeys(names.get(item["source"], item["source"]) for item in job["listings"]))
+def _row(job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInfo]) -> dict[str, Any]:
+    source = ", ".join(dict.fromkeys(source_name(item["source"], sources) for item in job["listings"]))
     if not job["description"]:  # checked here, where the source's name is known
         flags = [Message.of("job.ad_text_unavailable", AD_TEXT_UNAVAILABLE, source=source), *flags]
     salary = None
@@ -577,7 +572,7 @@ def _row(
         "work_mode_evidence": job["remote_evidence"],
         "salary": salary,
         "date": jobs.dates(job, sources)[0].render(),
-        "sources": _links(job, sources, names),
+        "sources": _links(job, sources),
         "flags": [flag.render() for flag in flags],
     } | _checked(job)
 
@@ -771,10 +766,9 @@ stage("score")(score_stage)
 
 @stage("present")
 async def _present(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
-    names = {name: info.name for name, info in ctx.sources.items()}
     # Candidate.row is what search_jobs or list_filtered returns, and only this stage builds it.
     for c in candidates:
-        c.row = ResultRow(**_row(c.job, c.flags, ctx.sources, names), **c.score)
+        c.row = ResultRow(**_row(c.job, c.flags, ctx.sources), **c.score)
         if c.set_aside:  # every reason, each with its explanation and quote
             c.row.set_aside = [
                 SetAside(

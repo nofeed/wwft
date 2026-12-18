@@ -473,9 +473,6 @@ class MarketPack(BaseModel):
             raise ValueError(f"provinces whose capital is not among the municipalities: {', '.join(missing)}")
         return self
 
-    def family_ids(self) -> list[str]:
-        return [family.id for family in self.role_families]
-
 
 def _union_key(item: object) -> object:
     return item.model_dump_json() if isinstance(item, BaseModel) else item
@@ -501,7 +498,7 @@ def union_words[W: BaseModel](base: W, *extra: W) -> W:
     return base
 
 
-def _boards(base: list[Company], extra: list[Company]) -> list[Company]:
+def boards(base: list[Company], extra: list[Company]) -> list[Company]:
     """One entry per board: a plugin listing a seeded company again adds nothing."""
     known = {(company.ats, company.slug) for company in base}
     return base + [company for company in extra if (company.ats, company.slug) not in known]
@@ -536,7 +533,7 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
     update |= {
         "role_families": list(families.values()),
         "provinces": extra.provinces | base.provinces,
-        "companies": _boards(base.companies, extra.companies),
+        "companies": boards(base.companies, extra.companies),
         "region_names": _union_map(base.region_names, extra.region_names),
     }
     return base.model_copy(update=update)

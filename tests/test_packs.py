@@ -61,7 +61,7 @@ def test_the_italy_pack():
     pack = load_pack("it")
     assert pack.country == "IT"
     assert len(pack.role_families) >= 13
-    assert "backend" in pack.family_ids()
+    assert "backend" in [family.id for family in pack.role_families]
     assert pack.salary and (pack.salary.currency, pack.salary.term) == ("EUR", "RAL")
     assert {"S.p.A.", "S.r.l.", "Srl", "S.a.s.", "S.n.c.", "S.c.a.r.l."} <= set(pack.legal_suffixes)
     assert "azienda cliente" in pack.agency_phrases and "per conto di" not in pack.agency_phrases
@@ -132,7 +132,7 @@ def test_plugins_extend_a_pack_without_removing_anything(monkeypatch):
     assert backend.name == "Backend"
     assert backend.synonyms["it"].count("sviluppatore backend") == 1
     assert "backendista" in backend.synonyms["it"]
-    assert pack.family_ids()[-1] == "gamedev"
+    assert pack.role_families[-1].id == "gamedev"
     assert pack.locales == ["en", "it", "de"]
     assert pack.legal_suffixes[0] == "S.p.A." and pack.places
     assert pack.work_mode_phrases.remote[-1] == "vollständig remote"
