@@ -72,6 +72,7 @@ wwft set spoken_languages "it native, en C1"
 wwft set remote any                  # anything but onsite also searches remote-only boards
 wwft set work_rights eu              # where you can be hired: eu, eea or country codes
 wwft set remote.respect_region_restrictions off   # show remote jobs whatever region they state
+wwft set remote.min_overlap_hours 3             # flag remote jobs with fewer shared working hours
 wwft set markets "it, de"            # several markets merge into one result list
 wwft set currency.rates "2026-12-16 CHF=0.93, USD=1.07"  # units per euro; default: shipped ECB rates
 wwft set sources.disabled "arbeitnow, adzuna:it"  # a source off, or off for one country
@@ -162,7 +163,8 @@ regions none of which cover your `work_rights` ("USA Only" for someone with EU r
 reason quotes that wording. Worldwide, Europe, EU or no stated region pass (EEA and Swiss rights
 satisfy EU and EEA ads; `remote.region_coverage` replaces the countries of a region, e.g.
 `eu: at, be, ch`); a time zone it states (CET, GMT+1) is kept as the job's `stated_zone` and never
-restricts; a region naming no place wwft knows is shown with the flag "hiring region not
+restricts, but a remote job whose stated zone shares fewer than `remote.min_overlap_hours` (default 4)
+working hours (9 to 18) with your computer's time zone gets a flag; a region naming no place wwft knows is shown with the flag "hiring region not
 recognised". Only a stated remote region counts: an office location ("London, United Kingdom") is
 not one. Places are every ISO country plus regions such as EMEA, LATAM or APAC, named in English and
 Italian; packs can add names. With `work_rights` unset or `remote.respect_region_restrictions` off,
