@@ -28,7 +28,7 @@ from wwft.hard_filters import Rules, main_stack, measured_or_flag, named
 from wwft.languages import LANGUAGES
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
-from wwft.onboarding import prefill_skills
+from wwft.onboarding import markets_from_locations, prefill_skills
 from wwft.packs import (
     Company,
     MarketPack,
@@ -39,7 +39,6 @@ from wwft.packs import (
     groups_of,
     installed_ids,
     installed_packs,
-    markets_for,
     none_installed,
     pack_place_name,
     place_names,
@@ -603,7 +602,7 @@ def _markets_or_ask(store: Store) -> list[MarketPack]:
         return packs
     if not installed_ids():
         raise SettingError(none_installed())
-    suggested = markets_for(current(store.conn, "locations") or [], installed_packs())
+    suggested, _ = markets_from_locations(store.conn)
     hint = f" Your locations suggest: {', '.join(suggested)}." if suggested else ""
     raise SettingError(f"Which countries should wwft search? Set markets (e.g. it).{hint}")
 
