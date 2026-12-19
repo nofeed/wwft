@@ -36,6 +36,7 @@ _NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
 CLAUSE_END = re.compile(r"[.;\n•?!]|\s-\s")
 _NEGATION_END = re.compile(rf"{CLAUSE_END.pattern}|[,:]")  # a negator's reach also ends at a comma or colon
 NEGATION_REACH = 80
+CLAUSE_REACH = 250
 NEGATION_WORDS = 4  # a negator reaches this many words ahead, within its clause
 _WORD = r"[\w'’]+"
 _ARTICLES = r"the|an|a"
@@ -67,9 +68,23 @@ def any_spelling(words: Iterable[str]) -> str:
     return any_of(words).replace(r"\ ", r"\s*").replace("'", "['’]")
 
 
+def clause_bounds(text: str, start: int, end: int, ends: re.Pattern[str]) -> tuple[int, int]:
+    """Where the clause around a span begins and ends (at `ends`), looking at most CLAUSE_REACH characters
+    each way."""
+    low = max(0, start - CLAUSE_REACH)
+    left = max((m.end() for m in ends.finditer(text, low, start)), default=low)
+    right = ends.search(text, end, end + CLAUSE_REACH)
+    return left, right.start() if right else min(len(text), end + CLAUSE_REACH)
+
+
+def whole(pattern: str) -> str:
+    """The pattern, not inside a longer word."""
+    return rf"(?<!\w)(?:{pattern})(?!\w)"
+
+
 def whole_words(words: Iterable[str]) -> re.Pattern[str]:
     """Any of the words, spelled as any_spelling allows, not inside a longer word; case ignored."""
-    return re.compile(rf"(?<!\w)(?:{any_spelling(words)})(?!\w)", re.IGNORECASE)
+    return re.compile(whole(any_spelling(words)), re.IGNORECASE)
 
 
 def named_groups[K: str](groups: Mapping[K, str]) -> str:
@@ -122,7 +137,7 @@ def vocabulary() -> Vocabulary:
     languages = _languages(language.names)
     words = {level: any_of(found) for level, found in language.levels.items()}
     words["C2"] = f"{_NATIVE}|{words.get('C2', '(?!)')}"
-    levels = {level: rf"(?<!\w)(?:{pattern})(?!\w)" for level, pattern in words.items()}
+    levels = {level: whole(pattern) for level, pattern in words.items()}
     return Vocabulary(
         requirement=requirement,
         language=language,
@@ -140,8 +155,8 @@ def vocabulary() -> Vocabulary:
         levels=re.compile(named_groups(levels), re.IGNORECASE),
         ages=any_spelling(word for pack in packs for word in pack.age_words),
         negation=re.compile(
-            rf"(?s:.*)(?:(?<!\w)(?P<next>{any_of(requirement.next_word_negations)})(?!\w)|"
-            rf"{_NEGATION}|(?<!\w)(?:{any_of(requirement.negations)})(?!\w))"
+            rf"(?s:.*)(?:{whole(f'(?P<next>{any_of(requirement.next_word_negations)})')}|"
+            rf"{_NEGATION}|{whole(any_of(requirement.negations))})"
             rf"(?P<rest>(?(next)(?:['’][^\w'’]*|{_BETWEEN}(?:(?:{_ARTICLES}|{any_spelling(requirement.articles)})"
             rf"(?:{_BETWEEN}|(?<=['’])))?)|"
             rf"(?:{_BETWEEN}{_WORD}){{0,{NEGATION_WORDS}}}{_BETWEEN}?))$",

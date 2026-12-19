@@ -1,8 +1,10 @@
 import json
+import sqlite3
+from contextlib import closing
 
 import pytest
 
-from wwft import config
+from wwft import config, settings
 from wwft.jobs import phrase_work_mode, save_listings
 from wwft.settings import (
     NOT_SET,
@@ -17,6 +19,7 @@ from wwft.settings import (
     preference_rows,
     set_setting,
     setup_complete,
+    stored_value,
     undo_change,
     unknown_fields,
     unreported_changes,
@@ -101,6 +104,9 @@ def test_parse_and_store_each_preference(store, name, text, value):
         ("sources.companies", "ashby:acme", "unknown sources.companies"),
         ("sources.companies", "acme", "invalid value for sources.companies"),
         ("nope", "x", "unknown setting"),
+        ("markets", " , ", "markets needs at least one country pack, e.g. it"),
+        ("verify.top_n", "many", r"write verify.top_n as a number, e.g. 5$"),
+        ("sources.max_wait_seconds", "soon", r"write sources.max_wait_seconds as a number, e.g. 5.0$"),
     ],
 )
 def test_invalid_values_are_refused(store, name, text, message):
@@ -193,6 +199,26 @@ def test_undo_restores_the_replaced_value_and_is_logged(store):
         undo_change(store, change.change_id)
     undo_change(store, undone.change_id)
     assert current(store.conn, "remote") == "remote"
+
+
+def test_undo_holds_the_write_lock_from_its_check_to_its_write(store, monkeypatch):
+    set_setting(store, "remote", "hybrid", "user")
+    change = set_setting(store, "remote", "remote", "user")
+    blocked = []
+
+    def checked_while_another_process_writes(conn, field):
+        if not blocked:
+            with (
+                closing(sqlite3.connect(store.paths.db_file, timeout=0)) as other,
+                pytest.raises(sqlite3.OperationalError, match="locked"),
+            ):
+                other.execute("UPDATE preferences SET value = '\"onsite\"' WHERE field = 'remote'")
+            blocked.append(field)
+        return stored_value(conn, field)
+
+    monkeypatch.setattr(settings, "stored_value", checked_while_another_process_writes)
+    undo_change(store, change.change_id)
+    assert (blocked, current(store.conn, "remote")) == (["remote"], "hybrid")
 
 
 def test_undo_to_unknown_and_what_cannot_be_undone(store):

@@ -9,10 +9,10 @@ from wwft.sources import (
     RawJob,
     SearchQuery,
     SourceAdapter,
-    SourceError,
     SourceInfo,
     checked,
     day_of,
+    unique_by_id,
 )
 
 API = "https://api.adzuna.com/v1/api/jobs/{country}/search/1"
@@ -53,8 +53,6 @@ class Adzuna(SourceAdapter):
     )
 
     async def search(self, query: SearchQuery) -> list[RawJob]:
-        if query.country not in self.info.countries:
-            raise SourceError(f"Adzuna does not cover {query.country!r}")
         params: dict[str, Any] = {
             "app_id": self.keys["app_id"],
             "app_key": self.keys["app_key"],
@@ -73,17 +71,15 @@ class Adzuna(SourceAdapter):
         places = query.locations[: query.max_locations]
         # Past the cap, one call without a place; the core filters those by location itself.
         wheres: list[str | None] = [*places] + ([None] if len(places) < len(query.locations) else [])
-        found: dict[str, RawJob] = {}
+        found: list[RawJob] = []
         for call, where in enumerate(wheres or [None]):
             if call and not self.client.budget_left():
                 break
             response = await self.client.get(
                 API.format(country=query.country), params=params | ({"where": where} if where else {})
             )
-            for raw in checked(response).json()["results"]:
-                # A record without an id still reaches normalise, which skips it.
-                found.setdefault(str(raw.get("id") or f"no id {len(found)}"), raw)
-        return list(found.values())
+            found += checked(response).json()["results"]
+        return unique_by_id(found)
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         # A pointer: the API snippet is a summary, so no ad text is kept (details come from an ATS copy).

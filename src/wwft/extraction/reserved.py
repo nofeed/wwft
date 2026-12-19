@@ -5,8 +5,7 @@ from functools import cache
 from typing import NamedTuple
 
 from wwft.extraction.models import ReservedCategory, Stated
-from wwft.extraction.requirements import clause_bounds
-from wwft.extraction.vocabulary import any_spelling, negator_before, vocabulary, whole_words
+from wwft.extraction.vocabulary import any_spelling, clause_bounds, negator_before, vocabulary, whole_words
 
 # A sentence ends at a line break, a semicolon, or a full stop before a capital ("L. 68/99" goes on).
 _SENTENCE_END = re.compile(r"[;\n]|\.\s+(?=[A-ZÀ-Ý])")

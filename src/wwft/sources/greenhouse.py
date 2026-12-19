@@ -47,7 +47,7 @@ class Greenhouse(BoardAdapter):
 
     async def get(self, source_id: str, ctx: NormaliseContext) -> RawJob | None:
         posting: RawJob | None = await self.fetch_json(
-            f"{API}/{self.board(ctx.company).slug}/jobs/{source_id}"
+            f"{API}/{self.board(ctx.query.company).slug}/jobs/{source_id}"
         )
         return posting
 

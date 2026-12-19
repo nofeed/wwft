@@ -15,7 +15,7 @@ from wwft.messages import Message, t
 from wwft.packs import NonEmpty, installed_packs
 from wwft.pipeline import Candidate, PipelineContext
 from wwft.settings import SettingError, Store, current
-from wwft.sources import SourceInfo
+from wwft.sources import SourceInfo, source_name
 
 ListName = Literal["blacklist", "whitelist"]
 LISTS: tuple[ListName, ...] = ("blacklist", "whitelist")
@@ -120,10 +120,6 @@ class JobView:
     sources: set[str]  # each listing's source id and display name
 
 
-def _source_names(source: str, sources: dict[str, SourceInfo]) -> list[str]:
-    return [source, sources[source].name] if source in sources else [source]
-
-
 def _view(job: dict[str, Any], forms: frozenset[str], sources: dict[str, SourceInfo]) -> JobView:
     company = job["company"] or ""
     return JobView(
@@ -133,7 +129,7 @@ def _view(job: dict[str, Any], forms: frozenset[str], sources: dict[str, SourceI
         {
             normalize(name)
             for listing in job["listings"]
-            for name in _source_names(listing["source"], sources)
+            for name in (listing["source"], source_name(listing["source"], sources))
         },
     )
 

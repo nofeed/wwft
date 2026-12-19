@@ -150,6 +150,7 @@ class ResultRow(BaseModel):
     set_aside: list[SetAside] = Field(default_factory=list)  # F, C, G
     already_applied: str | None = None  # C: "already applied on 3 Nov via Adzuna"
     country: str | None = None  # H: the job's country code, so merged markets show where each job is
+    fetched: str | None = None  # "3 Nov": when a job from a source not fetched in this search was last seen
 
     def output(self) -> dict[str, Any]:
         return self.model_dump(mode="json", exclude_unset=True)

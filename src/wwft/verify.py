@@ -26,7 +26,7 @@ from wwft.budget import Budget, RecordingClient, open_http, source_budget
 from wwft.claims import normalize
 from wwft.db import now
 from wwft.employers import Employer, Resolver, ats_listings, ats_of, host, links, site_name
-from wwft.extraction.vocabulary import any_of
+from wwft.extraction.vocabulary import any_of, whole
 from wwft.messages import Message, t
 from wwft.packs import PageWords, union_words
 from wwft.pipeline import Candidate, PipelineContext
@@ -176,7 +176,7 @@ def stored(
 
 
 def _words(words: list[str]) -> re.Pattern[str]:
-    return re.compile(rf"(?<!\w)(?:{any_of(normalize(word) for word in words)})(?!\w)")
+    return re.compile(whole(any_of(normalize(word) for word in words)))
 
 
 def _private(address: str) -> bool:
@@ -246,7 +246,8 @@ class Checker:
     pages: httpx.AsyncClient  # connects only to the addresses in pins
     pins: dict[str, str]  # host: the public address its check approved
     resolver: Resolver
-    words: PageWords
+    closed: re.Pattern[str]  # the page words, compiled once per search
+    apply: re.Pattern[str]
     today: date
     fetched: dict[tuple[str, str], set[int]] = field(default_factory=dict)
 
@@ -303,7 +304,7 @@ class Checker:
         client = RecordingClient(self.http, budget, item["scope"], CHECK_SECONDS, 2 * CHECK_SECONDS)
         adapter = installed.adapter(config.source_keys(self.store.paths, info.id, info.key_fields), client)
         listing = Job(source=info.id, source_id=item["source_id"], url=item["url"], title="")
-        return await adapter.is_live(listing, NormaliseContext(SearchQuery(company=board), company=board))
+        return await adapter.is_live(listing, NormaliseContext(SearchQuery(company=board)))
 
     def _aggregator(self, url: str) -> bool:
         sites = {site_name(info.homepage) for info in self.resolver.sources.values() if not info.ats}
@@ -440,7 +441,7 @@ class Checker:
             )
             return None
         text = normalize(html_to_text(page.markup))
-        if closed := _words(self.words.closed).search(text):
+        if closed := self.closed.search(text):
             steps.append(
                 Message.of("verify.page_closed", "Page {url} says the job is closed", closed[0], url=url)
             )
@@ -448,7 +449,7 @@ class Checker:
         if not set(re.findall(r"\w{3,}", normalize(job["title"]))) <= set(re.findall(r"\w+", text)):
             return self._no_job(requested, page, steps)
         controls = "\n".join(normalize(html_to_text(found[2])) for found in _CONTROLS.finditer(page.markup))
-        if _words(self.words.apply).search(controls):
+        if self.apply.search(controls):
             steps.append(
                 Message.of("verify.page_open", "Page {url} shows the job and a way to apply.", url=url)
             )
@@ -542,7 +543,8 @@ async def verify_stage(candidates: list[Candidate], ctx: PipelineContext) -> lis
             open_http(CHECK_SECONDS) as http,
             open_http(CHECK_SECONDS, _pinned_transport(pins)) as pages,
         ):
-            checker = Checker(ctx.store, http, pages, pins, resolver, words, ctx.judge.today)
+            closed, apply = _words(words.closed), _words(words.apply)
+            checker = Checker(ctx.store, http, pages, pins, resolver, closed, apply, ctx.judge.today)
             async with asyncio.TaskGroup() as group:
                 running = {c.job["id"]: group.create_task(checker.check(c.job)) for c in due}
         for job_id, task in running.items():

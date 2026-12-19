@@ -63,6 +63,23 @@ def test_the_prefill_source_migration_keeps_rows_and_allows_prefill(monkeypatch)
     conn.close()
 
 
+def test_an_empty_markets_list_becomes_unknown_in_every_layer(monkeypatch):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] < 451])
+    db.migrate(conn)
+    rows = [("markets", "[]"), ("profile:home/markets", "[]"), ("profile:away/markets", '["it"]'),
+            ("search:x/markets", "[]"), ("locations", "[]")]  # fmt: skip
+    conn.executemany("INSERT INTO preferences VALUES (?, ?, 'user', NULL, '2026-01-01')", rows)
+    conn.commit()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    db.migrate(conn)
+    kept = {tuple(row) for row in conn.execute("SELECT field, value FROM preferences")}
+    assert kept == {("profile:away/markets", '["it"]'), ("locations", "[]")}
+    conn.close()
+
+
 def test_failed_migration_rolls_back(monkeypatch):
     conn = db.open_db(resolve_paths())
     latest = db.migrations()[-1][0]

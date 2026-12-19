@@ -15,7 +15,7 @@ import httpx
 
 from wwft import config, filtered, jobs, lists, pipeline, verify
 from wwft.budget import RecordingClient, last_fetch, latest_fetch, open_http, record_fetch, source_budget
-from wwft.claims import normalize
+from wwft.claims import normalize, phrase_pattern
 from wwft.companies import legal_forms
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.db import now, pop_notices
@@ -28,7 +28,7 @@ from wwft.hard_filters import Rules, main_stack, measured_or_flag, named
 from wwft.languages import LANGUAGES
 from wwft.layers import layers_for, using
 from wwft.messages import Message, t
-from wwft.onboarding import prefill_skills
+from wwft.onboarding import markets_from_locations, prefill_skills
 from wwft.packs import (
     Company,
     MarketPack,
@@ -39,7 +39,6 @@ from wwft.packs import (
     groups_of,
     installed_ids,
     installed_packs,
-    markets_for,
     none_installed,
     pack_place_name,
     place_names,
@@ -74,6 +73,7 @@ from wwft.sources import (
     load_sources,
     market_of,
     normalise_context,
+    source_name,
     work_mode_note,
 )
 
@@ -249,16 +249,20 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     info = task.adapter.info
     query, normalise = _scoped(task, ctx)
     approximate = {"approximate": _approximate(info, task.scope, query, ctx)}
-    interval = info.feed_interval
-    if _is_fresh(interval, last_fetch(ctx.store.conn, info.id, task.scope)):
+    partial_note = t("source.partial_paging", "partial: rate limit")
+    interval, fetched_at = info.feed_interval, last_fetch(ctx.store.conn, info.id, task.scope)
+    if _is_fresh(interval, fetched_at):
         return {"status": "cached"} | approximate
+    # A feed source that can't be fetched now still shows the jobs of its last fetch, a partial one too.
+    partial = interval and not fetched_at and jobs.current_job_ids(ctx.store.conn, info.id, task.scope)
+    stored = {"served": "stored"} | approximate if interval and (fetched_at or partial) else {}
+    stored |= {"partial": partial_note} if partial else {}
     budget = source_budget(ctx.store.conn, info, ctx.rate_limits)
     wait = (budget.next_slot() - datetime.now(UTC)).total_seconds()
     if wait > ctx.max_wait:
         until = budget.next_slot().isoformat(timespec="seconds")
-        served = "cached" if interval and last_fetch(ctx.store.conn, info.id, task.scope) else None
         message = t("source.rate_limited", "rate limited until {until}", until=until)
-        return {"status": served or "rate_limited", "until": until, "note": message} | approximate
+        return {"status": "rate_limited", "until": until, "note": message} | approximate | stored
     await asyncio.sleep(max(wait, 0))
     client = RecordingClient(ctx.http, budget, task.scope, SOURCE_TIMEOUT_SECONDS, SOURCE_TOTAL_SECONDS)
     keys = config.source_keys(ctx.store.paths, info.id, info.key_fields)
@@ -267,18 +271,18 @@ async def _fetch_source(task: Task, ctx: Context, started: str) -> dict[str, Any
     except RateLimited as exc:
         record_fetch(ctx.store.conn, info.id, task.scope, "rate_limited", started)
         note = t("source.refused", "rate limited until {until}; nothing saved", until=exc.until)
-        return {"status": "rate_limited", "until": exc.until, "note": note}
+        return {"status": "rate_limited", "until": exc.until, "note": note} | stored
     except SOURCE_ERRORS as exc:
         record_fetch(ctx.store.conn, info.id, task.scope, "failed", started)
         # The type, never the message or a traceback: an HTTP error carries the request URL and its API key.
         code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
-        return {"status": "failed", "error": type(exc).__name__ + (f" {code}" if code else "")}
+        return {"status": "failed", "error": type(exc).__name__ + (f" {code}" if code else "")} | stored
     keyed = [(jobs.dedupe_key(job, ctx.legal_forms, ctx.gender_forms), job) for job in listings]
     jobs.save_listings(ctx.store.conn, info, keyed, task.scope, started)
     status = "partial" if client.stopped_short else "ok"
     record_fetch(ctx.store.conn, info.id, task.scope, status, started)
     report: dict[str, Any] = {"status": "fetched" if status == "ok" else "partial", "count": len(listings)}
-    report |= {"note": t("source.partial_paging", "partial: rate limit")} if status == "partial" else {}
+    report |= {"note": partial_note} if status == "partial" else {}
     report |= {"skipped": dict(skipped)} if skipped else {}
     return report | approximate
 
@@ -457,9 +461,7 @@ class Judge:
             flags.append(Message.of("job.location_unknown", "location not stated"))
             return None
         where = normalize(job["location"])
-        named = any(
-            re.search(rf"(?<!\w){re.escape(normalize(p))}(?!\w)", where) for p in self.filters.locations
-        )
+        named = any(phrase_pattern(p).search(where) for p in self.filters.locations)
         near = self.commute is not None and self.commute.reaches(job["location"])
         return None if named or near else Message.of("job.outside_locations", "outside your locations")
 
@@ -528,15 +530,13 @@ class Judge:
         return None
 
 
-def _links(
-    job: dict[str, Any], sources: dict[str, SourceInfo], names: dict[str, str]
-) -> list[dict[str, str]]:
+def _links(job: dict[str, Any], sources: dict[str, SourceInfo]) -> list[dict[str, str]]:
     """The employer's ATS posting first, as the link to apply; an aggregator is then where it was found."""
     ats = [item for item, _ in ats_listings(job, sources)]
     others = [item for item in job["listings"] if item not in ats]
 
     def name(item: dict[str, Any]) -> str:
-        found = jobs.credit(item, sources) or names.get(item["source"], item["source"])
+        found = jobs.credit(item, sources) or source_name(item["source"], sources)
         return t("search.found_via", "found via {source}", source=found) if ats and item in others else found
 
     return [{"name": name(item), "url": item["url"]} for item in ats + others]
@@ -550,10 +550,8 @@ def _checked(job: dict[str, Any]) -> dict[str, Any]:
     return verify.shown_fields(job.get("verification"), employer) | employer.shown_fields()
 
 
-def _row(
-    job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInfo], names: dict[str, str]
-) -> dict[str, Any]:
-    source = ", ".join(dict.fromkeys(names.get(item["source"], item["source"]) for item in job["listings"]))
+def _row(job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInfo]) -> dict[str, Any]:
+    source = ", ".join(dict.fromkeys(source_name(item["source"], sources) for item in job["listings"]))
     if not job["description"]:  # checked here, where the source's name is known
         flags = [Message.of("job.ad_text_unavailable", AD_TEXT_UNAVAILABLE, source=source), *flags]
     salary = None
@@ -577,7 +575,7 @@ def _row(
         "work_mode_evidence": job["remote_evidence"],
         "salary": salary,
         "date": jobs.dates(job, sources)[0].render(),
-        "sources": _links(job, sources, names),
+        "sources": _links(job, sources),
         "flags": [flag.render() for flag in flags],
     } | _checked(job)
 
@@ -604,7 +602,7 @@ def _markets_or_ask(store: Store) -> list[MarketPack]:
         return packs
     if not installed_ids():
         raise SettingError(none_installed())
-    suggested = markets_for(current(store.conn, "locations") or [], installed_packs())
+    suggested, _ = markets_from_locations(store.conn)
     hint = f" Your locations suggest: {', '.join(suggested)}." if suggested else ""
     raise SettingError(f"Which countries should wwft search? Set markets (e.g. it).{hint}")
 
@@ -771,10 +769,9 @@ stage("score")(score_stage)
 
 @stage("present")
 async def _present(candidates: list[Candidate], ctx: PipelineContext) -> list[Candidate]:
-    names = {name: info.name for name, info in ctx.sources.items()}
     # Candidate.row is what search_jobs or list_filtered returns, and only this stage builds it.
     for c in candidates:
-        c.row = ResultRow(**_row(c.job, c.flags, ctx.sources, names), **c.score)
+        c.row = ResultRow(**_row(c.job, c.flags, ctx.sources), **c.score)
         if c.set_aside:  # every reason, each with its explanation and quote
             c.row.set_aside = [
                 SetAside(
@@ -796,14 +793,23 @@ async def run_search(
     prefill_skills(store)
     filters, applied = _apply_preferences(store, requested)
     reports = await _fetch(store, filters, packs, families)
-    served = [(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "cached", "partial")]
+    fetched = {(r["source"], r["scope"]) for r in reports if r["status"] in ("fetched", "partial")}
+    stored = {(r["source"], r["scope"]) for r in reports if "served" in r}
+    cached = {(r["source"], r["scope"]) for r in reports if r["status"] == "cached"}
+    served = [*fetched, *cached, *stored]
     infos = installed_infos()
     by_scope = {key: jobs.current_job_ids(store.conn, *key) for key in served}
     ids = set().union(*by_scope.values())
+    not_refetched = set().union(*(by_scope[key] for key in stored)) - set().union(
+        *(by_scope[key] for key in fetched)
+    )
     searched = {key: infos[key[0]].filters_for(key[1]) for key in served}
     queried = set().union(*(by_scope[key] for key in served if "query" in searched[key]))
     ctx = PipelineContext(store, filters, ids, _judge(store, filters, packs, queried), families, infos)
     candidates = await pipeline.run(ctx)
+    for c in candidates:
+        if c.row and c.job["id"] in not_refetched:
+            c.row.fetched = jobs.short_day(max(item["last_seen_at"] for item in c.job["listings"]))
     rows = [(c.row, c.set_aside) for c in candidates if c.row]
     filtered.record_run(store.conn, search, [row for row, aside in rows if aside])
     kept = [row.output() for row, aside in rows if not aside]

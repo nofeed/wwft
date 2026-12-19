@@ -811,14 +811,98 @@ async def test_a_network_error_is_logged_with_its_type(ready):
 async def test_a_rate_limited_feed_serves_its_last_complete_fetch(ready):
     mock_sources(respx.mock)
     first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    cached = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    assert cached["sources"][0]["status"] == "cached" and not any("fetched" in job for job in cached["jobs"])
     with ready.conn:
         ready.conn.execute("UPDATE source_fetches SET at = '2026-01-01T00:00:00+00:00' WHERE kind = 'fetch'")
         ready.conn.execute("UPDATE job_sources SET last_seen_at = '2026-01-01T00:00:00+00:00'")
     set_setting(ready, "sources.rate_limits", {"remotive": 1}, "user")
     again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
     (remotive,) = again["sources"]
-    assert (remotive["status"], "until" in remotive, again["total"]) == ("cached", True, first["total"])
+    assert (remotive["status"], remotive["served"], again["total"]) == (
+        "rate_limited",
+        "stored",
+        first["total"],
+    )
+    assert remotive["note"].startswith("rate limited until") and "locations" in remotive["approximate"]
+    assert {job["fetched"] for job in again["jobs"]} == {"1 Jan"}
+    assert not any("fetched" in job for job in first["jobs"])
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "said"),
+    [
+        (500, "failed", {"error": "HTTPStatusError 500"}),
+        (429, "rate_limited", {"note": "rate limited until"}),
+    ],
+)
+@respx.mock
+async def test_a_feed_that_fails_still_shows_its_stored_jobs_with_when_they_were_fetched(
+    ready, answer, status, said
+):
+    routes = mock_sources(respx.mock)
+    first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    with ready.conn:
+        ready.conn.execute("UPDATE source_fetches SET at = '2026-01-01T00:00:00+00:00' WHERE kind = 'fetch'")
+        ready.conn.execute("UPDATE job_sources SET last_seen_at = '2026-01-01T00:00:00+00:00'")
+        ready.conn.execute(  # a second listing of one job, seen later: the newest date wins
+            "INSERT INTO job_sources (job_id, source, source_id, scope, url, posted_at, raw, fields, ats, "
+            "first_seen_at, last_seen_at) SELECT job_id, source, source_id || '-again', scope, url, "
+            "posted_at, raw, fields, ats, first_seen_at, '2026-01-05T00:00:00+00:00' FROM job_sources "
+            "ORDER BY id LIMIT 1"
+        )
+        twice = ready.conn.execute("SELECT min(job_id) FROM job_sources").fetchone()[0]
+    routes["remotive"].mock(side_effect=None, return_value=httpx.Response(answer))
+    set_setting(ready, "sources.rate_limits", {"remotive": 1000}, "user")
+    again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    (remotive,) = again["sources"]
+    assert (remotive["status"], remotive["served"]) == (status, "stored")
+    assert all(remotive[key].startswith(text) for key, text in said.items())
     assert "locations" in remotive["approximate"]
+    assert again["total"] == first["total"] > 0
+    dates = {job["id"]: job["fetched"] for job in again["jobs"]}
+    assert dates.pop(twice) == "5 Jan" and set(dates.values()) == {"1 Jan"}
+
+
+@respx.mock
+async def test_a_rate_limited_feed_with_only_a_partial_fetch_shows_that_fetch(ready):
+    mock_sources(respx.mock)
+    first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    with ready.conn:
+        ready.conn.execute(
+            "UPDATE source_fetches SET status = 'partial', at = '2026-01-01T00:00:00+00:00' "
+            "WHERE kind = 'fetch'"
+        )
+        ready.conn.execute("UPDATE job_sources SET last_seen_at = '2026-01-01T00:00:00+00:00'")
+    set_setting(ready, "sources.rate_limits", {"remotive": 1}, "user")
+    again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    (remotive,) = again["sources"]
+    assert remotive.keys() == {
+        "source",
+        "scope",
+        "status",
+        "until",
+        "note",
+        "approximate",
+        "served",
+        "partial",
+    }
+    assert (remotive["status"], remotive["served"], remotive["partial"]) == (
+        "rate_limited", "stored", "partial: rate limit",
+    )  # fmt: skip
+    assert again["total"] == first["total"] > 0
+    assert {job["fetched"] for job in again["jobs"]} == {"1 Jan"}
+
+
+@respx.mock
+async def test_a_source_without_a_feed_shows_nothing_stored_when_its_fetch_fails(ready):
+    routes = mock_sources(respx.mock)
+    first = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    routes["adzuna"].respond(500)
+    again = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    assert first["total"] > 0 and again["total"] == 0
+    assert {report["status"] for report in again["sources"]} == {"failed"}
+    assert not any("served" in report for report in again["sources"])
 
 
 @respx.mock

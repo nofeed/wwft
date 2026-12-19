@@ -7,7 +7,7 @@ from functools import cache
 from typing import Any, Literal, NamedTuple
 
 from wwft.extraction.models import ContractType, PayBasis, Quoted, Salary, Stated
-from wwft.extraction.vocabulary import any_of, negator_before
+from wwft.extraction.vocabulary import any_of, negator_before, whole
 from wwft.packs import (
     MarketPack,
     PaymentsPerYear,
@@ -169,7 +169,7 @@ def _patterns() -> _Patterns:
     term = rf"(?<![A-Za-z])(?:{any_of(terms)})(?![A-Za-z])"
     count = rf"(?!{any_of(words for counts in pay.payments.values() for words in counts)})\d"
     not_pay_word = rf"{_NOT_PAY_BEFORE}|(?<!\w)(?:{any_of(pay.not_pay_before)})"
-    basis_word = rf"{_GROSS}|{_NET}|(?<!\w)(?:{any_of([*pay.gross, *pay.net])})(?!\w)"
+    basis_word = rf"{_GROSS}|{_NET}|{whole(any_of([*pay.gross, *pay.net]))}"
     return _Patterns(
         amounts=re.compile(rf"{one}(?:{join}{_amount('b', thousands)})?", re.IGNORECASE),
         single=re.compile(rf"{one}(?:(?!){_amount('b', thousands)})?", re.IGNORECASE),
@@ -191,13 +191,11 @@ def _patterns() -> _Patterns:
         term_before=_before(term, 40, "(?!)"),
         term_after=re.compile(rf"^\s?\(?{term}"),
         target=_before(rf"{_TARGET}|(?<!\w)(?:{any_of(pay.target)})", 40, "(?!)"),
-        internship=re.compile(rf"(?<!\w)(?:{any_of(pay.internship)})(?!\w)", re.I),
-        freelance=re.compile(rf"(?<!\w)(?:{_FREELANCE}|{any_of(pay.freelance)})(?!\w)", re.I),
-        label=re.compile(rf"(?<!\w)(?:{any_of(pay.labels)})(?!\w)", re.I),
-        payments={
-            n: re.compile(rf"(?<!\w)(?:{any_of(words)})(?!\w)", re.I) for n, words in pay.payments.items()
-        },
-        part_time_pay=re.compile(rf"(?<!\w)(?:{_part_time_words(pay.part_time_pay)})(?!\w)", re.I),
+        internship=re.compile(whole(any_of(pay.internship)), re.I),
+        freelance=re.compile(whole(f"{_FREELANCE}|{any_of(pay.freelance)}"), re.I),
+        label=re.compile(whole(any_of(pay.labels)), re.I),
+        payments={n: re.compile(whole(any_of(words)), re.I) for n, words in pay.payments.items()},
+        part_time_pay=re.compile(whole(_part_time_words(pay.part_time_pay)), re.I),
         conventions={pack.country: pack.salary for pack in packs if pack.salary},
         packs=packs,
     )

@@ -6,7 +6,7 @@ import sqlite3
 from typing import Any
 
 from wwft.contracts import SearchFilters
-from wwft.db import now, set_meta
+from wwft.db import get_meta, now, set_meta
 from wwft.layers import (
     ACTIVE_PROFILE_KEY,
     GLOBAL,
@@ -41,10 +41,9 @@ def create_profile(store: Store, name: str) -> dict[str, Any]:
 
 
 def list_profiles(conn: sqlite3.Connection) -> dict[str, Any]:
-    active = conn.execute("SELECT value FROM meta WHERE key = ?", (ACTIVE_PROFILE_KEY,)).fetchone()
     return {
         "profiles": [row["name"] for row in conn.execute("SELECT name FROM profiles ORDER BY name")],
-        "active": active["value"] if active else None,
+        "active": get_meta(conn, ACTIVE_PROFILE_KEY),
     }
 
 

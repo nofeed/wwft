@@ -7,10 +7,10 @@ from wwft.sources import (
     RawJob,
     SearchQuery,
     SourceAdapter,
-    SourceError,
     SourceInfo,
     checked,
     day_of,
+    unique_by_id,
 )
 
 # A country key answers only on its own domain (it.jooble.org for Italy).
@@ -40,8 +40,6 @@ class Jooble(SourceAdapter):
     )
 
     async def search(self, query: SearchQuery) -> list[RawJob]:
-        if query.country not in self.info.countries:
-            raise SourceError(f"Jooble does not cover {query.country!r}")
         # One request, no paging: with several places, the whole country; the core filters by place.
         body = {
             "keywords": query.query or ", ".join(query.keywords),
@@ -49,11 +47,7 @@ class Jooble(SourceAdapter):
             "ResultOnPage": query.limit,
         }
         response = await self.client.post(API.format(country=query.country, key=self.keys["key"]), body)
-        found: dict[str, RawJob] = {}
-        for raw in checked(response).json()["jobs"]:
-            # A record without an id still reaches normalise, which skips it.
-            found.setdefault(str(raw.get("id") or f"no id {len(found)}"), raw)
-        return list(found.values())
+        return unique_by_id(checked(response).json()["jobs"])
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         # A pointer: the API snippet is a summary, so no ad text is kept (details come from an ATS copy).

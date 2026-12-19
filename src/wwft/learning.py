@@ -14,11 +14,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from wwft import lists
-from wwft.applications import load_applications, require_job, set_status
+from wwft.applications import load_applications, set_status
 from wwft.db import inserted_id, now
+from wwft.employers import require_job
 from wwft.layers import field_key, layers_for, split_key, using
 from wwft.messages import t
-from wwft.settings import SettingError, Store, apply_setting, current, resolve
+from wwft.settings import SettingError, Store, apply_setting, current, decoded, resolve, stored_value
 
 RefusalReason = Literal[
     "salary_too_low", "wrong_stack", "wrong_seniority", "location_or_remote", "contract_type", "language",
@@ -209,13 +210,8 @@ def _status(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
         return "proposed"
     payload = json.loads(row["payload"])
     if row["kind"] == "setting":
-        stored = conn.execute(
-            "SELECT value FROM preferences WHERE field = ?", (payload["setting"],)
-        ).fetchone()
-        live = (
-            stored is not None
-            and json.loads(stored["value"] or "null") == payload["value"]
-            and not _replaced(conn, row, "$.setting", "$.value")
+        live = decoded(stored_value(conn, payload["setting"])) == payload["value"] and not _replaced(
+            conn, row, "$.setting", "$.value"
         )
     elif row["kind"] == "application_status":
         live = _application(conn, payload)["current_status"] == payload["status"] and not _replaced(

@@ -71,7 +71,7 @@ class Lever(BoardAdapter):
         raise SourceError(f"no Lever board named {company.slug!r}")
 
     async def get(self, source_id: str, ctx: NormaliseContext) -> RawJob | None:
-        company = self.board(ctx.company)
+        company = self.board(ctx.query.company)
         for host in self._hosts(company):
             posting: RawJob | None = await self.fetch_json(f"{host}/v0/postings/{company.slug}/{source_id}")
             if posting is not None:

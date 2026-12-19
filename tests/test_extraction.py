@@ -6,7 +6,7 @@ import pytest
 
 from wwft.extract import remote
 from wwft.extraction import DESCRIPTION_CHARS, clear_caches, employer, extract, listing_text
-from wwft.extraction.employer import client_description, same_client
+from wwft.extraction.employer import client_description, is_agency_post, same_client
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Contract, Extraction, Salary, Stated
 from wwft.extraction.requirements import headings
@@ -1242,6 +1242,19 @@ def test_a_named_client_is_the_employer_and_a_client_word_is_not_a_name(descript
 )
 def test_a_consultancy_serving_clients_is_not_an_agency_one_recruiting_for_them_is(description, agency):
     assert (run(description, company="Talentia Srl").agency_name is not None) == agency
+
+
+@pytest.mark.parametrize(("gap", "agency"), [(239, True), (255, False)])
+def test_a_recruiting_word_counts_only_within_250_characters_of_the_client_mention(gap, agency):
+    # "hiring" ends 245 characters after the mention, or starts 255 after it.
+    assert is_agency_post(f"On behalf of our client{' ' * gap}hiring", None) == agency
+
+
+@pytest.mark.parametrize(("gap", "found"), [(232, {"vinicola"}), (250, set())])
+def test_a_client_description_stops_250_characters_after_its_cue(gap, found):
+    # "vinicola" ends 241 characters after the cue, or starts 251 after it.
+    text = f"Per conto di una azienda cliente{' ' * gap}vinicola"
+    assert client_description("Enologo", text, "MCS") == found
 
 
 def test_what_an_agency_does_for_its_client_is_a_signal():

@@ -54,7 +54,7 @@ directly: the client logs each request and refuses one over the source's budget,
 checks `self.client.budget_left()` before each next page and returns what it has. A source that filters
 by place gets `query.locations` (as the market pack spells them) and `query.max_locations`.
 `normalise(raw, ctx)` maps one record to a `Job` and leaves anything the record doesn't state empty;
-`ctx` (`NormaliseContext`) carries what the record lacks: the country, its currency, the company board.
+`ctx` (`NormaliseContext`) carries what the record lacks: the country, its currency, and the query (`ctx.query.company` is the company board).
 See `src/wwft/sources/` for the built-in adapters.
 
 ```toml
