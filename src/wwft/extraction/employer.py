@@ -5,12 +5,12 @@ from collections.abc import Iterator
 from functools import cache
 from typing import NamedTuple
 
-from wwft.claims import SENTENCE_END, normalize
+from wwft.claims import normalize
 from wwft.companies import legal_forms, normalize_company
 from wwft.extraction.agency import agency_signals
 from wwft.extraction.language import FUNCTION_WORDS
 from wwft.extraction.models import Stated
-from wwft.extraction.vocabulary import any_of, clause_bounds, vocabulary, whole
+from wwft.extraction.vocabulary import SENTENCE_END, any_of, clause_bounds, vocabulary, whole
 from wwft.packs import installed_packs
 
 _BRANCH_WORDS = ("branch", "division", "office")

@@ -5,11 +5,16 @@ from functools import cache
 from typing import NamedTuple
 
 from wwft.extraction.models import ReservedCategory, Stated
-from wwft.extraction.vocabulary import any_spelling, clause_bounds, negator_before, vocabulary, whole_words
+from wwft.extraction.vocabulary import (
+    ABBREVIATION_SAFE_SENTENCE_END,
+    PUNCTUATION_GAP,
+    any_spelling,
+    clause_bounds,
+    negator_before,
+    vocabulary,
+    whole_words,
+)
 
-# A sentence ends at a line break, a semicolon, or a full stop before a capital ("L. 68/99" goes on).
-_SENTENCE_END = re.compile(r"[;\n]|\.\s+(?=[A-ZÀ-Ý])")
-_BREAK = re.compile(r"[,;:.]")
 OPEN_ALSO_GAP = 40  # "rivolta anche" counts only this close before the categories
 CONFIDENCE = 0.9
 
@@ -41,9 +46,13 @@ def _patterns() -> _Patterns:
 
 
 def _open_also(text: str, start: int) -> str | None:
-    """The open-also wording just before a mention, up to it, with no clause break between."""
+    """The open-also wording just before a mention, up to it, with no punctuation between."""
     cues = list(_patterns().open_also.finditer(text, max(0, start - 2 * OPEN_ALSO_GAP), start))
-    if not cues or cues[-1].end() < start - OPEN_ALSO_GAP or _BREAK.search(text, cues[-1].end(), start):
+    if (
+        not cues
+        or cues[-1].end() < start - OPEN_ALSO_GAP
+        or PUNCTUATION_GAP.search(text, cues[-1].end(), start)
+    ):
         return None
     return text[cues[-1].start() : start]
 
@@ -59,7 +68,7 @@ def reserved_category(text: str) -> Stated[ReservedCategory] | None:
     articles: dict[str, str] = {}  # article number -> the first sentence naming it
     open_also, opened = None, set()  # opened: the starts of sentences an open-also mention opens
     for mention in patterns.subject.finditer(text):
-        left, right = clause_bounds(text, mention.start(), mention.end(), _SENTENCE_END)
+        left, right = clause_bounds(text, mention.start(), mention.end(), ABBREVIATION_SAFE_SENTENCE_END)
         sentence = text[left:right].strip()
         if negator_before(text, mention.start()) or patterns.preference.search(sentence):
             continue

@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field
 
 _DASHES = dict.fromkeys(map(ord, "‐‑‒–—−"), "-") | dict.fromkeys(map(ord, "‘’ʼ´`"), "'")
 LINE_BREAK_HYPHEN = re.compile(r"(\w)-[ \t]*\n\s*(\w)")
-SENTENCE_END = re.compile(r"[.!?;\n]")
 
 
 class Claim(BaseModel):

@@ -7,11 +7,11 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from wwft.claims import LINE_BREAK_HYPHEN, SENTENCE_END, normalize, phrase_pattern
+from wwft.claims import LINE_BREAK_HYPHEN, normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
-from wwft.extraction.vocabulary import any_of, any_spelling, negator_before
+from wwft.extraction.vocabulary import SENTENCE_END, any_of, any_spelling, negator_before
 from wwft.messages import Message, t
 from wwft.packs import MarketPack, WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode, source_name

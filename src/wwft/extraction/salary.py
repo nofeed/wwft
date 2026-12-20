@@ -7,7 +7,7 @@ from functools import cache
 from typing import Any, Literal, NamedTuple
 
 from wwft.extraction.models import ContractType, PayBasis, Quoted, Salary, Stated
-from wwft.extraction.vocabulary import any_of, negator_before, whole
+from wwft.extraction.vocabulary import ABBREVIATION_SAFE_CLAUSE_END, any_of, negator_before, whole
 from wwft.packs import (
     MarketPack,
     PaymentsPerYear,
@@ -83,9 +83,8 @@ _GROSS = r"(?<!\w)gross(?!\w)(?!\s+(?:margin|profit|revenue|sales))"
 _NET = r"(?<![\w.])net(?!\w)"
 _TARGET = r"(?<!\w)ote(?!\w)|on[- ]target earnings|\w*zielgehalt"
 _FREELANCE = r"freelancer?"
-_BREAK = r"[,;!?\n]|\.\s+(?=[A-ZÀ-Ý])"  # "ca. 22.000" stays in its clause
 # A word before an amount reaches it only within its own clause.
-_CLAUSE = rf"(?:(?!{_BREAK})[^\n])"
+_CLAUSE = rf"(?:(?!{ABBREVIATION_SAFE_CLAUSE_END.pattern})[^\n])"
 _LABEL = re.compile(r"[^\n.;:]{0,60}:\s*\Z")  # "Range RAL riparametrata al part-time 30 ore: 30k-32k"
 _ON_PERIOD: dict[SalaryPeriod | None, PayBasis] = {"day": "day_rate", "hour": "hourly"}
 _ON_WORD: dict[Literal["gross", "net"], PayBasis] = {"gross": "employee_gross", "net": "employee_net"}
@@ -137,8 +136,14 @@ def _periods(
 
 def _period_after(pay: PayWords) -> dict[SalaryPeriod, re.Pattern[str]]:
     """A period word in the amount's clause, or an attached one right after it ("40 € ora")."""
-    words = _periods(_PERIOD_WORDS, pay.period_after, rf"^(?:(?!{_BREAK})[^\n\d]){{{{0,12}}}}?(?:{{}})")
-    attached = _periods({}, pay.period_attached, rf"^\s?(?:{{}})(?=\s*(?:\Z|\)|\n|{_BREAK}))")
+    words = _periods(
+        _PERIOD_WORDS,
+        pay.period_after,
+        rf"^(?:(?!{ABBREVIATION_SAFE_CLAUSE_END.pattern})[^\n\d]){{{{0,12}}}}?(?:{{}})",
+    )
+    attached = _periods(
+        {}, pay.period_attached, rf"^\s?(?:{{}})(?=\s*(?:\Z|\)|\n|{ABBREVIATION_SAFE_CLAUSE_END.pattern}))"
+    )
     return {
         period: re.compile(
             f"{words[period].pattern}|{attached[period].pattern}"
@@ -203,7 +208,9 @@ def _patterns() -> _Patterns:
 
 def _before(words: str, reach: int, stop: str) -> re.Pattern[str]:
     """Words that end in the same clause as the amount they come before, with no `stop` words between."""
-    return re.compile(rf"(?:{words})(?:(?!{stop}|{_BREAK})[^\n]){{0,{reach}}}$", re.I)
+    return re.compile(
+        rf"(?:{words})(?:(?!{stop}|{ABBREVIATION_SAFE_CLAUSE_END.pattern})[^\n]){{0,{reach}}}$", re.I
+    )
 
 
 def parse_number(raw: str) -> float:
@@ -315,8 +322,8 @@ def _read(
         return None
     lower, upper = _bounds(match, low, high)
     biggest = max(v for v in (lower, upper) if v is not None)
-    head = re.split(_BREAK, before)[-1]
-    clause = head + match.group(0) + re.split(_BREAK, after)[0]
+    head = ABBREVIATION_SAFE_CLAUSE_END.split(before)[-1]
+    clause = head + match.group(0) + ABBREVIATION_SAFE_CLAUSE_END.split(after)[0]
     period = stated or ("year" if (currency or ral) and biggest >= ANNUAL_SIZE else None)
     currency = None if _AMBIGUOUS.match(after) else currency
     word = _basis(patterns, clause, len(head), len(head) + len(match[0]))
