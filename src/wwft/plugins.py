@@ -20,8 +20,8 @@ from wwft.packs import PackError, registrations
 
 # A git repository with a host and a path, optionally @tag or @branch: https, git+https or git+ssh.
 REPOSITORY = re.compile(
-    r"(?P<scheme>https|git\+https|git\+ssh)://(?:(?!-)[^\s/@#?]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?"
-    r"/[^\s@#?]+(?:@(?!-)[^\s@#?]+)?"
+    r"(?P<base>(?P<scheme>https|git\+https|git\+ssh)://(?:(?!-)[^\s/@#?]+@)?[A-Za-z0-9][A-Za-z0-9.-]*"
+    r"(?::\d+)?/[^\s@#?]+)(?:@(?!-)[^\s@#?]+)?"
 )
 # uv writes it at the root of every `uv tool install` environment; it is all `uv tool upgrade` reinstalls.
 RECEIPT = Path(sys.prefix, "uv-receipt.toml")
@@ -36,7 +36,8 @@ REQUIREMENT_KEYS = {
     "path",
     "directory",
 }
-GIT_QUERY = {"rev", "tag", "branch", "subdirectory", "lfs"}
+GIT_REFS = {"rev", "tag", "branch"}
+GIT_FRAGMENT = ("subdirectory", "lfs")
 
 
 @dataclass(frozen=True)
@@ -106,7 +107,9 @@ def add(kind: Kind, target: str) -> int:
     new = requirement(kind.official.get(target, target))
     if RECEIPT.is_file():
         tool = _receipt()
-        return _reinstall(tool, tool["requirements"], ["--with", new])
+        repository = REPOSITORY.fullmatch(new)["base"]  # type: ignore[index]  # requirement() matched it
+        kept = [r for r in tool["requirements"] if "git" not in r or _repository(r) != repository]
+        return _reinstall(tool, kept, ["--with", new])
     before = registered(kind)
     code = run(_installer("install", new, f"wwft=={version('wwft')}"))
     importlib.invalidate_caches()
@@ -139,7 +142,14 @@ def _unmappable(what: str) -> PackError:
 
 def _receipt() -> dict[str, Any]:
     """uv's record of this tool: the requirements (wwft's own first, then each --with) and any --python."""
-    tool: dict[str, Any] = tomllib.loads(RECEIPT.read_text(encoding="utf-8"))["tool"]
+    try:
+        tool: dict[str, Any] = tomllib.loads(RECEIPT.read_text(encoding="utf-8"))["tool"]
+        requirements = tool["requirements"]
+    except (tomllib.TOMLDecodeError, KeyError, TypeError) as exc:
+        raise _unmappable("no [tool] requirements") from exc
+    named = isinstance(requirements, list) and all(isinstance(r, dict) and "name" in r for r in requirements)
+    if not (requirements and named and isinstance(tool.get("python", ""), str)):
+        raise _unmappable("requirements or a python it can't read")
     unknown = sorted(set(tool) - {"requirements", "entrypoints", "python"})
     if unknown:
         raise _unmappable(", ".join(unknown))
@@ -149,11 +159,13 @@ def _receipt() -> dict[str, Any]:
 def _spec(entry: dict[str, Any]) -> str:
     """A receipt requirement as uv reads it on the command line (PEP 508, or a path for an editable)."""
     extras = f"[{','.join(entry['extras'])}]" if entry.get("extras") else ""
-    if "editable" in entry and set(entry) <= {"name", "extras", "editable"}:
-        return f"{entry['editable']}{extras}"
-    unknown = sorted(set(entry) - REQUIREMENT_KEYS)
+    unknown = sorted(
+        set(entry) - ({"name", "extras", "editable"} if "editable" in entry else REQUIREMENT_KEYS)
+    )
     if unknown:
         raise _unmappable(f"{', '.join(unknown)} for {entry['name']}")
+    if "editable" in entry:
+        return f"{entry['editable']}{extras}"
     marker = f" ; {entry['marker']}" if "marker" in entry else ""
     named = f"{entry['name']}{extras}"
     if "git" in entry:
@@ -170,12 +182,16 @@ def _git_url(entry: dict[str, Any]) -> str:
     """uv keeps the ref and subdirectory in the query; on the command line they are @ref and a fragment."""
     url = urlsplit(entry["git"])
     query = dict(parse_qsl(url.query))
-    if url.fragment or set(query) - GIT_QUERY:
+    if url.fragment or set(query) - GIT_REFS - set(GIT_FRAGMENT):
         raise _unmappable(f"the git source {entry['git']!r} for {entry['name']}")
-    ref = next((f"@{query[key]}" for key in ("rev", "tag", "branch") if key in query), "")
-    fragment = "&".join(f"{key}={query[key]}" for key in ("subdirectory", "lfs") if key in query)
-    base = url._replace(query="", fragment="").geturl()
-    return f"git+{base}{ref}" + (f"#{fragment}" if fragment else "")
+    ref = "".join(f"@{value}" for key, value in query.items() if key in GIT_REFS)  # uv records one
+    fragment = "&".join(f"{key}={query[key]}" for key in GIT_FRAGMENT if key in query)
+    return _repository(entry) + ref + (f"#{fragment}" if fragment else "")
+
+
+def _repository(entry: dict[str, Any]) -> str:
+    """A receipt git source as `git+` URL without its ref: what `requirement` gives before the @ref."""
+    return "git+" + urlsplit(str(entry["git"]))._replace(query="", fragment="").geturl()
 
 
 def _reinstall(tool: dict[str, Any], requirements: list[dict[str, Any]], new: list[str]) -> int:

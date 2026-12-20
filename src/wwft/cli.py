@@ -22,7 +22,7 @@ from wwft.onboarding import (
     import_resume,
     work_rights_from_locations,
 )
-from wwft.packs import RoleFamily, all_families, installed_ids
+from wwft.packs import PackError, RoleFamily, all_families, installed_ids
 from wwft.resume import ResumeError
 from wwft.server import build_server
 from wwft.settings import (
@@ -103,7 +103,10 @@ def _offer_install(chosen: list[str]) -> None:
             continue
         print(t("cli.market_missing", "The {market} market pack is not installed.", market=market))
         if _ask(f"Install it now (wwft market add {market})? [y/N]: ").lower() in ("y", "yes"):
-            plugins.add(markets.MARKETS, market)
+            try:
+                plugins.add(markets.MARKETS, market)
+            except PackError as exc:
+                print(f"  {exc}")
 
 
 def _ask_blacklist(store: Store) -> None:

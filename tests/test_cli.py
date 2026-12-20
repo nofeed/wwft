@@ -144,6 +144,16 @@ def test_under_uv_init_prints_the_install_command_and_goes_on(
     assert "no market installed: wwft market add it" in out
 
 
+@pytest.mark.usefixtures("no_packs")
+def test_under_uv_init_goes_on_when_the_receipt_cannot_be_rebuilt(answers, resume_file, capsys, uv_tool):
+    uv_tool.write_text("[tool]\nrequirements = [")
+    answers(str(resume_file("minimal", "md")), "", "it", "y", *[""] * 17)
+    assert cli.main(["init"]) == 0
+    out = capsys.readouterr().out
+    assert f"  can't rebuild the uv tool command: {uv_tool} records no [tool] requirements" in out
+    assert "Setup complete." in out
+
+
 def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):
     cli.main(["set", "skills", "ruby"])
     cli.main(["set", "locations", "Milano"])

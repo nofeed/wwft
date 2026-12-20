@@ -261,6 +261,38 @@ def test_under_uv_an_editable_wwft_stays_editable(installer, uv_tool, capsys):
 
 
 @pytest.mark.parametrize(
+    "recorded",
+    ["https://github.com/someone/wwft-market-de?rev=v1", "https://github.com/someone/wwft-market-de"],
+)
+def test_under_uv_adding_a_recorded_repository_again_replaces_it(installer, uv_tool, capsys, recorded):
+    uv_tool.write_text(
+        f'[tool]\nrequirements = [{{ name = "wwft" }}, {{ name = "wwft-market-de", git = "{recorded}" }},'
+        ' { name = "other", git = "https://github.com/someone/other?rev=v1" }]'
+    )
+    assert cli.main(["market", "add", f"{REPO}@v2"]) == 0
+    expected = "uv tool install --force wwft --with 'other @ git+https://github.com/someone/other@v1'"
+    assert capsys.readouterr().out == f"{UV_PRINTS}{expected} --with git+{REPO}@v2\n"
+
+
+def test_under_uv_a_pack_still_in_your_markets_is_not_removed(installer, uv_tool, capsys):
+    uv_tool.write_text(RECEIPT)
+    cli.main(["set", "markets", "it"])
+    capsys.readouterr()
+    assert cli.main(["market", "remove", "it"]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "still in your markets" in err
+
+
+def test_under_uv_source_remove_prints_the_install_without_it(installer, uv_tool, capsys):
+    uv_tool.write_text(RECEIPT)
+    installer.state.dists.append(_source_dist("wwft-source-x", "x"))
+    assert cli.main(["source", "remove", "x"]) == 0
+    dropped = " --with 'wwft-source-x[a,b] @ git+ssh://git@github.com/o/x@v1#subdirectory=p'"
+    assert capsys.readouterr().out == f"{UV_PRINTS}{KEPT.replace(dropped, '')}\n"
+    assert installer.ran == []
+
+
+@pytest.mark.parametrize(
     ("receipt", "records"),
     [
         ('requirements = [{ name = "wwft" }]\n[tool.options]\nindex-url = "https://i.example"', "options"),
@@ -268,8 +300,14 @@ def test_under_uv_an_editable_wwft_stays_editable(installer, uv_tool, capsys):
         ('requirements = [{ name = "wwft", index = "https://i.example" }]', "index for wwft"),
         (
             'requirements = [{ name = "wwft", editable = "/w", marker = "os_name == \'nt\'" }]',
-            "editable for wwft",
+            "marker for wwft",
         ),
+        ("requirements = [", "no [tool] requirements"),
+        ("python = '3.12'", "no [tool] requirements"),
+        ("requirements = []", "requirements or a python it can't read"),
+        ("requirements = [{ editable = '/w' }]", "requirements or a python it can't read"),
+        ("requirements = ['wwft']", "requirements or a python it can't read"),
+        ("requirements = [{ name = 'wwft' }]\npython = 3", "requirements or a python it can't read"),
         ('requirements = [{ name = "wwft", git = "https://x.example/w?path=w.whl" }]', "the git source"),
         ('requirements = [{ name = "wwft", git = "https://x.example/w#0123abc" }]', "the git source"),
     ],
