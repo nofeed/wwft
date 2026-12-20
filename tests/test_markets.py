@@ -207,6 +207,81 @@ def test_an_official_pack_installs_by_its_id(installer):
     ]
 
 
+UV_PRINTS = "wwft runs as a uv tool: run this, then restart a running wwft server:\n  "
+RECEIPT = """[tool]
+requirements = [
+    { name = "wwft", specifier = ">=0.1" },
+    { name = "wwft-source-x", extras = ["a", "b"], git = "ssh://git@github.com/o/x?subdirectory=p&rev=v1" },
+    { name = "acme-packs", editable = "/src/acme packs" },
+    { name = "pkg", marker = "sys_platform == 'linux'", specifier = "==1.0" },
+    { name = "local", directory = "/src/local" },
+    { name = "wheel", path = "/w/wheel-1.0-py3-none-any.whl" },
+    { name = "zip", url = "https://x.example/zip-1.0.zip", subdirectory = "sub" },
+    { name = "lfs", git = "https://x.example/lfs?branch=main&lfs=true" },
+    { name = "tagged", git = "https://x.example/tagged?tag=v2" },
+]
+python = "3.12"
+entrypoints = [{ name = "wwft", install-path = "/bin/wwft", from = "wwft" }]
+"""
+KEPT = (
+    "uv tool install --force --python 3.12 'wwft>=0.1'"
+    " --with 'wwft-source-x[a,b] @ git+ssh://git@github.com/o/x@v1#subdirectory=p'"
+    " --with-editable '/src/acme packs'"
+    " --with 'pkg==1.0 ; sys_platform == '\"'\"'linux'\"'\"''"
+    " --with 'local @ file:///src/local'"
+    " --with 'wheel @ file:///w/wheel-1.0-py3-none-any.whl'"
+    " --with 'zip @ https://x.example/zip-1.0.zip#subdirectory=sub'"
+    " --with 'lfs @ git+https://x.example/lfs@main#lfs=true'"
+    " --with 'tagged @ git+https://x.example/tagged@v2'"
+)
+
+
+def test_under_uv_add_prints_the_install_that_keeps_every_plugin(installer, uv_tool, capsys):
+    uv_tool.write_text(RECEIPT)
+    assert cli.main(["market", "add", REPO]) == 0
+    assert capsys.readouterr().out == f"{UV_PRINTS}{KEPT} --with git+{REPO}\n"
+    assert installer.ran == []
+
+
+def test_under_uv_remove_prints_the_install_without_the_package(installer, uv_tool, capsys):
+    uv_tool.write_text(RECEIPT)
+    installer.state.dists.append(_dist("Acme_Packs", "de"))
+    assert cli.main(["market", "remove", "de"]) == 0
+    assert capsys.readouterr().out == f"{UV_PRINTS}{KEPT.replace(" --with-editable '/src/acme packs'", '')}\n"
+    assert installer.ran == []
+
+
+def test_under_uv_an_editable_wwft_stays_editable(installer, uv_tool, capsys):
+    uv_tool.write_text(
+        '[tool]\nrequirements = [{ name = "wwft", extras = ["embeddings"], editable = "/src/wwft" }]'
+    )
+    assert cli.main(["source", "add", REPO]) == 0
+    expected = f"uv tool install --force --editable '/src/wwft[embeddings]' --with git+{REPO}"
+    assert capsys.readouterr().out == f"{UV_PRINTS}{expected}\n"
+
+
+@pytest.mark.parametrize(
+    ("receipt", "records"),
+    [
+        ('requirements = [{ name = "wwft" }]\n[tool.options]\nindex-url = "https://i.example"', "options"),
+        ('requirements = [{ name = "wwft" }]\nconstraints = [{ name = "x" }]', "constraints"),
+        ('requirements = [{ name = "wwft", index = "https://i.example" }]', "index for wwft"),
+        (
+            'requirements = [{ name = "wwft", editable = "/w", marker = "os_name == \'nt\'" }]',
+            "editable for wwft",
+        ),
+        ('requirements = [{ name = "wwft", git = "https://x.example/w?path=w.whl" }]', "the git source"),
+        ('requirements = [{ name = "wwft", git = "https://x.example/w#0123abc" }]', "the git source"),
+    ],
+)
+def test_under_uv_a_receipt_wwft_cannot_rebuild_is_left_to_you(installer, uv_tool, capsys, receipt, records):
+    uv_tool.write_text(f"[tool]\n{receipt}")
+    assert cli.main(["market", "add", REPO]) == 1
+    err = capsys.readouterr().err
+    assert f"can't rebuild the uv tool command: {uv_tool} records {records}" in err
+    assert installer.ran == []
+
+
 def test_cli_market_list(capsys, monkeypatch):
     monkeypatch.setattr(markets, "MARKETS", replace(markets.MARKETS, official={"de": "https://x.example/de"}))
     register_packs(monkeypatch, EntryPoint("zz", "test_packs:broken_pack", GROUP))

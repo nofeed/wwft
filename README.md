@@ -43,8 +43,13 @@ Known plugins (until the plugin registry in 0.2):
 | [Italy](https://github.com/nofeed/wwft-market-it) | market pack | `wwft market add it` |
 | [iProgrammatori.it](https://github.com/nofeed/wwft-source-iprogrammatori) | source: Italian IT jobs | `wwft source add https://github.com/nofeed/wwft-source-iprogrammatori` |
 
+If you installed wwft with `uv tool install`, plugins go in with `--with`: `wwft market add` and
+`wwft source add` print the `uv tool install --force ... --with ...` command to run, and `remove` prints
+it without the plugin. `uv tool upgrade wwft` keeps every plugin installed that way.
+
 Upgrading from 0.1.0: the Italy pack used to be built in. After the upgrade, run
-`wwft market add it` once, or searches stop with "no market installed".
+`wwft market add it` once (and, under uv, the command it prints), or searches stop with
+"no market installed".
 
 Then run setup:
 
@@ -123,7 +128,8 @@ wwft market remove de        # refused while a markets setting, in any layer, st
 ```
 
 It uses uv when present, else pip, in wwft's own environment, and keeps wwft at its installed version.
-Restart a running server afterwards.
+When wwft is a uv tool it prints the `uv tool install --force` command to run instead. Restart a
+running server afterwards.
 
 ### Writing a market pack
 

@@ -2,12 +2,18 @@
 
 import importlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass
 from importlib.metadata import version
-from typing import Literal, NamedTuple
+from pathlib import Path
+from typing import Any, Literal, NamedTuple
+from urllib.parse import parse_qsl, urlsplit
+
+from packaging.utils import canonicalize_name
 
 from wwft.messages import t
 from wwft.packs import PackError, registrations
@@ -17,6 +23,20 @@ REPOSITORY = re.compile(
     r"(?P<scheme>https|git\+https|git\+ssh)://(?:(?!-)[^\s/@#?]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?"
     r"/[^\s@#?]+(?:@(?!-)[^\s@#?]+)?"
 )
+# uv writes it at the root of every `uv tool install` environment; it is all `uv tool upgrade` reinstalls.
+RECEIPT = Path(sys.prefix, "uv-receipt.toml")
+REQUIREMENT_KEYS = {
+    "name",
+    "extras",
+    "marker",
+    "specifier",
+    "git",
+    "url",
+    "subdirectory",
+    "path",
+    "directory",
+}
+GIT_QUERY = {"rev", "tag", "branch", "subdirectory", "lfs"}
 
 
 @dataclass(frozen=True)
@@ -81,15 +101,94 @@ def run(command: list[str]) -> int:
     return subprocess.run(command, check=False).returncode
 
 
-def add(kind: Kind, target: str) -> tuple[int, list[str]]:
-    """Install by official id or git repository: exit code, ids registered anew; wwft stays put."""
+def add(kind: Kind, target: str) -> int:
+    """Install by official id or git repository and say which ids it registered; wwft stays put."""
+    new = requirement(kind.official.get(target, target))
+    if RECEIPT.is_file():
+        tool = _receipt()
+        return _reinstall(tool, tool["requirements"], ["--with", new])
     before = registered(kind)
-    code = run(
-        _installer("install", requirement(kind.official.get(target, target)), f"wwft=={version('wwft')}")
-    )
+    code = run(_installer("install", new, f"wwft=={version('wwft')}"))
     importlib.invalidate_caches()
-    return code, sorted({found.id for found in registered(kind) - before})
+    added = sorted({found.id for found in registered(kind) - before})
+    if code != 0:
+        return code
+    if not added:
+        line = "installed, but it registers no new {group} entry: not a wwft {noun}, or not a newer one"
+        print(t("cli.plugin_none", line, group=kind.group, noun=kind.noun))
+        return code
+    line = "{noun}s added: {ids}. {enable}; restart a running wwft server to see them."
+    print(t("cli.plugin_added", line, noun=kind.noun, ids=", ".join(added), enable=kind.enable))
+    return code
 
 
 def uninstall(packages: set[str]) -> int:
+    if RECEIPT.is_file():
+        tool = _receipt()
+        gone = {canonicalize_name(package) for package in packages}
+        return _reinstall(
+            tool, [r for r in tool["requirements"] if canonicalize_name(r["name"]) not in gone], []
+        )
     return run(_installer("uninstall", *sorted(packages)))
+
+
+def _unmappable(what: str) -> PackError:
+    line = "can't rebuild the uv tool command: {receipt} records {what}; run uv tool install --force yourself"
+    return PackError(t("plugin.receipt_unmappable", line, receipt=RECEIPT, what=what))
+
+
+def _receipt() -> dict[str, Any]:
+    """uv's record of this tool: the requirements (wwft's own first, then each --with) and any --python."""
+    tool: dict[str, Any] = tomllib.loads(RECEIPT.read_text(encoding="utf-8"))["tool"]
+    unknown = sorted(set(tool) - {"requirements", "entrypoints", "python"})
+    if unknown:
+        raise _unmappable(", ".join(unknown))
+    return tool
+
+
+def _spec(entry: dict[str, Any]) -> str:
+    """A receipt requirement as uv reads it on the command line (PEP 508, or a path for an editable)."""
+    extras = f"[{','.join(entry['extras'])}]" if entry.get("extras") else ""
+    if "editable" in entry and set(entry) <= {"name", "extras", "editable"}:
+        return f"{entry['editable']}{extras}"
+    unknown = sorted(set(entry) - REQUIREMENT_KEYS)
+    if unknown:
+        raise _unmappable(f"{', '.join(unknown)} for {entry['name']}")
+    marker = f" ; {entry['marker']}" if "marker" in entry else ""
+    named = f"{entry['name']}{extras}"
+    if "git" in entry:
+        return f"{named} @ {_git_url(entry)}{marker}"
+    if "url" in entry:
+        fragment = f"#subdirectory={entry['subdirectory']}" if "subdirectory" in entry else ""
+        return f"{named} @ {entry['url']}{fragment}{marker}"
+    if "path" in entry or "directory" in entry:
+        return f"{named} @ {Path(entry.get('path') or entry['directory']).as_uri()}{marker}"
+    return f"{named}{entry.get('specifier', '')}{marker}"
+
+
+def _git_url(entry: dict[str, Any]) -> str:
+    """uv keeps the ref and subdirectory in the query; on the command line they are @ref and a fragment."""
+    url = urlsplit(entry["git"])
+    query = dict(parse_qsl(url.query))
+    if url.fragment or set(query) - GIT_QUERY:
+        raise _unmappable(f"the git source {entry['git']!r} for {entry['name']}")
+    ref = next((f"@{query[key]}" for key in ("rev", "tag", "branch") if key in query), "")
+    fragment = "&".join(f"{key}={query[key]}" for key in ("subdirectory", "lfs") if key in query)
+    base = url._replace(query="", fragment="").geturl()
+    return f"git+{base}{ref}" + (f"#{fragment}" if fragment else "")
+
+
+def _reinstall(tool: dict[str, Any], requirements: list[dict[str, Any]], new: list[str]) -> int:
+    """Print the `uv tool install --force` that makes the change last: uv upgrades only what it recorded."""
+    wwft, *rest = requirements
+    python = ["--python", tool["python"]] if "python" in tool else []
+    target = ["--editable"] * ("editable" in wwft) + [_spec(wwft)]
+    extra = [
+        arg
+        for entry in rest
+        for arg in ("--with-editable" if "editable" in entry else "--with", _spec(entry))
+    ]
+    command = shlex.join(["uv", "tool", "install", "--force", *python, *target, *extra, *new])
+    line = "wwft runs as a uv tool: run this, then restart a running wwft server:\n  {command}"
+    print(t("plugin.uv_tool", line, command=command))
+    return 0
