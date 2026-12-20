@@ -33,7 +33,13 @@ _OPTIONAL_WORDS = (
 )
 _REQUIRED_WORDS = r"required|must|essential|mandatory|erforderlich|zwingend|voraussetzung"
 _NEGATION = r"\bnot|n['’]t|\bno\b|\bnever|\bnicht|\bkein\w*|\bnon\b(?!-)"
-CLAUSE_END = re.compile(r"[.;\n•?!]|\s-\s")
+SENTENCE_END = re.compile(r"[.!?;\n]")
+CLAUSE_END = re.compile(rf"{SENTENCE_END.pattern}|•|\s-\s")
+# A full stop only before a capital: "L. 68/99" and "ca. 22.000" go on.
+ABBREVIATION_SAFE_SENTENCE_END = re.compile(r"[;\n]|\.\s+(?=[A-ZÀ-Ý])")
+ABBREVIATION_SAFE_CLAUSE_END = re.compile(rf"{ABBREVIATION_SAFE_SENTENCE_END.pattern}|[,!?]")
+# Any punctuation between two cues parts them; a line break does not (a wrapped line).
+PUNCTUATION_GAP = re.compile(r"[,;:.]")
 _NEGATION_END = re.compile(rf"{CLAUSE_END.pattern}|[,:]")  # a negator's reach also ends at a comma or colon
 NEGATION_REACH = 80
 CLAUSE_REACH = 250
