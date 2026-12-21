@@ -98,7 +98,7 @@ async def test_with_no_pack_installed_wwft_starts_and_says_which_to_add(monkeypa
     ],
 )
 def test_a_git_repository_is_what_gets_installed(repository, installed):
-    assert plugins.requirement(repository) == installed
+    assert plugins.requirement(repository)[0] == installed
 
 
 @pytest.mark.parametrize(
@@ -281,6 +281,18 @@ def test_under_uv_a_pack_still_in_your_markets_is_not_removed(installer, uv_tool
     assert cli.main(["market", "remove", "it"]) == 1
     out, err = capsys.readouterr()
     assert out == "" and "still in your markets" in err
+
+
+def test_under_uv_removing_a_package_not_installed_with_with_says_so(installer, uv_tool, capsys):
+    uv_tool.write_text('[tool]\nrequirements = [{ name = "wwft" }]')
+    installer.state.dists.append(_dist("acme-packs", "de"))
+    assert cli.main(["market", "remove", "de"]) == 0
+    assert capsys.readouterr().out == (
+        f"{UV_PRINTS}uv tool install --force wwft\n"
+        "acme-packs was not installed with --with:"
+        " this command removes it only if no other plugin needs it.\n"
+    )
+    assert installer.ran == []
 
 
 def test_under_uv_source_remove_prints_the_install_without_it(installer, uv_tool, capsys):

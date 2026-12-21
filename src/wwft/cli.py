@@ -107,6 +107,10 @@ def _offer_install(chosen: list[str]) -> None:
                 plugins.add(markets.MARKETS, market)
             except PackError as exc:
                 print(f"  {exc}")
+                continue
+            if plugins.RECEIPT.is_file():
+                print(t("cli.init_again", "Run it, then `wwft init` again."))
+                raise SystemExit(0)
 
 
 def _ask_blacklist(store: Store) -> None:

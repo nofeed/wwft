@@ -45,7 +45,12 @@ Known plugins (until the plugin registry in 0.2):
 
 If you installed wwft with `uv tool install`, plugins go in with `--with`: `wwft market add` and
 `wwft source add` print the `uv tool install --force ... --with ...` command to run, and `remove` prints
-it without the plugin. `uv tool upgrade wwft` keeps every plugin installed that way.
+it without the plugin. `uv tool upgrade wwft` keeps every plugin installed that way. Install your
+market pack before `wwft init`, for example:
+
+```sh
+uv tool install git+https://github.com/nofeed/wwft@v0.1.0 --with git+https://github.com/nofeed/wwft-market-it
+```
 
 Upgrading from 0.1.0: the Italy pack used to be built in. After the upgrade, run
 `wwft market add it` once (and, under uv, the command it prints), or searches stop with

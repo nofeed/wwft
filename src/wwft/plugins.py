@@ -58,14 +58,16 @@ class Registered(NamedTuple):
     version: str
 
 
-def requirement(repository: str) -> str:
+def requirement(repository: str) -> tuple[str, str]:
+    """What uv or pip installs for a git repository, and the same without its @ref."""
     found = REPOSITORY.fullmatch(repository)
     if not found:
         how = (
             "{repository!r} is not a git repository: give https://, git+https:// or git+ssh://host/path[@ref]"
         )
         raise PackError(t("market.bad_repository", how, repository=repository))
-    return f"git+{repository}" if found["scheme"] == "https" else repository
+    prefix = "git+" if found["scheme"] == "https" else ""
+    return prefix + repository, prefix + found["base"]
 
 
 def available(kind: Kind, installed: set[str]) -> list[dict[str, str]]:
@@ -104,10 +106,9 @@ def run(command: list[str]) -> int:
 
 def add(kind: Kind, target: str) -> int:
     """Install by official id or git repository and say which ids it registered; wwft stays put."""
-    new = requirement(kind.official.get(target, target))
+    new, repository = requirement(kind.official.get(target, target))
     if RECEIPT.is_file():
         tool = _receipt()
-        repository = REPOSITORY.fullmatch(new)["base"]  # type: ignore[index]  # requirement() matched it
         kept = [r for r in tool["requirements"] if "git" not in r or _repository(r) != repository]
         return _reinstall(tool, kept, ["--with", new])
     before = registered(kind)
@@ -129,9 +130,15 @@ def uninstall(packages: set[str]) -> int:
     if RECEIPT.is_file():
         tool = _receipt()
         gone = {canonicalize_name(package) for package in packages}
-        return _reinstall(
-            tool, [r for r in tool["requirements"] if canonicalize_name(r["name"]) not in gone], []
-        )
+        kept = [r for r in tool["requirements"] if canonicalize_name(r["name"]) not in gone]
+        code = _reinstall(tool, kept, [])
+        if len(kept) == len(tool["requirements"]):
+            line = (
+                "{packages} was not installed with --with: this command removes it only if no other plugin"
+                " needs it."
+            )
+            print(t("plugin.not_with", line, packages=", ".join(sorted(packages))))
+        return code
     return run(_installer("uninstall", *sorted(packages)))
 
 
@@ -190,7 +197,7 @@ def _git_url(entry: dict[str, Any]) -> str:
 
 
 def _repository(entry: dict[str, Any]) -> str:
-    """A receipt git source as `git+` URL without its ref: what `requirement` gives before the @ref."""
+    """A receipt git source as a `git+` URL without its ref, as `requirement` gives it."""
     return "git+" + urlsplit(str(entry["git"]))._replace(query="", fragment="").geturl()
 
 

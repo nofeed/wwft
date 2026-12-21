@@ -132,16 +132,22 @@ def test_init_installs_nothing_without_a_yes(answers, resume_file, capsys, monke
 
 
 @pytest.mark.usefixtures("no_packs")
-def test_under_uv_init_prints_the_install_command_and_goes_on(
+def test_under_uv_init_prints_the_install_command_and_stops(
     answers, resume_file, capsys, monkeypatch, uv_tool
 ):
     uv_tool.write_text('[tool]\nrequirements = [{ name = "wwft" }]\n')
     monkeypatch.setattr(plugins, "run", lambda command: pytest.fail("installed under uv"))
-    answers(str(resume_file("minimal", "md")), "", "it", "y", *[""] * 17)
-    assert cli.main(["init"]) == 0
+    answers(str(resume_file("minimal", "md")), "", "it", "y")
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["init"])
+    assert stopped.value.code == 0
     out = capsys.readouterr().out
-    assert "uv tool install --force wwft --with git+https://github.com/nofeed/wwft-market-it\n" in out
-    assert "no market installed: wwft market add it" in out
+    assert out.endswith(
+        "uv tool install --force wwft --with git+https://github.com/nofeed/wwft-market-it\n"
+        "Run it, then `wwft init` again.\n"
+    )
+    with open_store() as store:
+        assert not setup_complete(store.conn)
 
 
 @pytest.mark.usefixtures("no_packs")
