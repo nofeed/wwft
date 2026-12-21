@@ -58,10 +58,17 @@ async def test_every_job_the_search_counts_as_set_aside_is_listed_with_its_expla
 
 async def test_get_job_shows_the_reasons_each_kept_run_set_it_aside_for(ready):
     lists.update_list(ready, EPSILON)
+    save_search(ready, "daily", SearchFilters())
+    with respx.mock:
+        mock_sources(respx.mock)
+        await run_saved_search(ready, "daily", only_new=False)
     await _search(ready)
-    job = _epsilon(_listed(ready))
-    (run,) = get_job(job["id"])["set_aside"]
-    assert (run["search"], run["set_aside"]) == (None, job["set_aside"])
+    listed = _listed(ready)
+    job = _epsilon(listed)
+    runs = get_job(job["id"])["set_aside"]
+    assert [run["search"] for run in runs] == [None, "daily"]
+    assert runs[0]["ran_at"] == listed["ran_at"]
+    assert runs[0]["set_aside"] == job["set_aside"]
     shown = "SELECT id FROM jobs WHERE id NOT IN (SELECT job_id FROM filter_results)"
     (shown_id, *_) = [row["id"] for row in ready.conn.execute(shown)]
     assert get_job(shown_id)["set_aside"] == []
