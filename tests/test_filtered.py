@@ -15,7 +15,7 @@ from wwft.lists import ListChange
 from wwft.packs import all_families, load_packs
 from wwft.saved import delete_saved_search, run_saved_search, save_search
 from wwft.search import SearchFilters, search_jobs
-from wwft.server import build_server
+from wwft.server import build_server, get_job
 from wwft.settings import SettingError
 
 EPSILON = ListChange(which="blacklist", action="add", kind="company", value="Epsilon S.r.l.", reason="spam")
@@ -54,6 +54,24 @@ async def test_every_job_the_search_counts_as_set_aside_is_listed_with_its_expla
         }
     ]
     assert all(aside["explanation"] for job in listed["jobs"] for aside in job["set_aside"])
+
+
+async def test_get_job_shows_the_reasons_each_kept_run_set_it_aside_for(ready):
+    lists.update_list(ready, EPSILON)
+    save_search(ready, "daily", SearchFilters())
+    with respx.mock:
+        mock_sources(respx.mock)
+        await run_saved_search(ready, "daily", only_new=False)
+    await _search(ready)
+    listed = _listed(ready)
+    job = _epsilon(listed)
+    runs = get_job(job["id"])["set_aside"]
+    assert [run["search"] for run in runs] == [None, "daily"]
+    assert runs[0]["ran_at"] == listed["ran_at"]
+    assert runs[0]["set_aside"] == job["set_aside"]
+    shown = "SELECT id FROM jobs WHERE id NOT IN (SELECT job_id FROM filter_results)"
+    (shown_id, *_) = [row["id"] for row in ready.conn.execute(shown)]
+    assert get_job(shown_id)["set_aside"] == []
 
 
 async def test_a_job_set_aside_for_several_reasons_lists_them_all_the_deciding_one_first(ready):

@@ -248,7 +248,7 @@ If Claude Desktop can't find `wwft`, give the full path that `which wwft` prints
 | `status` | Whether setup is complete, which settings are unknown, which keys are configured |
 | `search_jobs` | Searches every active source at once; omitted filters default to your preferences. Later pages come from the stored results (for 30 minutes, `search.page_cache_minutes`) |
 | `list_filtered` | The jobs the latest search (or saved search run) set aside: every reason, the deciding one first, with its explanation, quote and what would change it; `show_anyway` returns a job in full for that answer |
-| `get_job` | Full description and every source link for one job |
+| `get_job` | Full description, every source link, and why the latest searches set it aside |
 | `list_sources` | Sources by country (plus remote and company boards): active, needs a key, or off and why; origin, version, legality, terms and attribution |
 
 Every tool except `setup`, `update_preferences`, `undo_change` and `status` refuses to run until setup

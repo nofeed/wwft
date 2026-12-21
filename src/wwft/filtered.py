@@ -111,9 +111,12 @@ def _latest_run(conn: sqlite3.Connection, search: str | None) -> sqlite3.Row:
     return run
 
 
+def _reasons(row: dict[str, Any]) -> list[dict[str, Any]]:
+    return [aside | {"what_would_change": _CHANGES[aside["code"]].render()} for aside in row["set_aside"]]
+
+
 def _entry(row: dict[str, Any]) -> dict[str, Any]:
-    reasons = [aside | {"what_would_change": _CHANGES[aside["code"]].render()} for aside in row["set_aside"]]
-    entry = {key: row.get(key) for key in ("id", "title", "company", "score")} | {"set_aside": reasons}
+    entry = {key: row.get(key) for key in ("id", "title", "company", "score")} | {"set_aside": _reasons(row)}
     checked = "verification_method" in row  # only a job the verify stage checked
     return entry | ({"verification_explanation": row["verification_explanation"]} if checked else {})
 
@@ -150,3 +153,16 @@ def list_filtered(conn: sqlite3.Connection, query: FilteredQuery) -> dict[str, A
         "next_offset": end if end < len(listed) else None,
         "shown_anyway": [row for row in rows if row["id"] in query.show_anyway],
     }
+
+
+def set_aside_runs(conn: sqlite3.Connection, job_id: int) -> list[dict[str, Any]]:
+    """Each kept search run that set the job aside, latest first, with its reasons."""
+    found = conn.execute(
+        "SELECT r.search, r.ran_at, f.row FROM filter_results f JOIN filter_runs r ON r.id = f.run "
+        "WHERE f.job_id = ? ORDER BY r.id DESC",
+        (job_id,),
+    )
+    return [
+        {"search": run["search"], "ran_at": run["ran_at"], "set_aside": _reasons(json.loads(run["row"]))}
+        for run in found
+    ]

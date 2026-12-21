@@ -249,12 +249,14 @@ async def match_job(job_id: int) -> dict[str, Any]:
 
 def get_job(job_id: int) -> dict[str, Any]:
     """Full detail for one job: description, salary, every source listing with its link, every date
-    labelled for what it is, who the employer is and how sure, and its latest verification."""
+    labelled for what it is, who the employer is and how sure, its latest verification, and each latest
+    search run that set it aside, with the reasons."""
     infos = installed_infos()
     with user_store() as store:
         job = employers.require_job(store.conn, job_id)
         employer = Resolver.load(store.conn, active_packs(store.conn), infos).resolve(job)
         checked = verify.stored(store.conn, {job_id}, since=None).get(job_id)
+        set_aside = filtered.set_aside_runs(store.conn, job_id)
     dates = [message.render() for message in jobs.dates(job, infos)]
     listings = [
         item | ({"credit": credit} if (credit := jobs.credit(item, infos)) else {})
@@ -262,7 +264,12 @@ def get_job(job_id: int) -> dict[str, Any]:
     ]
     return (
         job
-        | {"listings": listings, "dates": dates, "employer_evidence": employer.how.render()}
+        | {
+            "listings": listings,
+            "dates": dates,
+            "employer_evidence": employer.how.render(),
+            "set_aside": set_aside,
+        }
         | employer.shown_fields()
         | verify.shown_fields(checked, employer)
     )

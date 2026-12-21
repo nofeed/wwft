@@ -14,6 +14,8 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
   by default).
 - Each source credit shows next to its links.
 - `wwft market list`, `wwft source list` and `wwft init` end with a link to the known plugins.
+- `get_job` lists each latest search run that set the job aside, with every reason and what would
+  change it.
 
 ### Changed
 
