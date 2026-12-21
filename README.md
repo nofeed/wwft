@@ -203,8 +203,7 @@ after a negation ("non è previsto lo smart working") it says nothing. When an a
 ("ibrida, 2 giorni da remoto"), unless the hybrid words are part of a remote phrase ("5 giorni su 5").
 Changing `work_mode.phrases`
 re-tags the jobs already stored and says how many changed. Salaries are only ever the ones the ad
-states: Adzuna's own salary estimates and hourly ranges are dropped, and a monthly Lever range is
-read as monthly pay.
+states, yearly: Adzuna's own salary estimates and hourly or monthly ranges are dropped.
 
 When several sources list the same job, each listing keeps its own values and the job takes, field by
 field, the first one stated: the employer's own board (Lever today) first, then the oldest listing.

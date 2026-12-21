@@ -29,7 +29,6 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - A feed source whose fetch fails or is rate limited still shows its stored jobs, with when they
   were fetched.
 - `markets` can't be set empty.
-- A Lever posting with a monthly pay range keeps it as monthly pay in its text, instead of dropping it.
 - The guides to writing a source and a market pack moved to `docs/`.
 
 ### Fixed

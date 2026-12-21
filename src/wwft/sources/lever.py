@@ -2,7 +2,6 @@
 
 from datetime import UTC, datetime, timedelta
 
-from wwft.extraction import pay_amount
 from wwft.packs import Company
 from wwft.sources import (
     Job,
@@ -81,22 +80,16 @@ class Lever(BoardAdapter):
 
     @staticmethod
     def _page_text(raw: RawJob) -> str:
-        """What the hosted page shows: the body, each list (heading, then `- ` items), monthly pay, the
-        closing text."""
+        """What the hosted page shows: the body, each list (heading, then `- ` items), the closing text."""
         parts = [raw.get("descriptionPlain") or ""]
         for section in raw.get("lists") or []:
             parts += [section.get("text") or "", html_to_text(section.get("content") or "")]
-        salary = raw.get("salaryRange") or {}
-        if salary.get("interval") == "per-month-salary":
-            parts.append(
-                pay_amount(salary.get("min"), salary.get("max"), salary.get("currency"), "month") or ""
-            )
         parts.append(raw.get("additionalPlain") or "")
         return "\n".join(part for part in parts if part)
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         categories = raw.get("categories") or {}
-        # Job.salary_min is yearly: a monthly range stays in the text with its unit, other units unstated.
+        # Only a yearly range compares with a yearly floor; hourly or monthly pay is left unstated.
         salary = raw.get("salaryRange") or {}
         salary = salary if salary.get("interval") == "per-year-salary" else {}
         workplace = WORKPLACE.get(raw.get("workplaceType") or "", "unknown")
