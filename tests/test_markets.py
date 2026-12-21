@@ -342,6 +342,7 @@ def test_cli_market_list(capsys, monkeypatch):
     assert lines[0] == "it  Italy (IT)  active"
     assert lines[1].startswith("zz  broken: market pack test_packs:broken_pack is invalid")
     assert lines[2] == "de  not installed: wwft market add de"
+    assert lines[3:] == ["more plugins: https://github.com/nofeed/wwft#known-plugins"]
 
 
 async def test_list_and_set_markets_from_the_chat_even_before_setup():
@@ -465,4 +466,5 @@ def test_cli_source_list(capsys, monkeypatch):
         "fake  Fake jobs  third-party unknown",
         "no_such_module:Source  broken: No module named 'no_such_module'",
         "de  not installed: wwft source add de",
+        "more plugins: https://github.com/nofeed/wwft#known-plugins",
     ]
