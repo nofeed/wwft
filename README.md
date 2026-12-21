@@ -36,7 +36,9 @@ wwft set sources.enabled iprogrammatori                                # sources
 wwft market list && wwft source list                                   # what is installed
 ```
 
-Known plugins (until the plugin registry in 0.2):
+### Known plugins
+
+Until the plugin registry in 0.2:
 
 | Plugin | Kind | Install |
 |---|---|---|
@@ -55,6 +57,8 @@ uv tool install git+https://github.com/nofeed/wwft@v0.1.0 --with git+https://git
 Upgrading from 0.1.0: the Italy pack used to be built in. After the upgrade, run
 `wwft market add it` once (and, under uv, the command it prints), or searches stop with
 "no market installed".
+
+### Set up
 
 Then run setup:
 
@@ -136,28 +140,7 @@ It uses uv when present, else pip, in wwft's own environment, and keeps wwft at 
 When wwft is a uv tool it prints the `uv tool install --force` command to run instead. Restart a
 running server afterwards.
 
-### Writing a market pack
-
-A pack is a Python package that registers a function under the `wwft.markets` entry point:
-
-```toml
-[project.entry-points."wwft.markets"]
-de = "wwft_market_de:pack"
-```
-
-A pack also states the market API range it needs, which wwft reads before importing it (wwft 0.1.1 has
-market API 1.0). A pack outside the range stays off and `wwft market list` says whether to update wwft
-or the pack:
-
-```toml
-[project.entry-points."wwft.market_api"]
-de = ">=1.0,<2"
-```
-
-`pack()` returns a dict that validates as `wwft.packs.MarketPack`: at least `id` (the entry point name),
-`version`, `name`, `country`, `locales` and `role_families`; everything else (places, salary
-convention, agency and pay words...) is optional. [wwft-market-it](https://github.com/nofeed/wwft-market-it)
-is the full example. A pack registered under an id that is already installed adds to it instead.
+To write one, see [docs/writing-a-market-pack.md](docs/writing-a-market-pack.md).
 
 ## Sources
 
@@ -299,7 +282,7 @@ uv run pytest
 pre-commit install   # gitleaks secret scan on every commit
 ```
 
-Job sources are plugins; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Job sources are plugins; see [docs/writing-a-source.md](docs/writing-a-source.md).
 
 ## License
 

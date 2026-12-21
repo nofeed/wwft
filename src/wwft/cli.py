@@ -209,6 +209,7 @@ def init(store: Store) -> None:
     unknown = unknown_fields(store.conn)
     print("\nSetup complete." + (f" Still unknown: {', '.join(unknown)}." if unknown else ""))
     print("Change anything later with `wwft set FIELD VALUE` or by asking Claude.")
+    _print_more_plugins()
 
 
 def _print_change(change: Change) -> None:
@@ -225,6 +226,11 @@ def _print_installed(found: dict[str, list[dict[str, Any]]], what: Callable[[dic
         print(f"{item['id']}  " + (f"broken: {item['broken']}" if "broken" in item else what(item)) + state)
     for item in found["available"]:
         print(f"{item['id']}  not installed: {item['install']}")
+    _print_more_plugins()
+
+
+def _print_more_plugins() -> None:
+    print(t("cli.more_plugins", "more plugins: https://github.com/nofeed/wwft#known-plugins"))
 
 
 def market(store: Store, args: argparse.Namespace) -> int:

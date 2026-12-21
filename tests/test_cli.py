@@ -49,6 +49,7 @@ def test_init_end_to_end_with_an_english_pdf(answers, resume_file, capsys, caplo
     assert 'the resume says "Italian: native"; "English (C1"; "German – B1"' in out
     assert "amount and currency" in out
     assert "Still unknown" not in out
+    assert out.endswith("more plugins: https://github.com/nofeed/wwft#known-plugins\n")
     assert "Role families you can choose from: " in out
     assert "- Adzuna: sign up at developer.adzuna.com" in out and "- Jooble: fill in the API form" in out
     with open_store() as store:

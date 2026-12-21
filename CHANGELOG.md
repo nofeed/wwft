@@ -13,6 +13,7 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - Remote: a flag for a stated time zone with little workday overlap (`remote.min_overlap_hours`, on
   by default).
 - Each source credit shows next to its links.
+- `wwft market list`, `wwft source list` and `wwft init` end with a link to the known plugins.
 
 ### Changed
 
@@ -26,6 +27,7 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - A feed source whose fetch fails or is rate limited still shows its stored jobs, with when they
   were fetched.
 - `markets` can't be set empty.
+- The guides to writing a source and a market pack moved to `docs/`.
 
 ### Fixed
 
