@@ -203,7 +203,8 @@ after a negation ("non è previsto lo smart working") it says nothing. When an a
 ("ibrida, 2 giorni da remoto"), unless the hybrid words are part of a remote phrase ("5 giorni su 5").
 Changing `work_mode.phrases`
 re-tags the jobs already stored and says how many changed. Salaries are only ever the ones the ad
-states, yearly: Adzuna's own salary estimates and hourly or monthly ranges are dropped.
+states: Adzuna's own salary estimates and hourly ranges are dropped, and a monthly Lever range is
+read as monthly pay.
 
 When several sources list the same job, each listing keeps its own values and the job takes, field by
 field, the first one stated: the employer's own board (Lever today) first, then the oldest listing.
@@ -248,7 +249,7 @@ If Claude Desktop can't find `wwft`, give the full path that `which wwft` prints
 | `status` | Whether setup is complete, which settings are unknown, which keys are configured |
 | `search_jobs` | Searches every active source at once; omitted filters default to your preferences. Later pages come from the stored results (for 30 minutes, `search.page_cache_minutes`) |
 | `list_filtered` | The jobs the latest search (or saved search run) set aside: every reason, the deciding one first, with its explanation, quote and what would change it; `show_anyway` returns a job in full for that answer |
-| `get_job` | Full description and every source link for one job |
+| `get_job` | Full description, every source link, and why the latest searches set it aside |
 | `list_sources` | Sources by country (plus remote and company boards): active, needs a key, or off and why; origin, version, legality, terms and attribution |
 
 Every tool except `setup`, `update_preferences`, `undo_change` and `status` refuses to run until setup

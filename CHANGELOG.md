@@ -14,6 +14,8 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
   by default).
 - Each source credit shows next to its links.
 - `wwft market list`, `wwft source list` and `wwft init` end with a link to the known plugins.
+- `get_job` lists each latest search run that set the job aside, with every reason and what would
+  change it.
 
 ### Changed
 
@@ -27,6 +29,7 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - A feed source whose fetch fails or is rate limited still shows its stored jobs, with when they
   were fetched.
 - `markets` can't be set empty.
+- A Lever posting with a monthly pay range keeps it as monthly pay in its text, instead of dropping it.
 - The guides to writing a source and a market pack moved to `docs/`.
 
 ### Fixed

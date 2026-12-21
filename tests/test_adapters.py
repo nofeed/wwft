@@ -9,6 +9,7 @@ import respx
 from support.source_mocks import fixture, mock_sources
 
 from wwft.budget import Budget, RecordingClient
+from wwft.extraction import extract
 from wwft.jobs import tag_work_mode
 from wwft.packs import Company, WorkModePhrases, load_pack
 from wwft.sources import (
@@ -326,7 +327,7 @@ async def test_adzuna_drops_a_predicted_salary_given_as_a_number(source_client):
 
 
 @respx.mock
-async def test_lever_keeps_only_yearly_pay(source_client):
+async def test_lever_keeps_yearly_pay_and_states_monthly_pay_in_the_text(source_client):
     posting = fixture("lever_prima.json")[0]
     hourly = posting | {
         "id": "h1",
@@ -340,6 +341,9 @@ async def test_lever_keeps_only_yearly_pay(source_client):
     assert (yearly.salary_min, yearly.currency) == (55000, "EUR")
     assert (by_hour.salary_min, by_hour.salary_max, by_hour.currency) == (None, None, None)
     assert (by_month.salary_min, by_month.currency) == (None, None)
+    assert by_hour.description == yearly.description
+    stated = extract(by_month.model_dump()).salary
+    assert stated is not None and (stated.min, stated.max, stated.period) == (30, 40, "month")
 
 
 @respx.mock

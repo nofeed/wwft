@@ -31,7 +31,7 @@ from wwft.extraction.reserved import reserved_category
 from wwft.extraction.salary import pay_country, salary
 from wwft.extraction.spoken import spoken_languages
 
-__all__ = ["Extraction", "clear_caches", "extract"]
+__all__ = ["Extraction", "clear_caches", "extract", "pay_amount"]
 
 # Bounds the patterns' linear but costly work on a hostile ad; real ads are under 10 KB.
 DESCRIPTION_CHARS = 50_000
@@ -75,10 +75,8 @@ def _number(value: float) -> str:
     return f"{value:f}".rstrip("0").rstrip(".")
 
 
-def _pay_line(job: Mapping[str, Any]) -> str | None:
-    """The adapter's structured pay, which is yearly (Job.salary_min), as a "Salary:" line; the ad's own pay
-    words beat it."""
-    low, high, currency = job.get("salary_min"), job.get("salary_max"), job.get("currency")
+def pay_amount(low: float | None, high: float | None, currency: str | None, period: str) -> str | None:
+    """Pay as words: "30000 - 40000 EUR per year", "from 30000 per month"."""
     if low is not None and high is not None:
         amount = f"{_number(low)} - {_number(high)}"
     elif low is not None:
@@ -87,7 +85,14 @@ def _pay_line(job: Mapping[str, Any]) -> str | None:
         amount = f"up to {_number(high)}"
     else:
         return None
-    return f"Salary: {amount} {currency} per year" if currency else f"Salary: {amount} per year"
+    return f"{amount} {currency} per {period}" if currency else f"{amount} per {period}"
+
+
+def _pay_line(job: Mapping[str, Any]) -> str | None:
+    """The adapter's structured pay, which is yearly (Job.salary_min), as a "Salary:" line; the ad's own pay
+    words beat it."""
+    amount = pay_amount(job.get("salary_min"), job.get("salary_max"), job.get("currency"), "year")
+    return f"Salary: {amount}" if amount else None
 
 
 def listing_text(job: Mapping[str, Any]) -> str:
