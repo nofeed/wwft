@@ -111,11 +111,11 @@ def no_packs(monkeypatch):
 def test_init_offers_to_install_a_chosen_market_that_is_missing(
     answers, resume_file, capsys, monkeypatch, no_packs
 ):
-    def add(kind, target):
+    def run(command):
         no_packs.append(dist("wwft-market-it", IT))
-        return 0, [target]
+        return 0
 
-    monkeypatch.setattr(plugins, "add", add)
+    monkeypatch.setattr(plugins, "run", run)
     answers(str(resume_file("minimal", "md")), "", "it", "y", *[""] * 17)
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
@@ -129,6 +129,35 @@ def test_init_installs_nothing_without_a_yes(answers, resume_file, capsys, monke
     answers(str(resume_file("minimal", "md")), "", "it", "", *[""] * 17)
     assert cli.main(["init"]) == 0
     assert "no market installed: wwft market add it" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("no_packs")
+def test_under_uv_init_prints_the_install_command_and_stops(
+    answers, resume_file, capsys, monkeypatch, uv_tool
+):
+    uv_tool.write_text('[tool]\nrequirements = [{ name = "wwft" }]\n')
+    monkeypatch.setattr(plugins, "run", lambda command: pytest.fail("installed under uv"))
+    answers(str(resume_file("minimal", "md")), "", "it", "y")
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["init"])
+    assert stopped.value.code == 0
+    out = capsys.readouterr().out
+    assert out.endswith(
+        "uv tool install --force wwft --with git+https://github.com/nofeed/wwft-market-it\n"
+        "Run it, then `wwft init` again.\n"
+    )
+    with open_store() as store:
+        assert not setup_complete(store.conn)
+
+
+@pytest.mark.usefixtures("no_packs")
+def test_under_uv_init_goes_on_when_the_receipt_cannot_be_rebuilt(answers, resume_file, capsys, uv_tool):
+    uv_tool.write_text("[tool]\nrequirements = [")
+    answers(str(resume_file("minimal", "md")), "", "it", "y", *[""] * 17)
+    assert cli.main(["init"]) == 0
+    out = capsys.readouterr().out
+    assert f"  can't rebuild the uv tool command: {uv_tool} records no [tool] requirements" in out
+    assert "Setup complete." in out
 
 
 def test_rerunning_init_keeps_current_values(answers, resume_file, capsys):

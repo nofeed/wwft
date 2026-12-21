@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from support.documents import write_docx, write_pdf
 
-from wwft import embeddings, esco
+from wwft import embeddings, esco, plugins
 from wwft.budget import Budget, RecordingClient
 from wwft.settings import Store, mark_setup_complete, open_store, set_setting
 
@@ -95,6 +95,14 @@ def offline_esco(monkeypatch: pytest.MonkeyPatch) -> str:
     address = "http://127.0.0.1:9/esco/api"
     monkeypatch.setattr(esco, "API", address)
     return address
+
+
+@pytest.fixture
+def uv_tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """wwft as a `uv tool install`: the receipt uv keeps at the environment's root, for a test to write."""
+    receipt = tmp_path / "uv-receipt.toml"
+    monkeypatch.setattr(plugins, "RECEIPT", receipt)
+    return receipt
 
 
 @pytest.fixture

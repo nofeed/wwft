@@ -22,7 +22,7 @@ from wwft.onboarding import (
     import_resume,
     work_rights_from_locations,
 )
-from wwft.packs import RoleFamily, all_families, installed_ids
+from wwft.packs import PackError, RoleFamily, all_families, installed_ids
 from wwft.resume import ResumeError
 from wwft.server import build_server
 from wwft.settings import (
@@ -103,7 +103,14 @@ def _offer_install(chosen: list[str]) -> None:
             continue
         print(t("cli.market_missing", "The {market} market pack is not installed.", market=market))
         if _ask(f"Install it now (wwft market add {market})? [y/N]: ").lower() in ("y", "yes"):
-            _add(markets.MARKETS, market)
+            try:
+                plugins.add(markets.MARKETS, market)
+            except PackError as exc:
+                print(f"  {exc}")
+                continue
+            if plugins.RECEIPT.is_file():
+                print(t("cli.init_again", "Run it, then `wwft init` again."))
+                raise SystemExit(0)
 
 
 def _ask_blacklist(store: Store) -> None:
@@ -212,20 +219,6 @@ def _print_change(change: Change) -> None:
         print(t("cli.retagged", "  {count} stored jobs now {mode}", count=count, mode=mode))
 
 
-def _add(kind: plugins.Kind, target: str) -> int:
-    """Install one package and say which ids it added."""
-    code, added = plugins.add(kind, target)
-    if code != 0:
-        return code
-    if not added:
-        line = "installed, but it registers no new {group} entry: not a wwft {noun}, or not a newer one"
-        print(t("cli.plugin_none", line, group=kind.group, noun=kind.noun))
-        return code
-    line = "{noun}s added: {ids}. {enable}; restart a running wwft server to see them."
-    print(t("cli.plugin_added", line, noun=kind.noun, ids=", ".join(added), enable=kind.enable))
-    return code
-
-
 def _print_installed(found: dict[str, list[dict[str, Any]]], what: Callable[[dict[str, Any]], str]) -> None:
     for item in found["installed"]:
         state = ("  active" if item["active"] else "  installed") if "active" in item else ""
@@ -240,7 +233,7 @@ def market(store: Store, args: argparse.Namespace) -> int:
         _print_installed(found, lambda pack: f"{pack['name']} ({pack['country']})")
         return 0
     if args.action == "add":
-        return _add(markets.MARKETS, args.repository)
+        return plugins.add(markets.MARKETS, args.repository)
     return markets.remove(store.conn, args.id)
 
 
@@ -249,7 +242,7 @@ def source(args: argparse.Namespace) -> int:
         _print_installed(packages.list_installed(), lambda s: f"{s['name']}  {s['origin']} {s['version']}")
         return 0
     if args.action == "add":
-        return _add(packages.SOURCES, args.repository)
+        return plugins.add(packages.SOURCES, args.repository)
     return packages.remove(args.id)
 
 
