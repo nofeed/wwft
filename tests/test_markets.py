@@ -345,6 +345,14 @@ def test_cli_market_list(capsys, monkeypatch):
     assert lines[3:] == ["more plugins: https://github.com/nofeed/wwft#known-plugins"]
 
 
+def test_cli_market_list_ends_with_the_plugins_link_when_nothing_is_left_to_add(capsys, monkeypatch):
+    monkeypatch.setattr(markets, "MARKETS", replace(markets.MARKETS, official={}))
+    assert cli.main(["market", "list"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1:] == [
+        "more plugins: https://github.com/nofeed/wwft#known-plugins"
+    ]
+
+
 async def test_list_and_set_markets_from_the_chat_even_before_setup():
     async with Client(build_server()) as client:
         error, body = await call(client, "set_markets", {"markets": ["it", "it"]})
@@ -457,7 +465,12 @@ def test_cli_source_list(capsys, monkeypatch):
         source_packages,
         "SOURCES",
         replace(
-            source_packages.SOURCES, official={"fake": "https://x.example/f", "de": "https://x.example/d"}
+            source_packages.SOURCES,
+            official={
+                "fake": "https://x.example/f",
+                "de": "https://x.example/d",
+                "en": "https://x.example/e",
+            },
         ),
     )
     register_sources(monkeypatch, ("fake", "support.fake_source:FakeSource"), ("zz", "no_such_module:Source"))
@@ -466,5 +479,6 @@ def test_cli_source_list(capsys, monkeypatch):
         "fake  Fake jobs  third-party unknown",
         "no_such_module:Source  broken: No module named 'no_such_module'",
         "de  not installed: wwft source add de",
+        "en  not installed: wwft source add en",
         "more plugins: https://github.com/nofeed/wwft#known-plugins",
     ]

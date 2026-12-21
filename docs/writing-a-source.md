@@ -1,7 +1,7 @@
 # Writing a source
 
 wwft only uses sources whose terms allow this kind of access. No scraping of sites that forbid it
-(LinkedIn, Indeed, Glassdoor and the like). A source must include:
+(LinkedIn, Indeed, Glassdoor and the like). A pull request that adds a source must include:
 
 - **The terms.** A link to the source's API or usage terms (`terms_url`, https).
 - **Legality.** One of `official_api`, `public_feed` or `permitted_by_terms` (`legality`; scraping is
