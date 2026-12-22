@@ -2165,7 +2165,7 @@ dev = [
 [[package]]
 name = "wwft-market-it"
 version = "0.1.1"
-source = { git = "https://github.com/nofeed/wwft-market-it?branch=fix%2Fcore-rule-words#3cecac12d6b238ba89af15d2d3b3f8792c1f20d8" }
+source = { git = "https://github.com/nofeed/wwft-market-it?branch=fix%2Fcore-rule-words#f0e3ed6c1371adfe776045f716ad1a66d205aaab" }
 dependencies = [
     { name = "wwft" },
 ]

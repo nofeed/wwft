@@ -3,14 +3,20 @@
 import re
 from collections.abc import Iterator
 from functools import cache
-from itertools import islice
+from itertools import chain, islice
 from typing import Literal, NamedTuple, get_args
 
 from wwft.extraction.models import Contract, ContractType, Stated, WorkingTime
 from wwft.extraction.profile import CONFIDENCE
 from wwft.extraction.salary import parse_number
-from wwft.extraction.vocabulary import CLAUSE_END, any_of, clause_bounds, negator_before, vocabulary
-from wwft.packs import installed_packs
+from wwft.extraction.vocabulary import (
+    CLAUSE_END,
+    any_of,
+    clause_bounds,
+    negator_before,
+    vocabulary,
+    words_between,
+)
 
 type AgencyTerm = Literal["fixed", "open_ended"]
 _CORE: dict[ContractType, str] = {
@@ -53,6 +59,7 @@ _CONVERSION = (
 _ALTERNATIVES = ("or", "oder")
 _START, _END = r"(?<![\w-])", r"(?![\w-])"
 MAX_WEEKLY_HOURS = 60
+RENEWAL_REACH = 6  # permanent wording this many words after a renewal makes it a conversion
 MENTIONS_PER_PATTERN = 20  # bounds the pairwise checks on a hostile listing
 
 
@@ -108,7 +115,7 @@ def _patterns() -> _Patterns:
         alternative_before=re.compile(rf"(?:{alternatives})\s+$", re.IGNORECASE),
         alternative_after=re.compile(rf"^\s+(?:{alternatives}|disclosure)", re.IGNORECASE),
         conversion=_compiled(_CONVERSION, words.conversion),
-        renewal=_compiled("", [word for pack in installed_packs() for word in pack.renewal_words]),
+        renewal=_compiled("", found.renewal),
         permanent=next(kind.pattern for kind in kinds if kind.kind == "permanent"),
         working={
             "full_time": _compiled(_WORKING["full_time"], words.full_time),
@@ -128,19 +135,20 @@ class _Found(NamedTuple):
     end: int
 
 
-def _conversions(text: str) -> Iterator[re.Match[str]]:
-    """Each conversion wording, and each unnegated renewal with permanent wording after it in its clause."""
+def _renewals(text: str) -> Iterator[re.Match[str]]:
+    """Each renewal with permanent wording at most RENEWAL_REACH words after it in its clause."""
     patterns = _patterns()
-    yield from islice(patterns.conversion.finditer(text), MENTIONS_PER_PATTERN)
     for match in islice(patterns.renewal.finditer(text), MENTIONS_PER_PATTERN):
         right = clause_bounds(text, match.start(), match.end(), CLAUSE_END)[1]
-        if patterns.permanent.search(text, match.end(), right) and not negator_before(text, match.start()):
+        permanent = patterns.permanent.search(text, match.end(), right)
+        if permanent and words_between(text, match.end(), permanent.start()) <= RENEWAL_REACH:
             yield match
 
 
 def _without_conversions(text: str) -> str:
-    """The text with each conversion clause blanked: "finalizzato all'assunzione a tempo indeterminato"."""
-    for match in _conversions(text):
+    """The text with each conversion clause blanked, a negated renewal's too: "finalizzato all'assunzione a
+    tempo indeterminato", "senza rinnovo a tempo indeterminato"."""
+    for match in chain(islice(_patterns().conversion.finditer(text), MENTIONS_PER_PATTERN), _renewals(text)):
         right = clause_bounds(text, match.start(), match.end(), CLAUSE_END)[1]
         text = text[: match.start()] + " " * (right - match.start()) + text[right:]
     return text
@@ -265,5 +273,6 @@ def hours_per_week(text: str) -> Stated[float] | None:
 
 def conversion_prospect(text: str) -> Stated[bool] | None:
     """A stated path to a longer or direct contract: "finalità assuntiva", "possibilità di trasformazione"."""
-    match = next(_conversions(text), None)
+    renewals = (m for m in _renewals(text) if not negator_before(text, m.start()))
+    match = _patterns().conversion.search(text) or next(renewals, None)
     return Stated(value=True, quote=match[0], confidence=CONFIDENCE) if match else None

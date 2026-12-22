@@ -5,17 +5,23 @@ import re
 import sqlite3
 from collections.abc import Callable
 from datetime import date
-from functools import cache
 from itertools import pairwise
-from typing import Any, NamedTuple
+from typing import Any
 
 from wwft.claims import LINE_BREAK_HYPHEN, normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
 from wwft.eligibility import split_zone
-from wwft.extraction.vocabulary import SENTENCE_END, any_of, any_spelling, negator_before, vocabulary
+from wwft.extraction.vocabulary import (
+    SENTENCE_END,
+    any_of,
+    any_spelling,
+    negator_before,
+    vocabulary,
+    words_between,
+)
 from wwft.messages import Message, t
-from wwft.packs import MarketPack, WorkModePhrases, installed_packs
+from wwft.packs import MarketPack, WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode, source_name
 
 _SPLIT = re.compile(r"[,(/]")
@@ -41,7 +47,9 @@ def phrase_work_mode(title: str, description: str, phrases: WorkModePhrases) -> 
     phrase ("5 giorni su 5" is remote). A sentence offering home, office or hybrid work as a choice is remote.
     """
     # A phrase across a line break ("smart\nworking") stays one sentence; every other line break ends one.
-    wrapped = re.compile(any_spelling(phrases.remote + phrases.hybrid + phrases.partial_remote), re.I)
+    wrapped = re.compile(
+        any_spelling(phrases.remote + phrases.hybrid + phrases.partial_remote + phrases.day_words), re.I
+    )
     text = LINE_BREAK_HYPHEN.sub(r"\1\2", f"{title}\n{description}")
     text = wrapped.sub(lambda m: " ".join(m.group().split()), text)
     found = [_sentence_modes(normalize(sentence), phrases) for sentence in SENTENCE_END.split(text)]
@@ -69,70 +77,56 @@ def _shares(phrases: WorkModePhrases) -> re.Pattern[str]:
     )
 
 
-class _ChoiceWords(NamedTuple):
-    home: list[str]
-    office: list[str]
-    joined: re.Pattern[str]  # a gap between two options of a list: after a comma or an "or" word
-    alternative: re.Pattern[str]
+def _said(haystack: str, phrases: list[str]) -> list[Span]:
+    return [s for s in _spans(haystack, phrases) if not negator_before(haystack, s[0])]
 
 
-@cache
-def _choice_words() -> _ChoiceWords:
-    packs = installed_packs()
-    alternatives = any_of(map(normalize, vocabulary().contract.alternatives))
-    return _ChoiceWords(
-        home=[w for pack in packs for w in pack.home_words],
-        office=[w for pack in packs for w in pack.office_words],
-        joined=re.compile(rf"\s*(?:,|(?:{alternatives})(?!\w))"),
-        alternative=re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)"),
-    )
-
-
-def _choice(haystack: str, said: list[Span], phrases: WorkModePhrases, shares: re.Pattern[str]) -> list[Span]:
-    """The home or remote option of a choice the sentence lists: a home or remote option, an office one and a
-    hybrid one, with no share between, the last joined by an "or" word ("da casa, in ufficio o ibrido")."""
-    words = _choice_words()
+def _choice(haystack: str, said: list[Span], shares: list[Span], phrases: WorkModePhrases) -> list[Span]:
+    """The home or remote option of a choice the sentence lists: an unnegated home or remote option, an office
+    one and a hybrid one that does not lead, the last joined by an "or" word ("da casa, in ufficio o ibrido"),
+    with no share inside the list or near its hybrid option."""
+    words = vocabulary()
+    alternatives = any_of(map(normalize, words.contract.alternatives))
     options = sorted(
-        [(span, "home") for span in said + _spans(haystack, words.home)]
+        [(span, "home") for span in said + _said(haystack, words.home)]
         + [(span, "office") for span in _spans(haystack, words.office)]
         + [(span, "hybrid") for span in _spans(haystack, phrases.hybrid)]
     )
     for trio in zip(options, options[1:], options[2:], strict=False):
         spans = [span for span, _ in trio]
         listed = all(
-            words.joined.match(haystack, one[1], other[0])
+            re.match(rf"\s*(?:,|(?:{alternatives})(?!\w))", haystack[one[1] : other[0]])
             and _near(haystack, one, other)
-            and not shares.search(haystack, one[1], other[0])
             for one, other in pairwise(spans)
         )
-        joined = words.alternative.search(haystack, spans[1][1], spans[2][0])
-        if {kind for _, kind in trio} == {"home", "office", "hybrid"} and listed and joined:
-            return [next(span for span, kind in trio if kind == "home")]
+        joined = re.search(rf"(?<!\w)(?:{alternatives})(?!\w)", haystack[spans[1][1] : spans[2][0]])
+        kinds = [kind for _, kind in trio]
+        if set(kinds) != {"home", "office", "hybrid"} or kinds[0] == "hybrid" or not (listed and joined):
+            continue
+        hybrid = spans[kinds.index("hybrid")]
+        if not any(
+            spans[0][0] <= share[0] < spans[2][1] or _near(haystack, share, hybrid) for share in shares
+        ):
+            return [spans[kinds.index("home")]]
     return []
 
 
 def _sentence_modes(haystack: str, phrases: WorkModePhrases) -> tuple[list[Span], list[Span]]:
     """The remote and the hybrid wording one sentence states; a choice of all three modes is remote."""
-    said = [
-        s
-        for s in _spans(haystack, phrases.remote + phrases.partial_remote)
-        if not negator_before(haystack, s[0])
-    ]
-    shares = _shares(phrases)
-    if chosen := _choice(haystack, said, phrases, shares):
+    said = _said(haystack, phrases.remote + phrases.partial_remote)
+    shares = [(m.start(), m.end(), m.group()) for m in _shares(phrases).finditer(haystack)]
+    if chosen := _choice(haystack, said, shares, phrases):
         return said + chosen, []
     partial = [s for s in said if s[2] in phrases.partial_remote]
     hybrid = _spans(haystack, phrases.hybrid) + [
-        (m.start(), m.end(), m.group())
-        for m in shares.finditer(haystack)
-        if any(_near(haystack, (m.start(), m.end(), ""), word) for word in partial)
+        share for share in shares if any(_near(haystack, share, word) for word in partial)
     ]
     return said, [h for h in hybrid if not any(r[0] <= h[0] and h[1] <= r[1] for r in said)]
 
 
 def _near(haystack: str, one: Span, other: Span) -> bool:
     first, second = sorted((one, other))
-    return len(re.findall(r"\w+", haystack[first[1] : second[0]])) <= _NEAR
+    return words_between(haystack, first[1], second[0]) <= _NEAR
 
 
 def tag_work_mode(job: Job, phrases: WorkModePhrases) -> Job:

@@ -47,6 +47,7 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - A sentence offering home, office or hybrid work as alternatives reads as remote.
 - An agency post that hires for the agency itself, with no client cue, names the agency as the
   employer.
+- Stored jobs pick up the new work-mode and contract readings when their source is fetched again.
 
 ### Removed
 
