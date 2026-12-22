@@ -2159,13 +2159,13 @@ dev = [
     { name = "respx", specifier = ">=0.23.1" },
     { name = "ruff", specifier = ">=0.17.6" },
     { name = "wwft", extras = ["embeddings"] },
-    { name = "wwft-market-it", git = "https://github.com/nofeed/wwft-market-it?tag=v0.1.0" },
+    { name = "wwft-market-it", git = "https://github.com/nofeed/wwft-market-it?branch=fix%2Fcore-rule-words" },
 ]
 
 [[package]]
 name = "wwft-market-it"
-version = "0.1.0"
-source = { git = "https://github.com/nofeed/wwft-market-it?tag=v0.1.0#0eb823a6a2add5552ec2d59e1a14fc31c94b12e4" }
+version = "0.1.1"
+source = { git = "https://github.com/nofeed/wwft-market-it?branch=fix%2Fcore-rule-words#3cecac12d6b238ba89af15d2d3b3f8792c1f20d8" }
 dependencies = [
     { name = "wwft" },
 ]

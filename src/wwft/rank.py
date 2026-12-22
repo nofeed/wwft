@@ -20,7 +20,7 @@ IMPLIED_LANGUAGE_FIT = 0.25  # likely required, not stated: below neutral, above
 EARTH_KM = 6371.0
 ACCEPTED_WORK_MODES = {"onsite": {"onsite", "hybrid"}, "remote": {"remote"}, "hybrid": {"hybrid", "remote"}}
 # Work modes read from the ad's wording that the labelled set measures (pass bar 11); tests check the report.
-MEASURED_WORK_MODES = frozenset({"remote"})
+MEASURED_WORK_MODES = frozenset({"hybrid", "remote"})
 
 
 @dataclass(frozen=True)

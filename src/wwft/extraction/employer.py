@@ -51,6 +51,7 @@ CONFIDENCE = 0.85
 
 class _PackWords(NamedTuple):
     phrases: re.Pattern[str]
+    own_hiring: re.Pattern[str]
     agency_name: re.Pattern[str]
     # Agency names as words, and the words that may follow one: a branch, or a name naming no other company.
     names: list[list[str]]
@@ -72,6 +73,9 @@ def _pack_words() -> _PackWords:
     words = vocabulary().agency
     return _PackWords(
         phrases=re.compile(whole(any_of(phrases)), re.IGNORECASE),
+        own_hiring=re.compile(
+            whole(any_of(w for pack in packs for w in pack.own_hiring_phrases)), re.IGNORECASE
+        ),
         agency_name=re.compile(
             rf"{_AGENCY_NAME}|{any_of(w for pack in packs for w in pack.agency_name_words)}", re.IGNORECASE
         ),
@@ -125,12 +129,17 @@ def is_agency_post(text: str, company: str | None) -> bool:
     )
 
 
+def _client_cues(text: str) -> list[re.Match[str]]:
+    """The first mention of a client by each client cue: "per conto di", "azienda cliente"."""
+    patterns = (_CLIENT_PHRASES, _pack_words().phrases, _CLIENT_MENTIONS, _ON_BEHALF_CUE)
+    return [found for pattern in patterns if (found := pattern.search(text))]
+
+
 def client_description(title: str, description: str, company: str) -> frozenset[str]:
     """The words describing an agency's unnamed client, from the first client cue to its sentence's end,
     minus client words ("importante azienda cliente"), recruiting verbs, function words, agency and title."""
     known = _pack_words()
-    patterns = (_CLIENT_PHRASES, known.phrases, _CLIENT_MENTIONS, _ON_BEHALF_CUE)
-    cues = [found for pattern in patterns if (found := pattern.search(description))]
+    cues = _client_cues(description)
     if not cues:
         return frozenset()
     cue = min(cues, key=lambda found: found.start())
@@ -153,11 +162,13 @@ def company_of(text: str, company: str | None) -> str | None:
 
 
 def employer_and_agency(text: str, company: str | None) -> tuple[Stated[str] | None, Stated[str] | None]:
-    """(employer, agency): an agency's post names the agency, and the employer only if the text does."""
+    """(employer, agency): an agency's post names the agency, and the employer only if the text does. An
+    agency hiring for itself, with no client cue, is the employer."""
     name = company_of(text, company)
     if not name:
         return None, None
-    if not is_agency_post(text, name):
+    hires_itself = _pack_words().own_hiring.search(text) and not _client_cues(text)
+    if not is_agency_post(text, name) or hires_itself:
         return Stated(value=name, quote=name, confidence=CONFIDENCE), None
     agency = Stated(value=name, quote=name, confidence=CONFIDENCE)
     client = next(_named_clients(text), None)

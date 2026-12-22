@@ -281,6 +281,12 @@ def test_work_mode_only_from_explicit_wording(text, mode, evidence):
         ("Non serve esperienza pregressa nel settore: smart working", "remote"),
         ("Ibrido", "hybrid"),
         ("Orario: lavoro in sede", "unknown"),
+        ("Smart working una volta al mese", "hybrid"),
+        # A choice of home, office and hybrid, the last joined by an "or" word, is remote.
+        ("Scegli se lavorare in sede, da casa oppure in forma ibrida", "remote"),
+        ("Ibrido: 3 giorni da casa o in ufficio", "hybrid"),
+        ("Da casa o in ufficio", "unknown"),
+        ("Da casa, in ufficio e in modalità ibrida", "hybrid"),
     ],
 )
 def test_a_remote_word_is_hybrid_with_a_share_near_it(text, mode):

@@ -20,7 +20,7 @@ Check = Callable[[dict[str, Any], list[Message]], Message | None]
 # Values the labelled set measures (pass bar 11 for contracts, T10 for levels);
 # tests/test_extraction_labelled.py fails when these differ from the report's measured values.
 MEASURED_CONTRACT_TYPES = frozenset(
-    {"fixed_term", "apprenticeship", "internship", "freelance_vat", "seasonal", "employee"}
+    {"permanent", "fixed_term", "apprenticeship", "internship", "freelance_vat", "seasonal", "employee"}
 )
 MEASURED_SENIORITY = frozenset({"intern", "entry", "junior", "senior", "lead", "director", "executive"})
 

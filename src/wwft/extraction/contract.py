@@ -1,6 +1,7 @@
 """What a listing says about the contract: its types, working time, weekly hours and a later conversion."""
 
 import re
+from collections.abc import Iterator
 from functools import cache
 from itertools import islice
 from typing import Literal, NamedTuple, get_args
@@ -9,6 +10,7 @@ from wwft.extraction.models import Contract, ContractType, Stated, WorkingTime
 from wwft.extraction.profile import CONFIDENCE
 from wwft.extraction.salary import parse_number
 from wwft.extraction.vocabulary import CLAUSE_END, any_of, clause_bounds, negator_before, vocabulary
+from wwft.packs import installed_packs
 
 type AgencyTerm = Literal["fixed", "open_ended"]
 _CORE: dict[ContractType, str] = {
@@ -74,6 +76,8 @@ class _Patterns(NamedTuple):
     alternative_before: re.Pattern[str]
     alternative_after: re.Pattern[str]
     conversion: re.Pattern[str]
+    renewal: re.Pattern[str]
+    permanent: re.Pattern[str]
     working: dict[WorkingTime, re.Pattern[str]]
     hours: re.Pattern[str]
 
@@ -104,6 +108,8 @@ def _patterns() -> _Patterns:
         alternative_before=re.compile(rf"(?:{alternatives})\s+$", re.IGNORECASE),
         alternative_after=re.compile(rf"^\s+(?:{alternatives}|disclosure)", re.IGNORECASE),
         conversion=_compiled(_CONVERSION, words.conversion),
+        renewal=_compiled("", [word for pack in installed_packs() for word in pack.renewal_words]),
+        permanent=next(kind.pattern for kind in kinds if kind.kind == "permanent"),
         working={
             "full_time": _compiled(_WORKING["full_time"], words.full_time),
             "part_time": _compiled(_WORKING["part_time"], words.part_time),
@@ -122,9 +128,19 @@ class _Found(NamedTuple):
     end: int
 
 
+def _conversions(text: str) -> Iterator[re.Match[str]]:
+    """Each conversion wording, and each unnegated renewal with permanent wording after it in its clause."""
+    patterns = _patterns()
+    yield from islice(patterns.conversion.finditer(text), MENTIONS_PER_PATTERN)
+    for match in islice(patterns.renewal.finditer(text), MENTIONS_PER_PATTERN):
+        right = clause_bounds(text, match.start(), match.end(), CLAUSE_END)[1]
+        if patterns.permanent.search(text, match.end(), right) and not negator_before(text, match.start()):
+            yield match
+
+
 def _without_conversions(text: str) -> str:
     """The text with each conversion clause blanked: "finalizzato all'assunzione a tempo indeterminato"."""
-    for match in islice(_patterns().conversion.finditer(text), MENTIONS_PER_PATTERN):
+    for match in _conversions(text):
         right = clause_bounds(text, match.start(), match.end(), CLAUSE_END)[1]
         text = text[: match.start()] + " " * (right - match.start()) + text[right:]
     return text
@@ -249,5 +265,5 @@ def hours_per_week(text: str) -> Stated[float] | None:
 
 def conversion_prospect(text: str) -> Stated[bool] | None:
     """A stated path to a longer or direct contract: "finalità assuntiva", "possibilità di trasformazione"."""
-    match = _patterns().conversion.search(text)
+    match = next(_conversions(text), None)
     return Stated(value=True, quote=match[0], confidence=CONFIDENCE) if match else None

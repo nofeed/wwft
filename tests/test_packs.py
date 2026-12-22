@@ -255,10 +255,10 @@ def test_a_plugin_must_return_the_pack_it_registers(monkeypatch):
 @pytest.mark.parametrize(
     ("api", "why"),
     [
-        (">=2.0,<3", "needs market API >=2.0,<3, wwft has 1.0; update wwft"),
-        ("~=1.5", "needs market API ~=1.5, wwft has 1.0; update wwft"),
-        ("<1.0", "needs market API <1.0, wwft has 1.0; update the pack"),
-        ("==0.*", "needs market API ==0.*, wwft has 1.0; update the pack"),
+        (">=2.0,<3", "needs market API >=2.0,<3, wwft has 1.1; update wwft"),
+        ("~=1.5", "needs market API ~=1.5, wwft has 1.1; update wwft"),
+        ("<1.0", "needs market API <1.0, wwft has 1.1; update the pack"),
+        ("==0.*", "needs market API ==0.*, wwft has 1.1; update the pack"),
         (None, "declares no valid market API range; update the pack"),
         ("one", "declares no valid market API range; update the pack"),
     ],
