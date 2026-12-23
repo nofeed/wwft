@@ -1,10 +1,12 @@
 """Jooble REST API: one live query per search, one key per country domain."""
 
+from wwft.extraction.models import Salary
 from wwft.extraction.salary import salary
 from wwft.sources import (
     Country,
     Job,
     NormaliseContext,
+    PayPeriod,
     RawJob,
     SearchQuery,
     SourceAdapter,
@@ -52,8 +54,7 @@ class Jooble(SourceAdapter):
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         # A pointer: the API snippet is a summary, so no ad text is kept (details come from an ATS copy).
-        # Pay is a string with no unit ("30.000 € - 40.000 €"): stored with its period unknown.
-        pay, _ = salary(f"Salary: {raw.get('salary') or ''}", None, set())
+        pay, period = _pay(raw.get("salary") or "")
         low, high, currency = (pay.min, pay.max, pay.currency or ctx.currency) if pay else (None, None, None)
         return Job(
             source=self.info.id,
@@ -66,8 +67,19 @@ class Jooble(SourceAdapter):
             salary_min=low,
             salary_max=high,
             currency=currency,
-            pay_period="unknown",
+            pay_period=period,
             employment_type=raw.get("type") or None,
             posted_at=day_of(raw.get("updated")),
             raw=raw,
         )
+
+
+def _pay(text: str) -> tuple[Salary | None, PayPeriod]:
+    """A figure with no stated unit ("30.000 € - 40.000 €") is doubtful: kept, its period unknown. A stated
+    one keeps its period. Like Lever, net, fee, hourly or daily pay is dropped."""
+    pay, _ = salary(f"Salary: {text}", None, set())
+    if pay is None or pay.pay_basis not in (None, "employee_gross"):
+        return None, "unknown"
+    if pay.doubtful or pay.period not in ("year", "month"):
+        return pay, "unknown"
+    return pay, pay.period
