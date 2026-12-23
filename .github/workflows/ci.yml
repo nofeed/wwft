@@ -26,7 +26,8 @@ jobs:
       - name: pip-audit (dependency vulnerability scan)
         run: |
           uv export --frozen --no-emit-project --no-emit-package wwft-market-it -o requirements.txt  # our own pack, from git: no hash to audit
-          uvx pip-audit==2.10.1 -r requirements.txt --disable-pip --require-hashes
+          # CVE-2026-137940: pillow (via the optional embeddings extra), no fixed release yet; drop when Dependabot bumps pillow
+          uvx pip-audit==2.10.1 -r requirements.txt --disable-pip --require-hashes --ignore-vuln CVE-2026-137940
       - name: Build sdist and wheel
         run: uv build
 
