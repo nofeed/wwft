@@ -55,6 +55,7 @@ async def test_adzuna(source_client):
     assert first.description == ""  # a pointer: the API snippet is not kept
     assert str(first.url).startswith("https://www.adzuna.it/")
     assert (first.salary_min, first.currency, first.posted_at) == (50000, "EUR", date(2026, 11, 20))
+    assert first.pay_period == "unknown"
     assert jobs[1].currency is None
 
 
@@ -116,7 +117,8 @@ async def test_jooble_sends_one_request_and_keeps_pointers(source_client):
         "-4410000000000000001", "Sviluppatore Backend Python", "Esempio Software S.r.l.", "Milano, Lombardia",
         "IT",
     )  # fmt: skip
-    assert (found.description, found.salary_min, found.currency) == ("", None, None)
+    assert (found.description, found.salary_min, found.salary_max) == ("", 35000, 45000)
+    assert (found.currency, found.pay_period, bare.salary_min) == ("EUR", "unknown", None)
     assert (found.employment_type, found.posted_at) == ("Tempo pieno", date(2026, 12, 15))
     assert str(found.url) == "https://it.jooble.org/desc/-4410000000000000001"
     assert (bare.company, bare.employment_type) == (None, None)
@@ -349,7 +351,7 @@ async def test_adzuna_drops_a_predicted_salary_given_as_a_number(source_client):
 
 
 @respx.mock
-async def test_lever_keeps_only_yearly_pay(source_client):
+async def test_lever_keeps_yearly_and_monthly_pay_with_their_period(source_client):
     posting = fixture("lever_prima.json")[0]
     hourly = posting | {
         "id": "h1",
@@ -360,9 +362,9 @@ async def test_lever_keeps_only_yearly_pay(source_client):
     yearly, by_hour, by_month = await _search(
         source_client, Lever, SearchQuery(company=PRIMA.model_copy(update={"region": "eu"}))
     )
-    assert (yearly.salary_min, yearly.currency) == (55000, "EUR")
+    assert (yearly.salary_min, yearly.currency, yearly.pay_period) == (55000, "EUR", "year")
     assert (by_hour.salary_min, by_hour.salary_max, by_hour.currency) == (None, None, None)
-    assert (by_month.salary_min, by_month.currency) == (None, None)
+    assert (by_month.salary_min, by_month.currency, by_month.pay_period) == (30, "EUR", "month")
 
 
 @respx.mock

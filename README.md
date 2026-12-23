@@ -203,10 +203,13 @@ after a negation ("non è previsto lo smart working") it says nothing. When an a
 ("ibrida, 2 giorni da remoto"), unless the hybrid words are part of a remote phrase ("5 giorni su 5").
 Changing `work_mode.phrases`
 re-tags the jobs already stored and says how many changed. Salaries are only ever the ones the ad
-states, yearly: Adzuna's own salary estimates and hourly or monthly ranges are dropped.
+states, with their period: yearly or monthly from Lever, unknown from Adzuna and Jooble. Pay with an
+unknown period is shown as "unit not stated" and never compared with your floor. Adzuna's own salary
+estimates and hourly ranges are dropped.
 
 When several sources list the same job, each listing keeps its own values and the job takes, field by
 field, the first one stated: the employer's own board (Lever today) first, then the oldest listing.
+Pay, its currency and period come together from one listing.
 If two listings state different work modes, salaries or contract types, the job is flagged "sources
 disagree" until they agree again, and `get_job` shows each source's values. "Milano" and "Milano,
 Lombardia" are one place.

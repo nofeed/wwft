@@ -25,7 +25,7 @@ PROFILE = {
     "sources.adzuna.app_id": "test-id",
     "sources.adzuna.app_key": "test-key",
 }
-STATED_PAY = re.compile(r"(?:\d+|\?)-(\d+) EUR")
+STATED_PAY = re.compile(r"(?:\d+|\?)-(\d+) EUR per year")
 
 
 def _watched_board(routes: dict[str, respx.Route]) -> None:

@@ -46,11 +46,11 @@ def _floor_above(conn: sqlite3.Connection) -> tuple[dict[str, Any], list[int]] |
     if not floor:
         return None
     since = (datetime.now(UTC) - FLOOR_WINDOW).isoformat()
-    # TODO(lane B): the jobs table has no pay period, so "the same basis" is only checked as the currency.
     jobs = conn.execute(
         "SELECT j.id, coalesce(j.salary_max, j.salary_min) AS pay FROM feedback f "
         "JOIN jobs j ON j.id = f.job_id WHERE f.reasons LIKE '%\"salary_too_low\"%' AND f.created_at >= ? "
-        "AND j.currency = ? AND pay >= ? GROUP BY j.id ORDER BY max(f.id) DESC LIMIT ?",
+        "AND j.currency = ? AND j.pay_period = 'year' AND pay >= ? "
+        "GROUP BY j.id ORDER BY max(f.id) DESC LIMIT ?",
         (since, floor["currency"], floor["amount"], REFUSALS_FOR_A_FLOOR),
     ).fetchall()
     if len(jobs) < REFUSALS_FOR_A_FLOOR:

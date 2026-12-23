@@ -1,5 +1,6 @@
 """Jooble REST API: one live query per search, one key per country domain."""
 
+from wwft.extraction.salary import salary
 from wwft.sources import (
     Country,
     Job,
@@ -51,7 +52,9 @@ class Jooble(SourceAdapter):
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         # A pointer: the API snippet is a summary, so no ad text is kept (details come from an ATS copy).
-        # Pay is a string with no unit ("30.000 € - 40.000 €"): left in raw, not read as yearly pay.
+        # Pay is a string with no unit ("30.000 € - 40.000 €"): stored with its period unknown.
+        pay, _ = salary(f"Salary: {raw.get('salary') or ''}", None, set())
+        low, high, currency = (pay.min, pay.max, pay.currency or ctx.currency) if pay else (None, None, None)
         return Job(
             source=self.info.id,
             source_id=str(raw["id"]),
@@ -60,6 +63,10 @@ class Jooble(SourceAdapter):
             company=raw.get("company") or None,
             location=raw.get("location") or None,
             country=(ctx.country or "").upper() or None,
+            salary_min=low,
+            salary_max=high,
+            currency=currency,
+            pay_period="unknown",
             employment_type=raw.get("type") or None,
             posted_at=day_of(raw.get("updated")),
             raw=raw,

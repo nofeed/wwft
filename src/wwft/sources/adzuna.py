@@ -98,6 +98,7 @@ class Adzuna(SourceAdapter):
             salary_min=salary_min,
             salary_max=salary_max,
             currency=ctx.currency if salary_min or salary_max else None,
+            pay_period="unknown",
             employment_type=raw.get("contract_time"),
             posted_at=day_of(raw.get("created")),
             raw=raw,

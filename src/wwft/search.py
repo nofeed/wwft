@@ -59,6 +59,7 @@ from wwft.settings import (
     work_mode_phrases,
 )
 from wwft.sources import (
+    PERIOD_WORDS,
     REMOTE_SCOPE,
     SOURCE_ERRORS,
     Filter,
@@ -555,14 +556,18 @@ def _row(job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInf
     if not job["description"]:  # checked here, where the source's name is known
         flags = [Message.of("job.ad_text_unavailable", AD_TEXT_UNAVAILABLE, source=source), *flags]
     salary = None
-    if job["salary_min"] or job["salary_max"]:
-        low, high = (f"{amount:.0f}" if amount else "?" for amount in (job["salary_min"], job["salary_max"]))
-        salary = f"{low}-{high} {job['currency'] or ''}".strip()
-        if not job["description"]:
+    pay = (job["salary_min"], job["salary_max"])
+    if any(pay):
+        low, high = (f"{amount:.0f}" if amount else "?" for amount in pay)
+        period = PERIOD_WORDS.get(job["pay_period"])
+        salary = " ".join(filter(None, (f"{low}-{high}", job["currency"], period)))
+        if period is None:
+            paying = tuple(job[name] for name in jobs.PAY)
+            paid = (i["source"] for i in job["listings"] if tuple(map(i["fields"].get, jobs.PAY)) == paying)
             salary = t(
                 "search.pay_unchecked",
                 "Pay on {source}: {low} - {high} (unit not stated, open the ad to check)",
-                source=source,
+                source=", ".join(dict.fromkeys(source_name(name, sources) for name in paid)),
                 low=low,
                 high=high,
             )

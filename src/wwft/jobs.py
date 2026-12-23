@@ -25,11 +25,9 @@ from wwft.packs import MarketPack, WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode, source_name
 
 _SPLIT = re.compile(r"[,(/]")
-# Each listing's own values; the job's are recomputed from them on every save.
-MERGED = (
-    "location", "country", "remote", "hiring_region", "stated_zone", "salary_min", "salary_max",
-    "currency", "employment_type", "description",
-)  # fmt: skip
+# Each listing's own values; the job's are recomputed from them on every save, PAY all from one listing.
+MERGED = ("location", "country", "remote", "hiring_region", "stated_zone", "employment_type", "description")
+PAY = ("salary_min", "salary_max", "currency", "pay_period")
 CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
 EMPTY = (None, "", "unknown")
 _NEAR = 5  # a share counts this many words either side of a remote word
@@ -251,7 +249,7 @@ def city(location: str | None) -> str:
 
 
 def _fields(job: Job) -> dict[str, Any]:
-    return {name: getattr(job, name) for name in MERGED} | {"remote_evidence": job.remote_evidence}
+    return {name: getattr(job, name) for name in MERGED + PAY} | {"remote_evidence": job.remote_evidence}
 
 
 def _stated(fields: dict[str, Any], name: str) -> bool:
@@ -262,10 +260,12 @@ def _stated(fields: dict[str, Any], name: str) -> bool:
 def merged_fields(listings: list[dict[str, Any]]) -> dict[str, Any]:
     """A job's fields from its listings' own, given in precedence order (the employer's ATS, then oldest).
 
-    Each field is the first listing's that states it; a worded work mode only applies when none states
-    one. Listings naming the same city are one place; different places are all shown.
+    Each field is the first listing's that states it, pay as a whole; a worded work mode only applies when
+    none states one. Listings naming the same city are one place; different places are all shown.
     """
+    paid = next((f for f in listings if _stated(f, "salary_min") or _stated(f, "salary_max")), {})
     merged = {name: next((f[name] for f in listings if _stated(f, name)), None) for name in MERGED}
+    merged |= {name: paid.get(name) for name in PAY}
     worded = next((f for f in listings if f.get("remote") not in EMPTY), {})
     evidence = None if merged["remote"] else worded.get("remote_evidence")
     merged["remote"] = merged["remote"] or worded.get("remote") or "unknown"

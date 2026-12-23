@@ -120,7 +120,12 @@ def test_a_stored_extraction_is_reused_until_the_extractor_or_the_company_change
 def test_a_change_to_the_structured_pay_recomputes_the_extraction(store):
     job = _insert(store.conn, description="Cook.")
     assert stored_extraction(store.conn, job).salary is None
-    assert stored_extraction(store.conn, job | {"salary_min": 30000.0, "currency": "EUR"}).salary.min == 30000
+    assert (
+        stored_extraction(
+            store.conn, job | {"salary_min": 30000.0, "currency": "EUR", "pay_period": "year"}
+        ).salary.min
+        == 30000
+    )
 
 
 def test_a_stored_payload_that_no_longer_validates_is_recomputed(store):

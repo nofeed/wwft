@@ -38,6 +38,7 @@ from wwft.settings import (
 )
 from wwft.sources import Country, Job
 from wwft.sources.adzuna import Adzuna
+from wwft.sources.lever import Lever
 from wwft.sources.remotive import Remotive
 
 
@@ -94,6 +95,7 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     merged = jobs[("Senior Backend Engineer", "Prima Assicurazioni")]
     assert [s["name"] for s in merged["sources"]] == ["Lever", "found via Adzuna"]
     assert merged["employer_confidence"] == "confirmed"
+    assert merged["salary"] == "55000-70000 EUR per year"
     pointer_row = jobs[("Sviluppatore Backend", "Delta Srl")]
     assert pointer_row["employer_confidence"] == "likely: Delta Srl"
     assert "as posted on Adzuna" in pointer_row["verification_explanation"]
@@ -717,7 +719,7 @@ async def test_rows_show_disagreement_and_whole_salaries(ready):
     await search_jobs(ready, SearchFilters(sources=["adzuna"]))
     paid = ready.conn.execute("SELECT id, dedupe_key, salary_min FROM jobs WHERE salary_min > 0").fetchone()
     other = Job(source="remotive", source_id="x", url="https://r.example/x", title="Dev",
-                salary_min=paid["salary_min"] + 1000, currency="EUR")  # fmt: skip
+                salary_min=paid["salary_min"] + 1000, currency="EUR", pay_period="unknown")  # fmt: skip
     save_listings(
         ready.conn, Remotive.info, [(paid["dedupe_key"], other)], "remote", "2026-12-04T00:00:00+00:00"
     )
@@ -725,6 +727,21 @@ async def test_rows_show_disagreement_and_whole_salaries(ready):
     row = next(job for job in result["jobs"] if job["id"] == paid["id"])
     assert "sources disagree: salary_min" in row["flags"]
     assert ".0" not in row["salary"] and "e+" not in row["salary"]
+    low = f"{paid['salary_min'] + 1000:.0f}"  # the older Remotive listing's pay, named as its own
+    assert row["salary"] == f"Pay on Remotive: {low} - ? (unit not stated, open the ad to check)"
+
+
+@respx.mock
+async def test_pay_with_no_unit_says_so_once_an_ats_copy_brings_the_ad_text(ready):
+    mock_sources(respx.mock)
+    await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    paid = ready.conn.execute("SELECT id, dedupe_key FROM jobs WHERE salary_min > 0").fetchone()
+    ats = Job(source="lever", source_id="x", url="https://l.example/x", title="Dev",
+              description="Senior backend engineer, Python and Django.")  # fmt: skip
+    save_listings(ready.conn, Lever.info, [(paid["dedupe_key"], ats)], "it", "2026-12-04T00:00:00+00:00")
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna"]))
+    row = next(job for job in result["jobs"] if job["id"] == paid["id"])
+    assert row["salary"].startswith("Pay on Adzuna: ") and "unit not stated" in row["salary"]
 
 
 async def test_an_unknown_role_family_filter_is_refused(ready):
