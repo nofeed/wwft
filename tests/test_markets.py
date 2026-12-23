@@ -60,7 +60,7 @@ def test_a_pack_outside_the_market_api_is_listed_as_broken(store, monkeypatch):
     assert markets.list_markets(store.conn)["installed"][1] == {
         "id": "zz",
         "active": False,
-        "broken": "market pack no_such_module needs market API >=2.0,<3, wwft has 1.0; update wwft",
+        "broken": "market pack no_such_module needs market API >=2.0,<3, wwft has 1.1; update wwft",
     }
 
 

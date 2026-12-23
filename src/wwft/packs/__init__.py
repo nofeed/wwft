@@ -33,7 +33,7 @@ from wwft.paths import resolve_paths
 
 GROUP = "wwft.markets"
 API_GROUP = "wwft.market_api"
-MARKET_API = "1.0"
+MARKET_API = "1.1"
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -404,6 +404,8 @@ class MarketPack(BaseModel):
     companies: list[Company] = Field(default_factory=list)
     legal_suffixes: list[str] = Field(default_factory=list)
     agency_phrases: list[str] = Field(default_factory=list)
+    # An agency hiring for itself ("entra nel nostro team"): with no client cue, the agency is the employer.
+    own_hiring_phrases: list[NonEmpty] = Field(default_factory=list)
     agency_names: list[str] = Field(default_factory=list)
     # Words in a company name that make it an agency ("agenzia per il lavoro").
     agency_name_words: list[NonEmpty] = Field(default_factory=list)
@@ -420,6 +422,10 @@ class MarketPack(BaseModel):
     evergreen_title_phrases: list[NonEmpty] = Field(default_factory=list)
     page_words: PageWords = Field(default_factory=PageWords)
     work_mode_phrases: WorkModePhrases = Field(default_factory=WorkModePhrases)
+    # A sentence offering a home or remote option, an office one and a hybrid one, joined by
+    # contract_words.alternatives ("da casa, in ufficio o ibrido"), reads remote.
+    home_words: list[NonEmpty] = Field(default_factory=list)
+    office_words: list[NonEmpty] = Field(default_factory=list)
     # Single words a source's "any of these words" search finds remote ads with (remoto, telelavoro).
     remote_search_words: list[NonEmpty] = Field(default_factory=list)
     places: list[Place] = Field(default_factory=list)
@@ -429,6 +435,8 @@ class MarketPack(BaseModel):
     language_words: LanguageWords = Field(default_factory=LanguageWords)
     profile_words: ProfileWords = Field(default_factory=ProfileWords)
     contract_words: ContractWords = Field(default_factory=ContractWords)
+    # A renewal ("rinnovo") is a conversion when permanent wording follows it in its clause, unless negated.
+    renewal_words: list[NonEmpty] = Field(default_factory=list)
     resume_words: ResumeWords = Field(default_factory=ResumeWords)
     # Words that make a number of years an age, not experience (età).
     age_words: list[NonEmpty] = Field(default_factory=list)
@@ -520,7 +528,8 @@ def _merge(base: MarketPack, extra: MarketPack) -> MarketPack:
         "country_names", "locales", "legal_suffixes", "agency_phrases", "agency_names", "places",
         "remote_search_words", "age_words", "agency_name_words", "branch_words", "generic_name_words",
         "municipalities", "areas", "title_gender_forms", "generic_titles", "evergreen_phrases",
-        "evergreen_title_phrases", "implied_languages",
+        "evergreen_title_phrases", "implied_languages", "own_hiring_phrases", "home_words", "office_words",
+        "renewal_words",
     )  # fmt: skip
     word_models = (
         "work_mode_phrases", "pay_words", "requirement_words", "language_words", "profile_words",

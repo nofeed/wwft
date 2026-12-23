@@ -16,6 +16,8 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - `wwft market list`, `wwft source list` and `wwft init` end with a link to the known plugins.
 - `get_job` lists each latest search run that set the job aside, with every reason and what would
   change it.
+- Market API 1.1: a pack may list `renewal_words`, `home_words`, `office_words` and
+  `own_hiring_phrases`; packs for 1.0 still load.
 
 ### Changed
 
@@ -30,6 +32,8 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
   were fetched.
 - `markets` can't be set empty.
 - The guides to writing a source and a market pack moved to `docs/`.
+- The contract filter acts on permanent, and the work mode filter on hybrid read from the ad's
+  wording: the labelled set now measures both.
 
 ### Fixed
 
@@ -38,6 +42,12 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - A bad layer in a settings answer key is refused, and setup still completes.
 - `status`, `list_saved_searches`, `list_profiles` and `get_job` answer user errors as tool errors.
 - `undo_change` checks and writes under one lock.
+- A renewal is a conversion prospect only when permanent wording follows it in its clause and it
+  is not negated; the contract renewed stays the one offered.
+- A sentence offering home, office or hybrid work as alternatives reads as remote.
+- An agency post that hires for the agency itself, with no client cue, names the agency as the
+  employer.
+- Stored jobs pick up the new work-mode and contract readings when their source is fetched again.
 
 ### Removed
 

@@ -91,4 +91,4 @@ dev = [
 ]
 
 [tool.uv.sources]
-wwft-market-it = { git = "https://github.com/nofeed/wwft-market-it", tag = "v0.1.0" }
+wwft-market-it = { git = "https://github.com/nofeed/wwft-market-it", tag = "v0.1.1" }

@@ -281,6 +281,29 @@ def test_work_mode_only_from_explicit_wording(text, mode, evidence):
         ("Non serve esperienza pregressa nel settore: smart working", "remote"),
         ("Ibrido", "hybrid"),
         ("Orario: lavoro in sede", "unknown"),
+        ("Smart working una volta al mese", "hybrid"),
+        ("Smart working due volte a\nsettimana", "hybrid"),
+        # A choice of home, office and hybrid, the last joined by an "or" word, is remote.
+        ("Scegli se lavorare in sede, da casa oppure in forma ibrida", "remote"),
+        ("Ibrido: 3 giorni da casa o in ufficio", "hybrid"),
+        ("Da casa o in ufficio", "unknown"),
+        ("Da casa, in ufficio e in modalità ibrida", "hybrid"),
+        ("Da casa, in ufficio, in modalità ibrida.", "hybrid"),
+        ("Da casa, con flessibilità totale e orari liberi, in ufficio o in modalità ibrida.", "hybrid"),
+        ("In ufficio, in sede o in modalità ibrida.", "hybrid"),
+        # No choice: a negated home option, a hybrid lead-in, or a share in the sentence.
+        ("Non si lavora da casa, ma in ufficio o in modalità ibrida.", "hybrid"),
+        ("Escluso il lavoro da casa, in ufficio o in modalità ibrida a scelta.", "hybrid"),
+        ("In modalità ibrida: da casa o in ufficio a scelta.", "hybrid"),
+        ("Modalità ibrida, in ufficio o da casa secondo calendario.", "hybrid"),
+        ("Modalità ibrida, 2 giorni da casa o in ufficio a scelta.", "hybrid"),
+        ("Lavoro in sede, da casa o ibrido 2 giorni a settimana.", "hybrid"),
+        ("Da casa, in ufficio o in modalità ibrida, 2 giorni in sede.", "hybrid"),
+        # A share far from the list is about something else.
+        (
+            "Da casa, in ufficio o in modalità ibrida e ogni anno puoi anche passare 30 giorni all'estero.",
+            "remote",
+        ),
     ],
 )
 def test_a_remote_word_is_hybrid_with_a_share_near_it(text, mode):

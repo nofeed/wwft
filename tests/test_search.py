@@ -223,8 +223,8 @@ async def test_explicit_filters_win_over_preferences(ready):
         "salary_floor": {"amount": 45000, "currency": "EUR"},
     }
     assert result["set_aside"]["does not match the query"] >= 1
-    # The Adzuna job is hybrid by its wording ("ibrido"), which is not measured yet (R2): it only flags.
-    assert result["set_aside"]["not remote"] == 1
+    # The Adzuna job is hybrid by its wording ("ibrido"), which is measured (R2): it is set aside too.
+    assert result["set_aside"]["not remote"] == 2
 
 
 @respx.mock
@@ -599,12 +599,12 @@ def test_work_mode_filter_per_setting(wanted, mode, verdict):
     ("wanted", "mode", "verdict"),
     [
         ("remote", "onsite", (None, ["not remote"])),
-        ("remote", "hybrid", (None, ["not remote"])),
+        ("remote", "hybrid", ("not remote", [])),
         ("onsite", "remote", ("not hybrid or onsite", [])),
     ],
 )
 def test_a_work_mode_read_from_wording_acts_only_once_measured(wanted, mode, verdict):
-    """R2: on site is not labelled and hybrid is below its bar, so read from wording they only flag."""
+    """R2: on site is not labelled, so read from wording it only flags."""
     job = _work_job(mode) | {"remote_evidence": ["x"]}
     assert _judged(_judge(SearchFilters(remote=wanted)), job) == verdict
 

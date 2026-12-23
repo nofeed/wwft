@@ -11,8 +11,9 @@ de = "wwft_market_de:pack"
 ```
 
 A pack also states the market API range it needs, which wwft reads before importing it (wwft 0.1.1 has
-market API 1.0). A pack outside the range stays off and `wwft market list` says whether to update wwft
-or the pack:
+market API 1.1, which adds the top-level `renewal_words`, `home_words`, `office_words` and
+`own_hiring_phrases`; 1.0 ignores them). A pack outside the range stays off and `wwft market list` says
+whether to update wwft or the pack:
 
 ```toml
 [project.entry-points."wwft.market_api"]

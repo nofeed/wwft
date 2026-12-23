@@ -83,6 +83,10 @@ def clause_bounds(text: str, start: int, end: int, ends: re.Pattern[str]) -> tup
     return left, right.start() if right else min(len(text), end + CLAUSE_REACH)
 
 
+def words_between(text: str, start: int, end: int) -> int:
+    return len(re.findall(r"\w+", text[start:end]))
+
+
 def whole(pattern: str) -> str:
     """The pattern, not inside a longer word."""
     return rf"(?<!\w)(?:{pattern})(?!\w)"
@@ -110,6 +114,9 @@ class Vocabulary(NamedTuple):
     reserved: ReservedWords
     practical: PracticalWords
     compliance: ComplianceWords
+    renewal: list[str]  # before permanent wording, a conversion ("rinnovo")
+    home: list[str]  # a choice's home and office options ("da casa", "in ufficio")
+    office: list[str]
     optional_words: str
     optional: re.Pattern[str]
     required_words: str
@@ -154,6 +161,9 @@ def vocabulary() -> Vocabulary:
         reserved=union_words(ReservedWords(), *(pack.reserved_words for pack in packs)),
         practical=union_words(PracticalWords(), *(pack.practical_words for pack in packs)),
         compliance=union_words(ComplianceWords(), *(pack.compliance_words for pack in packs)),
+        renewal=[word for pack in packs for word in pack.renewal_words],
+        home=[word for pack in packs for word in pack.home_words],
+        office=[word for pack in packs for word in pack.office_words],
         optional_words=optional_words,
         optional=re.compile(optional_words, re.IGNORECASE),
         required_words=f"{_REQUIRED_WORDS}|{any_of(requirement.required)}",

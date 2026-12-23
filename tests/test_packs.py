@@ -159,6 +159,10 @@ def test_plugins_add_extraction_words():
             "implied_languages": ["it", "en"],
             "evergreen_phrases": ["autocandidatura", "candidatura libera"],
             "evergreen_title_phrases": ["talent pool", "vivaio talenti"],
+            "own_hiring_phrases": ["unisciti a noi"],
+            "home_words": ["dal divano"],
+            "office_words": ["in negozio"],
+            "renewal_words": ["proroga"],
         }
     )
     merged = packs._merge(pack, extra)
@@ -171,6 +175,10 @@ def test_plugins_add_extraction_words():
     assert merged.contract_words.on_call[-2:] == ["contratto intermittente", "job on call"]
     assert merged.evergreen_phrases == [*pack.evergreen_phrases, "candidatura libera"]
     assert merged.evergreen_title_phrases == [*pack.evergreen_title_phrases, "vivaio talenti"]
+    assert merged.own_hiring_phrases == [*pack.own_hiring_phrases, "unisciti a noi"]
+    assert merged.home_words == [*pack.home_words, "dal divano"]
+    assert merged.office_words == [*pack.office_words, "in negozio"]
+    assert merged.renewal_words == [*pack.renewal_words, "proroga"]
 
 
 def test_word_models_join_every_pack():
@@ -255,10 +263,10 @@ def test_a_plugin_must_return_the_pack_it_registers(monkeypatch):
 @pytest.mark.parametrize(
     ("api", "why"),
     [
-        (">=2.0,<3", "needs market API >=2.0,<3, wwft has 1.0; update wwft"),
-        ("~=1.5", "needs market API ~=1.5, wwft has 1.0; update wwft"),
-        ("<1.0", "needs market API <1.0, wwft has 1.0; update the pack"),
-        ("==0.*", "needs market API ==0.*, wwft has 1.0; update the pack"),
+        (">=2.0,<3", "needs market API >=2.0,<3, wwft has 1.1; update wwft"),
+        ("~=1.5", "needs market API ~=1.5, wwft has 1.1; update wwft"),
+        ("<1.0", "needs market API <1.0, wwft has 1.1; update the pack"),
+        ("==0.*", "needs market API ==0.*, wwft has 1.1; update the pack"),
         (None, "declares no valid market API range; update the pack"),
         ("one", "declares no valid market API range; update the pack"),
     ],

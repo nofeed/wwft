@@ -814,6 +814,25 @@ def test_the_pack_phrases_flag_an_agency_post(monkeypatch):
     assert run("Build things, zzz.", company="Foo").agency_name
 
 
+@pytest.mark.parametrize(
+    ("description", "employer_name", "agency_name"),
+    [("Entra nel nostro team: cerchiamo un recruiter.", "Adecco Italia", None),
+     ("Per azienda cliente cerchiamo un contabile. Entra nel nostro team!", None, "Adecco Italia"),
+     ("Cerchiamo un recruiter per la filiale.", None, "Adecco Italia")],
+)  # fmt: skip
+def test_an_agency_hiring_for_itself_is_the_employer_unless_a_client_is_cued(
+    description, employer_name, agency_name
+):
+    found = run(description, company="Adecco Italia")
+    assert (
+        found.employer.value if found.employer else None,
+        found.agency_name.value if found.agency_name else None,
+    ) == (
+        employer_name,
+        agency_name,
+    )
+
+
 def test_a_direct_employer_saying_per_conto_di_is_not_an_agency():
     found = run("Lavoriamo per conto di enti pubblici e cerchiamo un contabile.", company="Acme Spa")
     assert found.agency_name is None and found.employer and found.employer.value == "Acme Spa"
@@ -1106,7 +1125,17 @@ def test_agency_work_keeps_the_term_its_words_state(text, term):
       "possibilità di trasformazione"),
      ("Stage di 6 mesi finalizzato all’inserimento in apprendistato", ["internship"],
       "finalizzato all’inserimento in"),
-     ("Contratto a tempo indeterminato", ["permanent"], None)],
+     ("Contratto a tempo indeterminato", ["permanent"], None),
+     # A renewal is a conversion only with permanent wording after it in its clause.
+     ("Tempo determinato di 3 mesi, rinnovo a tempo indeterminato", ["fixed_term"], "rinnovo"),
+     ("Rinnovo del tempo determinato previsto", ["fixed_term"], None),
+     ("Tempo indeterminato e rinnovo annuale del badge", ["permanent"], None),
+     ("Rinnovo possibile. Tempo indeterminato dopo un anno", ["permanent"], None),
+     ("Azienda in fase di rinnovo del parco macchine cerca operaio con contratto a tempo indeterminato.",
+      ["permanent"], None),
+     # A negated renewal is no conversion, and the permanent wording after it is no contract either.
+     ("Contratto stagionale senza possibilità di rinnovo a tempo indeterminato.", ["seasonal"], None),
+     ("Contratto stagionale, escluso il rinnovo a tempo indeterminato.", ["seasonal"], None)],
 )  # fmt: skip
 def test_a_conversion_is_its_own_field_not_a_second_contract(text, kinds, quote):
     found = run(text)
