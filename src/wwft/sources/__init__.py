@@ -31,7 +31,7 @@ REMOTE_SCOPE = "remote"
 
 WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]
 PayPeriod = Literal["year", "month", "unknown"]
-PERIOD_WORDS: dict[PayPeriod | None, str] = {"year": "per year", "month": "per month"}
+PERIOD_WORDS: dict[str, str] = {"year": "per year", "month": "per month"}
 Legality = Literal["official_api", "public_feed", "permitted_by_terms"]
 Origin = Literal["built-in", "contrib", "third-party"]
 # What a source's own job date is: posted by the employer, created in its ATS, or listed on a job board.

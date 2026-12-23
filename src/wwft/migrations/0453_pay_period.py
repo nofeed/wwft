@@ -9,7 +9,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE jobs ADD COLUMN pay_period TEXT")
     conn.execute(
         "UPDATE job_sources SET fields = json_set(fields, '$.pay_period', "
-        "CASE source WHEN 'adzuna' THEN 'unknown' ELSE 'year' END) WHERE fields IS NOT NULL"
+        "CASE source WHEN 'adzuna' THEN 'unknown' ELSE 'year' END)"
     )
     for row in conn.execute(
         "SELECT id FROM jobs WHERE coalesce(salary_min, salary_max) IS NOT NULL"

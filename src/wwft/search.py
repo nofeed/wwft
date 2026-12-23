@@ -562,8 +562,8 @@ def _row(job: dict[str, Any], flags: list[Message], sources: dict[str, SourceInf
         period = PERIOD_WORDS.get(job["pay_period"])
         salary = " ".join(filter(None, (f"{low}-{high}", job["currency"], period)))
         if period is None:
-            stated = ((item["source"], item["fields"]) for item in job["listings"])
-            paid = (name for name, f in stated if (f.get("salary_min"), f.get("salary_max")) == pay)
+            paying = tuple(job[name] for name in jobs.PAY)
+            paid = (i["source"] for i in job["listings"] if tuple(map(i["fields"].get, jobs.PAY)) == paying)
             salary = t(
                 "search.pay_unchecked",
                 "Pay on {source}: {low} - {high} (unit not stated, open the ad to check)",

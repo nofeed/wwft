@@ -80,7 +80,7 @@ def _pay_line(job: Mapping[str, Any]) -> str | None:
     """The adapter's structured pay with its stated period as a "Salary:" line; the ad's own pay words beat
     it. Pay with no stated period gets no line, so it is never compared with a floor."""
     low, high, currency = job.get("salary_min"), job.get("salary_max"), job.get("currency")
-    period = PERIOD_WORDS.get(job.get("pay_period"))
+    period = PERIOD_WORDS.get(job.get("pay_period", ""))
     if period is None:
         return None
     if low is not None and high is not None:
