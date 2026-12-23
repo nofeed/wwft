@@ -30,6 +30,8 @@ GROUP = "wwft.sources"
 REMOTE_SCOPE = "remote"
 
 WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]
+PayPeriod = Literal["year", "month", "unknown"]
+PERIOD_WORDS: dict[PayPeriod | None, str] = {"year": "per year", "month": "per month"}
 Legality = Literal["official_api", "public_feed", "permitted_by_terms"]
 Origin = Literal["built-in", "contrib", "third-party"]
 # What a source's own job date is: posted by the employer, created in its ATS, or listed on a job board.
@@ -201,8 +203,9 @@ class Job(BaseModel):
     remote_evidence: list[str] | None = None  # the phrases that set remote, when wording did
     hiring_region: str | None = None
     stated_zone: str | None = None  # a time zone the ad states, kept apart from the region
-    salary_min: float | None = None  # yearly: a source that states another period or none leaves both unset
+    salary_min: float | None = None
     salary_max: float | None = None
+    pay_period: PayPeriod = "year"  # "unknown" pay is shown, never compared with a floor
     currency: str | None = None
     employment_type: str | None = None
     posted_at: date | None = None  # the source's own date for the job, as its info.date_kind says

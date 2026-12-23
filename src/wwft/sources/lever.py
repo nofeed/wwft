@@ -6,6 +6,7 @@ from wwft.packs import Company
 from wwft.sources import (
     Job,
     NormaliseContext,
+    PayPeriod,
     RateLimited,
     RawJob,
     SearchQuery,
@@ -25,6 +26,7 @@ WORKPLACE: dict[str, WorkMode] = {
     "on-site": "onsite",
     "onsite": "onsite",
 }
+PERIODS: dict[str, PayPeriod] = {"per-year-salary": "year", "per-month-salary": "month"}
 
 
 class Lever(BoardAdapter):
@@ -89,9 +91,10 @@ class Lever(BoardAdapter):
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         categories = raw.get("categories") or {}
-        # Only a yearly range compares with a yearly floor; hourly or monthly pay is left unstated.
+        # Hourly or other pay is left unstated.
         salary = raw.get("salaryRange") or {}
-        salary = salary if salary.get("interval") == "per-year-salary" else {}
+        period: PayPeriod = PERIODS.get(salary.get("interval", ""), "unknown")
+        salary = salary if period != "unknown" else {}
         workplace = WORKPLACE.get(raw.get("workplaceType") or "", "unknown")
         return Job(
             source=self.info.id,
@@ -106,6 +109,7 @@ class Lever(BoardAdapter):
             salary_min=salary.get("min"),
             salary_max=salary.get("max"),
             currency=salary.get("currency"),
+            pay_period=period,
             employment_type=categories.get("commitment"),
             posted_at=datetime.fromtimestamp(raw["createdAt"] / 1000, UTC).date(),
             raw=raw,

@@ -28,8 +28,9 @@ _SPLIT = re.compile(r"[,(/]")
 # Each listing's own values; the job's are recomputed from them on every save.
 MERGED = (
     "location", "country", "remote", "hiring_region", "stated_zone", "salary_min", "salary_max",
-    "currency", "employment_type", "description",
+    "currency", "pay_period", "employment_type", "description",
 )  # fmt: skip
+PAY = ("salary_min", "salary_max", "currency", "pay_period")  # all from the one listing that states pay
 CONFLICTS = ("remote", "salary_min", "salary_max", "currency", "employment_type")
 EMPTY = (None, "", "unknown")
 _NEAR = 5  # a share counts this many words either side of a remote word
@@ -262,10 +263,12 @@ def _stated(fields: dict[str, Any], name: str) -> bool:
 def merged_fields(listings: list[dict[str, Any]]) -> dict[str, Any]:
     """A job's fields from its listings' own, given in precedence order (the employer's ATS, then oldest).
 
-    Each field is the first listing's that states it; a worded work mode only applies when none states
-    one. Listings naming the same city are one place; different places are all shown.
+    Each field is the first listing's that states it, pay as a whole; a worded work mode only applies when
+    none states one. Listings naming the same city are one place; different places are all shown.
     """
     merged = {name: next((f[name] for f in listings if _stated(f, name)), None) for name in MERGED}
+    paid = next((f for f in listings if _stated(f, "salary_min") or _stated(f, "salary_max")), {})
+    merged |= {name: paid.get(name) for name in PAY}
     worded = next((f for f in listings if f.get("remote") not in EMPTY), {})
     evidence = None if merged["remote"] else worded.get("remote_evidence")
     merged["remote"] = merged["remote"] or worded.get("remote") or "unknown"

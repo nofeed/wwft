@@ -18,6 +18,8 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
   change it.
 - Market API 1.1: a pack may list `renewal_words`, `home_words`, `office_words` and
   `own_hiring_phrases`; packs for 1.0 still load.
+- Structured pay stores its period (year, month or unknown); search rows state it when known. Lever
+  monthly pay and Jooble pay are now kept.
 
 ### Changed
 
@@ -48,6 +50,8 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - An agency post that hires for the agency itself, with no client cue, names the agency as the
   employer.
 - Stored jobs pick up the new work-mode and contract readings when their source is fetched again.
+- Pay with no stated unit (Adzuna, Jooble) is never compared with the salary floor, also once an
+  ATS copy of the job merges in; a job's pay, currency and period come from one listing.
 
 ### Removed
 

@@ -238,7 +238,8 @@ async def test_the_lists_stage_is_fast_on_many_jobs_and_long_descriptions(ready)
 def _stored_job(store):
     store.conn.execute(
         "INSERT INTO jobs (dedupe_key, title, company, remote, description, first_seen_at, last_seen_at, "
-        "salary_max, currency) VALUES ('k', 'Dev', 'Acme', 'remote', 'd', 'x', 'x', 50000, 'EUR')"
+        "salary_max, currency, pay_period) "
+        "VALUES ('k', 'Dev', 'Acme', 'remote', 'd', 'x', 'x', 50000, 'EUR', 'year')"
     )
     store.conn.commit()
 

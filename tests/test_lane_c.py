@@ -161,7 +161,8 @@ def refuse_for_pay(store, pays, currency="EUR", days_ago=0, lower=None):
     for pay in pays:
         store.conn.execute(
             "INSERT INTO jobs (dedupe_key, title, company, remote, description, first_seen_at, last_seen_at, "
-            "salary_min, salary_max, currency) VALUES (?, 'Dev', 'Acme', 'remote', 'd', 'x', 'x', ?, ?, ?)",
+            "salary_min, salary_max, currency, pay_period) "
+            "VALUES (?, 'Dev', 'Acme', 'remote', 'd', 'x', 'x', ?, ?, ?, 'year')",
             (f"k{pay}{currency}{days_ago}{lower}", lower, pay, currency),
         )
         job_id = store.conn.execute("SELECT max(id) FROM jobs").fetchone()[0]
@@ -196,6 +197,15 @@ def test_a_floor_is_not_proposed_below_the_floor_in_another_currency_or_after_90
     ready, pays, currency, days_ago
 ):
     assert refuse_for_pay(ready, pays, currency, days_ago)["proposals"] == []
+
+
+@pytest.mark.parametrize("period", ["month", "unknown"])
+def test_a_floor_is_not_proposed_from_pay_that_is_not_yearly(ready, period):
+    ready.conn.execute(
+        f"CREATE TEMP TRIGGER not_yearly AFTER INSERT ON jobs "
+        f"BEGIN UPDATE jobs SET pay_period = '{period}' WHERE id = new.id; END"
+    )
+    assert refuse_for_pay(ready, [60000, 50000, 52000])["proposals"] == []
 
 
 async def test_lane_c_tools_over_mcp(ready):

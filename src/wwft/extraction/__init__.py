@@ -30,6 +30,7 @@ from wwft.extraction.requirements import primary_stack, skills
 from wwft.extraction.reserved import reserved_category
 from wwft.extraction.salary import pay_country, salary
 from wwft.extraction.spoken import spoken_languages
+from wwft.sources import PERIOD_WORDS
 
 __all__ = ["Extraction", "clear_caches", "extract"]
 
@@ -76,9 +77,12 @@ def _number(value: float) -> str:
 
 
 def _pay_line(job: Mapping[str, Any]) -> str | None:
-    """The adapter's structured pay, which is yearly (Job.salary_min), as a "Salary:" line; the ad's own pay
-    words beat it."""
+    """The adapter's structured pay with its stated period as a "Salary:" line; the ad's own pay words beat
+    it. Pay with no stated period gets no line, so it is never compared with a floor."""
     low, high, currency = job.get("salary_min"), job.get("salary_max"), job.get("currency")
+    period = PERIOD_WORDS.get(job.get("pay_period"))
+    if period is None:
+        return None
     if low is not None and high is not None:
         amount = f"{_number(low)} - {_number(high)}"
     elif low is not None:
@@ -87,7 +91,7 @@ def _pay_line(job: Mapping[str, Any]) -> str | None:
         amount = f"up to {_number(high)}"
     else:
         return None
-    return f"Salary: {amount} {currency} per year" if currency else f"Salary: {amount} per year"
+    return f"Salary: {amount} {currency} {period}" if currency else f"Salary: {amount} {period}"
 
 
 def listing_text(job: Mapping[str, Any]) -> str:

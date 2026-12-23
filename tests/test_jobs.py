@@ -5,6 +5,7 @@ from support.stored import save_job
 
 from wwft.budget import Budget, record_fetch
 from wwft.claims import normalize
+from wwft.extraction import extract, listing_text
 from wwft.jobs import (
     age_day,
     current_job_ids,
@@ -156,6 +157,25 @@ def test_a_source_updating_its_own_value_is_not_a_conflict(store):
     save_job(store, Adzuna.info, _listing("adzuna", salary_min=40000))
     save_job(store, Adzuna.info, _listing("adzuna", salary_min=41000))
     assert (_job(store)["salary_min"], _job(store)["disagree"]) == (41000, [])
+
+
+def test_pay_with_no_stated_unit_stays_uncompared_when_an_ats_copy_merges_in(store):
+    pointer = _listing("adzuna", salary_min=25000, salary_max=30000, currency="EUR", pay_period="unknown")
+    save_job(store, Adzuna.info, pointer)
+    save_job(store, Lever.info, _listing("lever", description="Cook things."))
+    job = _job(store)
+    assert (job["salary_min"], job["pay_period"], job["description"]) == (25000, "unknown", "Cook things.")
+    assert extract(job).salary is None  # no yearly "Salary:" line, so nothing to compare with a floor
+
+
+def test_a_job_takes_its_whole_pay_from_one_listing(store):
+    save_job(store, Adzuna.info, _listing("adzuna", salary_max=30000, currency="EUR", pay_period="unknown"))
+    save_job(store, Lever.info, _listing("lever", salary_min=3000, currency="USD", pay_period="month"))
+    job = _job(store)
+    assert (job["salary_min"], job["salary_max"], job["currency"], job["pay_period"]) == (
+        3000, None, "USD", "month",
+    )  # fmt: skip
+    assert "Salary: from 3000 USD per month" in listing_text(job)
 
 
 def test_wording_only_counts_when_no_listing_states_a_work_mode(store):

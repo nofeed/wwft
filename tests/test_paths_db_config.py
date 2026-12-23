@@ -403,3 +403,29 @@ def test_dedupe_keys_drop_title_gender_forms(monkeypatch, markets, keys, notices
         import_module("wwft.migrations.0450_gender_free_titles").migrate(conn)
     assert [r[0] for r in conn.execute("SELECT dedupe_key FROM jobs ORDER BY id")] == stored
     conn.close()
+
+
+def test_stored_pay_gets_a_period_unknown_for_adzuna_and_yearly_otherwise(monkeypatch):
+    paths = resolve_paths()
+    every = db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: [m for m in every if m[0] <= 452])
+    conn = db.open_db(paths)
+    with conn:
+        conn.execute(
+            "INSERT INTO jobs (dedupe_key, title, remote, salary_min, description, first_seen_at, "
+            "last_seen_at) VALUES ('a', 'Dev', 'unknown', 25000, '', 't', 't'), "
+            "('b', 'Dev', 'unknown', 40000, '', 't', 't')"
+        )
+        conn.execute(
+            "INSERT INTO job_sources (job_id, source, source_id, scope, url, raw, first_seen_at, "
+            "last_seen_at, fields) VALUES "
+            "(1, 'adzuna', '1', 'it', 'https://a/1', '{}', 't', 't', '{\"salary_min\": 25000}'), "
+            "(2, 'lever', '2', 'prima', 'https://l/2', '{}', 't', 't', '{\"salary_min\": 40000}')"
+        )
+    conn.close()
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    conn = db.open_db(paths)
+    assert [r[0] for r in conn.execute("SELECT pay_period FROM jobs ORDER BY id")] == ["unknown", "year"]
+    fields = conn.execute("SELECT fields FROM job_sources ORDER BY id")
+    assert [json.loads(r["fields"])["pay_period"] for r in fields] == ["unknown", "year"]
+    conn.close()

@@ -1026,6 +1026,7 @@ def test_the_company_line_is_only_for_the_employer():
 
 def test_the_structured_pay_is_read_and_the_description_beats_it():
     job = {"title": "Chef", "company": None, "salary_min": 30000.0, "salary_max": 40000.0, "currency": "EUR"}
+    job |= {"pay_period": "year"}
     found = extract(job | {"description": "Cook things."}).salary
     assert found and (found.min, found.max, found.currency, found.period) == (30000, 40000, "EUR", "year")
     assert found.quote in listing_text(job | {"description": "Cook things."})
@@ -1038,7 +1039,8 @@ def test_the_structured_pay_is_read_and_the_description_beats_it():
     [({"salary_min": 30000.0}, (30000, None)), ({"salary_max": 12.5, "currency": "EUR"}, (None, 12.5))],
 )
 def test_one_sided_structured_pay_keeps_its_open_end(fields, bounds):
-    found = extract({"title": "Chef", "company": None, "description": "Cook."} | fields).salary
+    job = {"title": "Chef", "company": None, "description": "Cook.", "pay_period": "year"}
+    found = extract(job | fields).salary
     assert found and (found.min, found.max) == bounds
 
 
@@ -1435,6 +1437,7 @@ def test_a_ral_figure_without_a_currency_is_not_doubtful():
 
 def test_the_pay_field_the_ad_overrides_is_noted():
     job = {"title": "Chef", "company": None, "salary_min": 30000.0, "salary_max": 40000.0, "currency": "EUR"}
+    job |= {"pay_period": "year"}
     found = extract(job | {"description": "RAL: €35.000"})
     assert found.salary and found.salary.field_disagrees == "30000 - 40000 EUR"
     assert found.salary.field_disagrees in listing_text(job | {"description": "RAL: €35.000"})
@@ -1444,7 +1447,14 @@ def test_the_pay_field_the_ad_overrides_is_noted():
 
 def _pay(description: str, country: str | None = None, **job) -> Salary | None:
     return extract(
-        {"title": "Engineer", "company": None, "description": description, "country": country} | job
+        {
+            "title": "Engineer",
+            "company": None,
+            "description": description,
+            "country": country,
+            "pay_period": "year",
+        }
+        | job
     ).salary
 
 
@@ -1630,6 +1640,7 @@ def test_the_pay_field_disagrees_on_currency_or_period(description, field):
 
 def test_a_disagreeing_pay_field_is_quoted():
     job = {"title": "Chef", "company": None, "description": "RAL: €35.000", "salary_min": 30000.0}
+    job |= {"pay_period": "year"}
     found = extract(job | {"salary_max": 40000.0, "currency": "EUR"})
     assert found.salary and found.salary.field_disagrees in found.quotes()
 
