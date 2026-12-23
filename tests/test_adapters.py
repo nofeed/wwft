@@ -124,6 +124,23 @@ async def test_jooble_sends_one_request_and_keeps_pointers(source_client):
     assert (bare.company, bare.employment_type) == (None, None)
 
 
+@pytest.mark.parametrize(
+    ("pay", "expected"),
+    [
+        ("35.000 € - 45.000 €", (35000, 45000, "unknown")),
+        ("1.800 € al mese", (1800, 1800, "month")),
+        ("RAL 40.000 €", (40000, 40000, "year")),
+        ("€ 25 all'ora", (None, None, "unknown")),
+        ("2.000 € netti al mese", (None, None, "unknown")),
+    ],
+)
+def test_jooble_pay_keeps_the_unit_its_text_states(source_client, pay, expected):
+    raw = fixture("jooble_it.json")["jobs"][0] | {"salary": pay}
+    ctx = NormaliseContext(SearchQuery(country="it"))
+    job = Jooble({"key": "test-key"}, source_client).normalise(raw, ctx)
+    assert (job.salary_min, job.salary_max, job.pay_period) == expected
+
+
 @respx.mock
 async def test_jooble_asks_the_whole_country_for_several_places(source_client):
     routes = mock_sources(respx.mock)

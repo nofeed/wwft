@@ -167,7 +167,8 @@ stack and seniority (title and structured fields are still checked). Its pay is 
 unit, and never compared with your salary floor. When the same job is found on a company board, that
 copy's text is used and the flag clears. wwft never opens Adzuna ad pages.
 
-Jooble rows are pointers in the same way, and their pay (a range with no unit) is not read. Its key
+Jooble rows are pointers in the same way. Their pay keeps the unit its text states ("1.800 € al mese");
+a range with no unit is shown as "unit not stated", and net or hourly pay is dropped. Its key
 allows 100 requests a day, so wwft sends one request per search (no paging; with several locations it
 asks for all of Italy and filters by place itself) and at most one every 30 minutes. Jooble data stays
 on your machine; you answer for your own use of your key.
@@ -203,9 +204,9 @@ after a negation ("non è previsto lo smart working") it says nothing. When an a
 ("ibrida, 2 giorni da remoto"), unless the hybrid words are part of a remote phrase ("5 giorni su 5").
 Changing `work_mode.phrases`
 re-tags the jobs already stored and says how many changed. Salaries are only ever the ones the ad
-states, with their period: yearly or monthly from Lever, unknown from Adzuna and Jooble. Pay with an
-unknown period is shown as "unit not stated" and never compared with your floor. Adzuna's own salary
-estimates and hourly ranges are dropped.
+states, with their period: yearly or monthly from Lever, and from Jooble when its text says so;
+unknown from Adzuna. Pay with an unknown period is shown as "unit not stated" and never compared with
+your floor. Adzuna's own salary estimates and hourly ranges are dropped.
 
 When several sources list the same job, each listing keeps its own values and the job takes, field by
 field, the first one stated: the employer's own board (Lever today) first, then the oldest listing.

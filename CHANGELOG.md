@@ -19,7 +19,7 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - Market API 1.1: a pack may list `renewal_words`, `home_words`, `office_words` and
   `own_hiring_phrases`; packs for 1.0 still load.
 - Structured pay stores its period (year, month or unknown); search rows state it when known. Lever
-  monthly pay and Jooble pay are now kept.
+  monthly pay and Jooble pay are now kept; Jooble pay keeps the unit its text states.
 
 ### Changed
 
