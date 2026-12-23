@@ -76,10 +76,10 @@ class Jooble(SourceAdapter):
 
 def _pay(text: str) -> tuple[Salary | None, PayPeriod]:
     """A figure with no stated unit ("30.000 € - 40.000 €") is doubtful: kept, its period unknown. A stated
-    one keeps its period; like Lever, only gross yearly or monthly pay is kept."""
+    one keeps its period. Like Lever, net, fee, hourly or daily pay is dropped."""
     pay, _ = salary(f"Salary: {text}", None, set())
-    if pay is None or pay.doubtful:
+    if pay is None or pay.pay_basis not in (None, "employee_gross"):
+        return None, "unknown"
+    if pay.doubtful or pay.period not in ("year", "month"):
         return pay, "unknown"
-    if pay.period in ("year", "month") and pay.pay_basis in (None, "employee_gross"):
-        return pay, pay.period
-    return None, "unknown"
+    return pay, pay.period

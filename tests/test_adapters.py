@@ -132,6 +132,8 @@ async def test_jooble_sends_one_request_and_keeps_pointers(source_client):
         ("RAL 40.000 €", (40000, 40000, "year")),
         ("€ 25 all'ora", (None, None, "unknown")),
         ("2.000 € netti al mese", (None, None, "unknown")),
+        ("1.800 € netti", (None, None, "unknown")),
+        ("2.500 € freelance", (None, None, "unknown")),
     ],
 )
 def test_jooble_pay_keeps_the_unit_its_text_states(source_client, pay, expected):
