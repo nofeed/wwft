@@ -14,16 +14,16 @@ repository's release tags until it is on PyPI. Install it any of these ways, or
 run it without installing:
 
 ```sh
-uv tool install git+https://github.com/nofeed/wwft@v0.1.0
-pip install git+https://github.com/nofeed/wwft@v0.1.0     # or: pipx install ...
-uvx --from git+https://github.com/nofeed/wwft@v0.1.0 wwft init   # no install
+uv tool install git+https://github.com/nofeed/wwft@v0.1.1
+pip install git+https://github.com/nofeed/wwft@v0.1.1     # or: pipx install ...
+uvx --from git+https://github.com/nofeed/wwft@v0.1.1 wwft init   # no install
 ```
 
 Ranking by resume similarity uses a local embedding model and is off by default. To use it, install
 the extra and pick a model:
 
 ```sh
-uv tool install 'wwft[embeddings] @ git+https://github.com/nofeed/wwft@v0.1.0'   # or: pip install '...'
+uv tool install 'wwft[embeddings] @ git+https://github.com/nofeed/wwft@v0.1.1'   # or: pip install '...'
 wwft set ranking.embedding_model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 ```
 
@@ -51,7 +51,7 @@ it without the plugin. `uv tool upgrade wwft` keeps every plugin installed that 
 market pack before `wwft init`, for example:
 
 ```sh
-uv tool install git+https://github.com/nofeed/wwft@v0.1.0 --with git+https://github.com/nofeed/wwft-market-it
+uv tool install git+https://github.com/nofeed/wwft@v0.1.1 --with git+https://github.com/nofeed/wwft-market-it
 ```
 
 Upgrading from 0.1.0: the Italy pack used to be built in. After the upgrade, run
@@ -221,7 +221,7 @@ Known limit: like the protected-category flag, these flags show only on jobs a f
 A negation reaches at most four words and stops at punctuation (. , ; : ? ! •), so "You will not,
 however, need to be based in the EU" is read as a region restriction (known limit).
 
-Not covered in 0.1.0: public-sector jobs. Public competitions (concorsi pubblici on inPA or in the
+Not covered in 0.1.1: public-sector jobs. Public competitions (concorsi pubblici on inPA or in the
 Gazzetta Ufficiale) are not searched; an inPA source may follow after a check of its terms.
 
 The MCP server and the CLI can run at the same time: rate limits and upgrades are shared through the
