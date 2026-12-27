@@ -98,12 +98,15 @@ def record_fetch(conn: sqlite3.Connection, source: str, scope: str, status: str,
         _log(conn, source, scope, "fetch", status, at)
 
 
-def last_fetch(conn: sqlite3.Connection, source: str, scope: str) -> str | None:
-    """When the latest complete fetch started (a partial one doesn't make the cache fresh)."""
+def last_fetch(
+    conn: sqlite3.Connection, source: str, scope: str, statuses: tuple[str, ...] = ("ok",)
+) -> str | None:
+    """When the latest fetch that ended so started; a partial one doesn't make the cache fresh."""
+    marks = ",".join("?" * len(statuses))
     row = conn.execute(
         "SELECT max(at) AS at FROM source_fetches WHERE source = ? AND scope = ? AND kind = 'fetch' "
-        "AND status = 'ok'",
-        (source, scope),
+        f"AND status IN ({marks})",
+        (source, scope, *statuses),
     ).fetchone()
     return row["at"] if row else None
 
