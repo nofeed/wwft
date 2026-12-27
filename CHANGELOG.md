@@ -30,8 +30,8 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
   and says what Enter keeps.
 - `wwft init` under uv stops after printing a market pack's install command: run it, then
   `wwft init` again.
-- A feed source whose fetch fails or is rate limited still shows its stored jobs, with when they
-  were fetched.
+- A feed source whose fetch fails or is rate limited still shows the jobs of its last fetch, with when
+  they were fetched, if that was within 24 hours.
 - `markets` can't be set empty.
 - The guides to writing a source and a market pack moved to `docs/`.
 - The contract filter acts on permanent, and the work mode filter on hybrid read from the ad's

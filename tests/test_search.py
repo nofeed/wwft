@@ -4,7 +4,7 @@ import logging
 import time
 from collections import Counter
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -18,10 +18,11 @@ from support.stored import save_job
 
 import wwft.search as search
 from wwft import embeddings, server
+from wwft.budget import record_fetch
 from wwft.db import set_notice
 from wwft.extraction import Extraction, extract
 from wwft.extraction.models import SpokenLanguage, Stated
-from wwft.jobs import save_listings
+from wwft.jobs import save_listings, short_day
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
 from wwft.packs import all_families, load_pack, load_packs
@@ -824,15 +825,58 @@ async def test_a_network_error_is_logged_with_its_type(ready):
     assert sent["status"] == "ConnectError"
 
 
+def _age_fetches(store, hours, status="ok"):
+    at = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+    with store.conn:
+        store.conn.execute("UPDATE source_fetches SET at = ?, status = ? WHERE kind = 'fetch'", (at, status))
+        store.conn.execute("UPDATE job_sources SET last_seen_at = ?", (at,))
+    return at
+
+
+@pytest.mark.parametrize("fetched", ["ok", "partial"])
+@pytest.mark.parametrize(
+    ("answer", "per_minute", "status"),
+    [(500, 1000, "failed"), (429, 1000, "rate_limited"), (500, 1, "rate_limited")],
+)
+@respx.mock
+async def test_a_feed_that_fails_shows_no_jobs_fetched_over_a_day_ago(
+    ready, fetched, answer, per_minute, status
+):
+    routes = mock_sources(respx.mock)
+    first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    _age_fetches(ready, hours=25, status=fetched)
+    routes["remotive"].mock(side_effect=None, return_value=httpx.Response(answer))
+    set_setting(ready, "sources.rate_limits", {"remotive": per_minute}, "user")
+    assert first["total"] > 0
+    for _ in range(2):  # a failed fetch doesn't make the old jobs recent
+        again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+        assert again["total"] == 0 and "served" not in again["sources"][0]
+        assert again["sources"][0]["status"] in (status, "rate_limited")
+
+
+@respx.mock
+async def test_a_partial_fetch_newer_than_a_complete_one_is_said_to_be_partial(ready):
+    mock_sources(respx.mock)
+    await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    _age_fetches(ready, hours=20, status="partial")
+    record_fetch(
+        ready.conn, "remotive", "remote", "ok", (datetime.now(UTC) - timedelta(hours=22)).isoformat()
+    )
+    set_setting(ready, "sources.rate_limits", {"remotive": 1}, "user")
+    again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    assert (again["sources"][0]["served"], again["sources"][0]["partial"]) == (
+        "stored",
+        "partial: rate limit",
+    )
+
+
 @respx.mock
 async def test_a_rate_limited_feed_serves_its_last_complete_fetch(ready):
     mock_sources(respx.mock)
     first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
     cached = await search_jobs(ready, SearchFilters(sources=["remotive"]))
     assert cached["sources"][0]["status"] == "cached" and not any("fetched" in job for job in cached["jobs"])
-    with ready.conn:
-        ready.conn.execute("UPDATE source_fetches SET at = '2026-01-01T00:00:00+00:00' WHERE kind = 'fetch'")
-        ready.conn.execute("UPDATE job_sources SET last_seen_at = '2026-01-01T00:00:00+00:00'")
+    fetched_at = _age_fetches(ready, hours=23)
     set_setting(ready, "sources.rate_limits", {"remotive": 1}, "user")
     again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
     (remotive,) = again["sources"]
@@ -842,7 +886,7 @@ async def test_a_rate_limited_feed_serves_its_last_complete_fetch(ready):
         first["total"],
     )
     assert remotive["note"].startswith("rate limited until") and "locations" in remotive["approximate"]
-    assert {job["fetched"] for job in again["jobs"]} == {"1 Jan"}
+    assert {job["fetched"] for job in again["jobs"]} == {short_day(fetched_at)}
     assert not any("fetched" in job for job in first["jobs"])
 
 
@@ -859,14 +903,14 @@ async def test_a_feed_that_fails_still_shows_its_stored_jobs_with_when_they_were
 ):
     routes = mock_sources(respx.mock)
     first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
+    fetched_at = _age_fetches(ready, hours=23)
+    later = (datetime.now(UTC) + timedelta(days=2)).isoformat()
     with ready.conn:
-        ready.conn.execute("UPDATE source_fetches SET at = '2026-01-01T00:00:00+00:00' WHERE kind = 'fetch'")
-        ready.conn.execute("UPDATE job_sources SET last_seen_at = '2026-01-01T00:00:00+00:00'")
         ready.conn.execute(  # a second listing of one job, seen later: the newest date wins
             "INSERT INTO job_sources (job_id, source, source_id, scope, url, posted_at, raw, fields, ats, "
             "first_seen_at, last_seen_at) SELECT job_id, source, source_id || '-again', scope, url, "
-            "posted_at, raw, fields, ats, first_seen_at, '2026-01-05T00:00:00+00:00' FROM job_sources "
-            "ORDER BY id LIMIT 1"
+            "posted_at, raw, fields, ats, first_seen_at, ? FROM job_sources ORDER BY id LIMIT 1",
+            (later,),
         )
         twice = ready.conn.execute("SELECT min(job_id) FROM job_sources").fetchone()[0]
     routes["remotive"].mock(side_effect=None, return_value=httpx.Response(answer))
@@ -878,19 +922,14 @@ async def test_a_feed_that_fails_still_shows_its_stored_jobs_with_when_they_were
     assert "locations" in remotive["approximate"]
     assert again["total"] == first["total"] > 0
     dates = {job["id"]: job["fetched"] for job in again["jobs"]}
-    assert dates.pop(twice) == "5 Jan" and set(dates.values()) == {"1 Jan"}
+    assert dates.pop(twice) == short_day(later) and set(dates.values()) == {short_day(fetched_at)}
 
 
 @respx.mock
 async def test_a_rate_limited_feed_with_only_a_partial_fetch_shows_that_fetch(ready):
     mock_sources(respx.mock)
     first = await search_jobs(ready, SearchFilters(sources=["remotive"]))
-    with ready.conn:
-        ready.conn.execute(
-            "UPDATE source_fetches SET status = 'partial', at = '2026-01-01T00:00:00+00:00' "
-            "WHERE kind = 'fetch'"
-        )
-        ready.conn.execute("UPDATE job_sources SET last_seen_at = '2026-01-01T00:00:00+00:00'")
+    fetched_at = _age_fetches(ready, hours=23, status="partial")
     set_setting(ready, "sources.rate_limits", {"remotive": 1}, "user")
     again = await search_jobs(ready, SearchFilters(sources=["remotive"]))
     (remotive,) = again["sources"]
@@ -908,7 +947,7 @@ async def test_a_rate_limited_feed_with_only_a_partial_fetch_shows_that_fetch(re
         "rate_limited", "stored", "partial: rate limit",
     )  # fmt: skip
     assert again["total"] == first["total"] > 0
-    assert {job["fetched"] for job in again["jobs"]} == {"1 Jan"}
+    assert {job["fetched"] for job in again["jobs"]} == {short_day(fetched_at)}
 
 
 @respx.mock

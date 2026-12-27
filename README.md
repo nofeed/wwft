@@ -176,8 +176,8 @@ on your machine; you answer for your own use of your key.
 Adzuna is asked once per location (Milan is sent as Milano), up to
 `sources.adzuna.max_locations_per_search`; past that, wwft filters by place itself. Every HTTP request is
 logged, so a source's rate limit holds across searches and processes: a source over its limit is
-skipped with "rate limited until" a time (feeds serve their cache), and one source failing never stops
-the others. Remote-only boards run when `remote` is anything but `onsite`, and Adzuna then also
+skipped with "rate limited until" a time (feeds serve their last fetch for up to 24 hours), and one
+source failing never stops the others. Remote-only boards run when `remote` is anything but `onsite`, and Adzuna then also
 makes one remote call per market (`it:remote`: the pack's remote words, no place; never cached) and
 it is switched off alone with `adzuna:it:remote` in `sources.disabled`. A remote job is
 not tied to your markets: it is set aside only when the region its source states names countries or
