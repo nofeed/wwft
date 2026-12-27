@@ -104,6 +104,7 @@ wwft set spoken_languages "it native, en C1"
 wwft set remote any                  # anything but onsite also searches remote-only boards
 wwft set work_rights eu              # where you can be hired: eu, eea or country codes
 wwft set remote.respect_region_restrictions off   # show remote jobs whatever region they state
+wwft set remote.named_country ignore          # show remote jobs whose office is in another country
 wwft set remote.min_overlap_hours 3             # flag remote jobs with fewer shared working hours
 wwft set markets "it, de"            # several markets merge into one result list
 wwft set currency.rates "2026-12-16 CHF=0.93, USD=1.07"  # units per euro; default: shipped ECB rates
@@ -179,19 +180,30 @@ logged, so a source's rate limit holds across searches and processes: a source o
 skipped with "rate limited until" a time (feeds serve their last fetch for up to 24 hours), and one
 source failing never stops the others. Remote-only boards run when `remote` is anything but `onsite`, and Adzuna then also
 makes one remote call per market (`it:remote`: the pack's remote words, no place; never cached) and
-it is switched off alone with `adzuna:it:remote` in `sources.disabled`. A remote job is
-not tied to your markets: it is set aside only when the region its source states names countries or
-regions none of which cover your `work_rights` ("USA Only" for someone with EU rights), and the
-reason quotes that wording. Worldwide, Europe, EU or no stated region pass (EEA and Swiss rights
-satisfy EU and EEA ads; `remote.region_coverage` replaces the countries of a region, e.g.
-`eu: at, be, ch`); a time zone it states (CET, GMT+1) is kept as the job's `stated_zone` and never
-restricts, but a remote job whose stated zone shares fewer than `remote.min_overlap_hours` (default 4)
-working hours (9 to 18) with your computer's time zone gets a flag; a region naming no place wwft knows is shown with the flag "hiring region not
-recognised". Only a stated remote region counts: an office location ("London, United Kingdom") is
-not one. Places are every ISO country plus regions such as EMEA, LATAM or APAC, named in English and
-Italian; packs can add names. With `work_rights` unset or `remote.respect_region_restrictions` off,
-nothing is set aside for region. Setup proposes `work_rights` from your locations (Milano suggests
-eu; Norway would suggest eea) and stores it, lowercase, only when you confirm it.
+it is switched off alone with `adzuna:it:remote` in `sources.disabled`.
+
+A remote job hires where its locations and its source's country field say, and the first of these it
+names decides:
+
+1. one of your markets, or a place in one ("Madrid / Milan" when your market is Italy): shown;
+2. a wider region (EU, EMEA, Worldwide): your `work_rights` decide, and a region that doesn't cover them
+   is set aside. EEA and Swiss rights satisfy EU and EEA ads; `remote.region_coverage` replaces the
+   countries of a region, e.g. `eu: at, be, ch`;
+3. another country ("Madrid, Spain", "USA only"): set aside as "hires in Spain", unless `work_rights`
+   lists that country itself (`us`; `eu` doesn't open Spain);
+4. anything else: shown. "Remote" and its translations state no place; a place wwft doesn't know, such
+   as a foreign city with no country, gets the flag "hiring region not recognised".
+
+A country or region that only the ad's text names ("must be based in Spain") is a flag. An office option
+("Remote or London") is not a hiring place. A time zone (CET, GMT+1) never restricts: it is kept as the
+job's `stated_zone`, and one that shares fewer than `remote.min_overlap_hours` (default 4) working hours
+(9 to 18) with your computer's time zone gets a flag. Places are every ISO country, the US states and
+regions such as EMEA, LATAM or APAC, named in English and Italian; packs can add names. With
+`remote.named_country` set to `ignore`, only a region stated as remote ("Remote - UK", "UK only")
+counts, judged by `work_rights`. With `work_rights` unset or `remote.respect_region_restrictions` off,
+nothing is set aside for region. Setup proposes `work_rights` from your locations (Milano suggests eu;
+Norway would suggest eea) and stores it, lowercase, only when you confirm it.
+
 Nothing is guessed and nothing is dropped silently: every search reports how many jobs it set aside and why, the percent of results in each verification category, which saved preferences it
 applied, and the status of every source, with the filters a source couldn't apply itself (wwft
 applies those locally; the response lists them as approximate).

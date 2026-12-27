@@ -4,6 +4,7 @@ import html
 from datetime import timedelta
 
 from wwft.sources import (
+    REMOTE,
     Job,
     NormaliseContext,
     RawJob,
@@ -52,13 +53,15 @@ class Greenhouse(BoardAdapter):
         return posting
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
+        location = (raw.get("location") or {}).get("name")
         return Job(
             source=self.info.id,
             source_id=str(raw["id"]),
             url=raw["absolute_url"],
             title=raw["title"].strip(),
             company=self.employer_hint(raw, ctx),
-            location=(raw.get("location") or {}).get("name"),
+            location=location,
+            remote="remote" if REMOTE.search(location or "") else "unknown",
             posted_at=day_of(raw.get("first_published")),
             updated_at=day_of(raw.get("updated_at")),
             raw=raw,

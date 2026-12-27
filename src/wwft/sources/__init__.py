@@ -50,10 +50,10 @@ _BLOCK_TAGS = {
 _CELL_TAGS = {"td", "th", "img"}
 DEFAULT_BACKOFF_SECONDS = 60
 MAX_BACKOFF_SECONDS = 3600
-_REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
+REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _FILLER = re.compile(r"\b(?:full|fully|hybrid|flexible|job|only|first)\b|\b100\s*%", re.IGNORECASE)
-_OFFICE_OPTION = re.compile(r"\bremote\s+or\b|\bor\s+remote\b", re.IGNORECASE)
+OFFICE_OPTION = re.compile(r"\bremote\s+or\b|\bor\s+remote\b", re.IGNORECASE)
 _HYBRID = re.compile(r"\bhybrid\b", re.IGNORECASE)
 _NOT_A_PLACE = re.compile(r"on-?site|office|worldwide|anywhere", re.IGNORECASE)
 
@@ -257,21 +257,21 @@ def stated_region(location: str | None) -> str | None:
     ("London, United Kingdom"), an office option ("Remote or London") or filler ("Fully Remote",
     "Remote / Hybrid") says nothing about it."""
     text = (location or "").strip()
-    places = _FILLER.sub("", _REMOTE.sub("", text)).strip(" -,:/()")
-    if _OFFICE_OPTION.search(text):
+    places = _FILLER.sub("", REMOTE.sub("", text)).strip(" -,:/()")
+    if OFFICE_OPTION.search(text):
         return None
-    return text if places and (_REMOTE.search(text) or _ONLY.search(text)) else None
+    return text if places and (REMOTE.search(text) or _ONLY.search(text)) else None
 
 
 def work_mode_note(location: str | None) -> str | None:
     """What a remote location adds to the work mode: "hybrid" for "Remote / Hybrid", "office:<place>" for
     "Remote or <place>"; a work-mode word after "or" ("Remote or Onsite") is no place."""
     text = (location or "").strip()
-    if not _REMOTE.search(text):
+    if not REMOTE.search(text):
         return None
     if _HYBRID.search(text):
         return "hybrid"
-    place = _OFFICE_OPTION.sub("", text).strip(" -,:/()") if _OFFICE_OPTION.search(text) else ""
+    place = OFFICE_OPTION.sub("", text).strip(" -,:/()") if OFFICE_OPTION.search(text) else ""
     return None if _NOT_A_PLACE.fullmatch(place) or not place else f"office:{place}"
 
 

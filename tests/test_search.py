@@ -74,7 +74,7 @@ async def test_one_search_merges_every_source_and_explains_what_it_set_aside(rea
     assert result["set_aside"] == {
         "other role family": 1,
         "outside your locations": 1,
-        'region restricted ("USA Only")': 1,
+        'hires in United States ("USA Only")': 1,
     }
     assert result["applied_preferences"] == {
         "role_families": ["backend", "platform"],
@@ -983,8 +983,9 @@ def _remote_job(region):
         (None, (None, [])),
         ("Worldwide", (None, [])),
         ("EU", (None, [])),
-        ("Germany", (None, [])),  # outside the active markets, inside your work rights
-        ("US only", ('region restricted: "US only"', [])),
+        ("Germany", ('hires in Germany: "Germany"', [])),  # inside your EU rights, outside your markets
+        ("US only", ('hires in United States: "US only"', [])),
+        ("LATAM", ('region restricted: "LATAM"', [])),
         ("Narnia", (None, ['hiring region not recognised: "Narnia"'])),  # neither passed nor set aside
     ],
 )
@@ -998,12 +999,12 @@ def test_a_job_is_open_when_any_listing_is_open_to_you():
     judge = _judge(SearchFilters(), ["eu"])
     job = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": r}} for r in ("US only", "EU")]}
     assert _judged(judge, job) == (None, [])
-    mixed = _remote_job("US only") | {
-        "listings": [{"fields": {"hiring_region": r}} for r in ("US only", "Narnia")]
-    }
-    assert _judged(judge, mixed) == (None, ['hiring region not recognised: "Narnia"'])
-    only_us = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": "US only"}}] * 2}
-    assert _judged(judge, only_us) == ('region restricted: "US only"', [])
+    both = [{"fields": {"hiring_region": r}} for r in ("US only", "Narnia")]
+    assert _judged(judge, job | {"listings": both}) == ('hires in United States: "US only; Narnia"', [])
+    stated = replace(judge, named_country="ignore")
+    assert _judged(stated, job | {"listings": both}) == (None, ['hiring region not recognised: "Narnia"'])
+    only_us = job | {"listings": [{"fields": {"hiring_region": "US only"}}] * 2}
+    assert _judged(judge, only_us) == ('hires in United States: "US only"', [])
 
 
 def test_every_stated_restriction_is_quoted():
@@ -1011,7 +1012,12 @@ def test_every_stated_restriction_is_quoted():
     job = _remote_job("US only") | {
         "listings": [{"fields": {"hiring_region": r}} for r in ("US only", "Canada only")]
     }
-    assert _judged(judge, job) == ('region restricted: "US only; Canada only"', [])
+    assert _judged(judge, job) == (
+        'hires in Canada, United States: "US only; Canada only"',
+        [],
+    )
+    stated = replace(judge, named_country="ignore")
+    assert _judged(stated, job) == ('region restricted: "US only; Canada only"', [])
 
 
 @pytest.mark.parametrize(
@@ -1053,7 +1059,7 @@ def test_a_stated_zone_far_from_yours_is_flagged_never_set_aside(zone, local, fl
 def test_a_listing_with_no_region_does_not_outvote_one_that_restricts():
     judge = _judge(SearchFilters(), ["eu"])
     job = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": r}} for r in (None, "US only")]}
-    assert _judged(judge, job) == ('region restricted: "US only"', [])
+    assert _judged(judge, job) == ('hires in United States: "US only"', [])
     assert _judged(judge, _remote_job(None) | {"listings": [{"fields": {}}]}) == (None, [])
 
 
@@ -1084,7 +1090,7 @@ async def test_with_region_restrictions_off_every_remote_job_is_shown(ready):
     )
     result = await search_jobs(ready, SearchFilters())
     assert ("Backend Engineer", "USCo") in _by_title(result)
-    assert not any(reason.startswith("region") for reason in result["set_aside"])
+    assert not any(reason.startswith(("region", "hires in")) for reason in result["set_aside"])
 
 
 @respx.mock
@@ -1092,12 +1098,101 @@ async def test_without_work_rights_nothing_is_set_aside_for_region(ready):
     mock_sources(respx.mock)
     set_setting(ready, "work_rights", None, "user")
     result = await search_jobs(ready, SearchFilters())
-    assert not any(reason.startswith("region") for reason in result["set_aside"])
+    assert not any(reason.startswith(("region", "hires in")) for reason in result["set_aside"])
     assert _by_title(result)[("Backend Engineer", "USCo")]["flags"] == []
 
 
+def _located(*places, **fields):
+    """A remote job whose listings each state a location and a country."""
+    listings = [{"fields": {"location": where, "country": country} | fields} for where, country in places]
+    return _remote_job(None) | {"listings": listings}
+
+
+def _unrecognised(quote):
+    return None, [f'hiring region not recognised: "{quote}"']
+
+
+@pytest.mark.parametrize(
+    ("location", "country", "verdict"),
+    [
+        ("Madrid", "ES", ('hires in Spain: "Madrid"', [])),
+        ("London", "GB", ('hires in United Kingdom: "London"', [])),
+        ("Remote", "ES", ("hires in Spain", [])),
+        ("Madrid, Spain", None, ('hires in Spain: "Madrid, Spain"', [])),
+        ("Remote, United Kingdom", None, ('hires in United Kingdom: "Remote, United Kingdom"', [])),
+        ("Remote - California", None, ('hires in United States: "Remote - California"', [])),
+        ("US-CA", None, ('hires in United States: "US-CA"', [])),
+        ("USA only", None, ('hires in United States: "USA only"', [])),
+        ("Madrid / Milan", "ES", (None, [])),
+        ("Madrid · Milan", "ES", (None, [])),
+        ("Remote, United States or Italy", None, (None, [])),
+        ("Milano o Remoto", None, (None, [])),
+        ("Remote Milan", "GB", (None, [])),
+        ("Sesto San Giovanni", None, (None, [])),
+        ("Lombardia", None, (None, [])),
+        ("Rovereto sulla Luna", "IT", (None, [])),
+        ("Rovereto sulla Luna", None, _unrecognised("Rovereto sulla Luna")),
+        ("Berlin, Europe", "DE", (None, [])),
+        ("Spain or EU", None, (None, [])),
+        ("Madrid, LATAM", None, _unrecognised("Madrid, LATAM")),
+        ("Europe (no UK)", None, _unrecognised("Europe (no UK)")),
+        ("Berlin", None, _unrecognised("Berlin")),
+        ("Remote (CA)", None, _unrecognised("Remote (CA)")),
+        ("Omaha, NE", None, _unrecognised("Omaha, NE")),  # Ne is a town near Genova
+        ("Berlin", "ZZ", _unrecognised("Berlin")),
+        ("Remoto", None, (None, [])),
+        ("Poste à distance", None, (None, [])),
+        ("Work from home", None, (None, [])),
+        ("Homeoffice", None, (None, [])),
+        ("Remote (CET)", None, (None, [])),
+        (None, None, (None, [])),
+    ],
+)
+def test_a_remote_job_hires_where_its_location_says(location, country, verdict):
+    judge = _judge(SearchFilters(), ["eu"])
+    assert _judged(judge, _located((location, country))) == verdict
+    assert _judged(judge, _located(("Remote", None), (location, country))) == verdict
+
+
+def test_a_named_country_passes_when_work_rights_list_it_itself():
+    job = _located(("USA only", None))
+    assert _judged(_judge(SearchFilters(), ["eu", "us"]), job) == (None, [])
+    assert _judged(_judge(SearchFilters(), ["eu", "es"]), _located(("Madrid", "ES"))) == (None, [])
+
+
+def test_ignoring_named_countries_reads_only_a_stated_region():
+    judge = replace(_judge(SearchFilters(), ["eu"]), named_country="ignore")
+    assert _judged(judge, _located(("London", "GB"))) == (None, [])
+    assert _judged(judge, _located(("Remote - UK", "GB"), hiring_region="Remote - UK")) == (
+        'region restricted: "Remote - UK"',
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    ("location", "wording", "verdict"),
+    [
+        ("Remote", "must be based in Spain", (None, ['hires in Spain: "must be based in Spain"'])),
+        ("Remote", "LATAM only", (None, ['region restricted: "LATAM only"'])),
+        ("Madrid, Spain", "must be based in Italy", (None, [])),
+        ("Madrid, Spain", "based in outside Italy", ('hires in Spain: "Madrid, Spain"', [])),
+        ("Remote", "must be based in commuting distance", (None, [])),
+    ],
+)
+def test_a_country_only_the_ads_wording_names_is_a_flag(location, wording, verdict):
+    found = Extraction(region_restriction=Stated(value=wording, quote=wording, confidence=0.7))
+    judge = _judge(SearchFilters(), ["eu"])
+    assert _judged(judge, _located((location, None)) | {"extraction": found}) == verdict
+
+
+def test_with_region_restrictions_off_a_named_country_is_shown():
+    judge = replace(_judge(SearchFilters(), ["eu"]), respect_regions=False)
+    assert _judged(judge, _located(("Madrid", "ES"))) == (None, [])
+
+
 @respx.mock
-async def test_a_remote_job_whose_region_is_outside_your_markets_is_included(ready):
+@pytest.mark.parametrize(("setting", "shown"), [("markets", False), ("ignore", True)])
+async def test_a_named_country_outside_your_markets_follows_the_setting(ready, setting, shown):
     routes = mock_sources(respx.mock)
     body = fixture("remotive.json")
     germany = body["jobs"][1] | {
@@ -1106,9 +1201,9 @@ async def test_a_remote_job_whose_region_is_outside_your_markets_is_included(rea
         "candidate_required_location": "Germany",
     }
     routes["remotive"].respond(json=body | {"jobs": [*body["jobs"], germany]})
+    set_setting(ready, "remote.named_country", setting, "user")
     result = await search_jobs(ready, SearchFilters())
-    assert _by_title(result)[("Backend Engineer", "GermanyCo")]["flags"] == []  # markets are it only
-    assert result["set_aside"]['region restricted ("USA Only")'] == 1
+    assert (("Backend Engineer", "GermanyCo") in _by_title(result)) is shown
 
 
 @pytest.fixture

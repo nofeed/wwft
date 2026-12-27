@@ -61,7 +61,11 @@ def test_regions_for_an_eu_citizen(region, verdict):
         ("Stati Uniti e Canada", "restricted"),
         ("Georgia", "unrecognised"),  # country or US state: never guessed
         ("Georgia, USA", "restricted"),
-        ("GA", "restricted"),
+        ("Atlanta, GA", "unrecognised"),  # a two-letter code in a text may be any word
+        ("Smart working", "open"),
+        ("Poste à distance", "open"),
+        ("Work from home", "open"),
+        ("Remoto/a", "open"),
         ("Tbilisi", "restricted"),
         ("Full remote", "open"),
         ("Remote job", "open"),

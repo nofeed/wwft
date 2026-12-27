@@ -33,6 +33,11 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - A feed source whose fetch fails or is rate limited still shows the jobs of its last fetch, with when
   they were fetched, if that was within 24 hours.
 - `markets` can't be set empty.
+- A remote job that names a country outside your markets, or whose source gives one, is set aside as
+  "hires in <country>", unless `work_rights` lists that country itself. `remote.named_country: ignore`
+  brings back the old reading, where an office location doesn't count.
+- Remote Lever jobs show all their locations, a Greenhouse location that says remote sets the work
+  mode, and Arbeitnow jobs no longer claim Germany as their country.
 - The guides to writing a source and a market pack moved to `docs/`.
 - The contract filter acts on permanent, and the work mode filter on hybrid read from the ad's
   wording: the labelled set now measures both.

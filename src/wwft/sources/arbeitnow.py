@@ -62,7 +62,6 @@ class Arbeitnow(SourceAdapter):
             title=raw["title"],
             company=raw.get("company_name") or None,
             location=location,
-            country="DE",
             remote="remote" if is_remote else "unknown",
             hiring_region=stated_region(location) if is_remote else None,
             employment_type=", ".join(raw.get("job_types") or []) or None,

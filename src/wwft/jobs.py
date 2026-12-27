@@ -24,7 +24,7 @@ from wwft.messages import Message, t
 from wwft.packs import MarketPack, WorkModePhrases
 from wwft.sources import Job, SourceInfo, WorkMode, source_name
 
-_SPLIT = re.compile(r"[,(/]")
+_SPLIT = re.compile(r"[,(/·]")
 # Each listing's own values; the job's are recomputed from them on every save, PAY all from one listing.
 MERGED = ("location", "country", "remote", "hiring_region", "stated_zone", "employment_type", "description")
 PAY = ("salary_min", "salary_max", "currency", "pay_period")

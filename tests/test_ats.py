@@ -40,6 +40,14 @@ async def test_greenhouse_jobs_read_as_a_page_with_their_own_employer(source_cli
     assert "\n" in media.description and "<" not in media.description and "&lt;" not in media.description
 
 
+@pytest.mark.parametrize(
+    ("location", "mode"), [("Remote, United Kingdom", "remote"), ("London", "unknown"), (None, "unknown")]
+)
+def test_a_greenhouse_location_that_says_remote_sets_the_work_mode(location, mode):
+    posting = fixture("greenhouse_shopfully.json")["jobs"][0] | {"location": {"name": location}}
+    assert Greenhouse({}, None).normalise(posting, _ctx(SHOPFULLY)).remote == mode
+
+
 @respx.mock
 async def test_greenhouse_get_and_liveness(source_client):
     ctx = _ctx(SHOPFULLY)

@@ -1,7 +1,7 @@
 {
-  "version": 2,
+  "version": 3,
   "source": "Countries: Unicode CLDR via Babel 2.19.0, English and Italian names, plus common short names. Continents from each country's IANA time zones, checked by hand; regions and their coverage written by wwft.",
-  "states": {"us": ["Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "Florida", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming", "Georgia, USA", "Georgia, US", "GA"]},
+  "states": {"us": ["Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "Florida", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming", "Georgia, USA", "Georgia, US"]},
   "blocs": {"eu": ["at", "be", "bg", "hr", "cy", "cz", "dk", "ee", "fi", "fr", "de", "gr", "hu", "ie", "it", "lv", "lt", "lu", "mt", "nl", "pl", "pt", "ro", "sk", "si", "es", "se"], "eea": ["at", "be", "bg", "hr", "cy", "cz", "dk", "ee", "fi", "fr", "de", "gr", "hu", "ie", "it", "lv", "lt", "lu", "mt", "nl", "pl", "pt", "ro", "sk", "si", "es", "se", "no", "is", "li"]},
   "countries": {
     "ad": ["Andorra"],
@@ -277,5 +277,6 @@
     "cee": {"names": ["CEE", "Central and Eastern Europe", "Central Eastern Europe"], "covers": ["al", "ba", "bg", "by", "cz", "ee", "hr", "hu", "lt", "lv", "md", "me", "mk", "pl", "ro", "rs", "sk", "si", "ua", "xk"]},
     "dach": {"names": ["DACH"], "covers": ["at", "ch", "de"]},
     "benelux": {"names": ["Benelux"], "covers": ["be", "lu", "nl"]}
-  }
+  },
+  "remote_words": ["Remote", "Remoto", "Remoto/a", "Da remoto", "Telelavoro", "Smart working", "Lavoro da casa", "Work from home", "WFH", "Home office", "Homeoffice", "Fernarbeit", "Télétravail", "Poste à distance", "À distance", "Teletrabajo"]
 }
