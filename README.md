@@ -14,16 +14,16 @@ repository's release tags until it is on PyPI. Install it any of these ways, or
 run it without installing:
 
 ```sh
-uv tool install git+https://github.com/nofeed/wwft@v0.1.1
-pip install git+https://github.com/nofeed/wwft@v0.1.1     # or: pipx install ...
-uvx --from git+https://github.com/nofeed/wwft@v0.1.1 wwft init   # no install
+uv tool install git+https://github.com/nofeed/wwft@v0.1.0
+pip install git+https://github.com/nofeed/wwft@v0.1.0     # or: pipx install ...
+uvx --from git+https://github.com/nofeed/wwft@v0.1.0 wwft init   # no install
 ```
 
 Ranking by resume similarity uses a local embedding model and is off by default. To use it, install
 the extra and pick a model:
 
 ```sh
-uv tool install 'wwft[embeddings] @ git+https://github.com/nofeed/wwft@v0.1.1'   # or: pip install '...'
+uv tool install 'wwft[embeddings] @ git+https://github.com/nofeed/wwft@v0.1.0'   # or: pip install '...'
 wwft set ranking.embedding_model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 ```
 
@@ -51,7 +51,7 @@ it without the plugin. `uv tool upgrade wwft` keeps every plugin installed that 
 market pack before `wwft init`, for example:
 
 ```sh
-uv tool install git+https://github.com/nofeed/wwft@v0.1.1 --with git+https://github.com/nofeed/wwft-market-it
+uv tool install git+https://github.com/nofeed/wwft@v0.1.0 --with git+https://github.com/nofeed/wwft-market-it
 ```
 
 Upgrading from 0.1.0: the Italy pack used to be built in. After the upgrade, run
