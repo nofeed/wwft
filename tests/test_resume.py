@@ -1,13 +1,22 @@
+import gzip
+
+import httpcore
 import httpx
 import pytest
 import respx
 from conftest import resume_text
 from support.documents import write_pdf
 
+from wwft import resume as resumes
 from wwft.extract import extract_claims
-from wwft.resume import LINKEDIN_REFUSAL, ResumeError, load_resume, store_resume
+from wwft.resume import LINKEDIN_REFUSAL, ResumeError, store_resume
 
 SENTINEL = "Zyxwvut Sentinel-Line 4242"
+pytestmark = pytest.mark.usefixtures("offline_dns")
+
+
+def load_resume(source):
+    return resumes.load_resume(source, max_download_mb=1)
 
 
 @pytest.mark.parametrize("kind", ["md", "pdf", "docx"])
@@ -49,7 +58,12 @@ def test_missing_file(tmp_path):
 
 @pytest.mark.parametrize(
     "url",
-    ["https://www.linkedin.com/in/someone", "https://it.linkedin.com/in/someone", "https://lnkd.in/abc"],
+    [
+        "https://www.linkedin.com/in/someone",
+        "https://it.linkedin.com/in/someone",
+        "https://lnkd.in/abc",
+        "https://linkedin。com/in/someone",
+    ],
 )
 def test_linkedin_urls_are_refused_without_fetching(url):
     with respx.mock(assert_all_called=False) as mock:
@@ -60,16 +74,92 @@ def test_linkedin_urls_are_refused_without_fetching(url):
     assert not route.called
 
 
+def _redirect(url, to):
+    return respx.get(url).respond(302, headers={"location": to})
+
+
 @respx.mock
-def test_redirect_to_linkedin_is_refused():
-    respx.get("https://short.example/cv").mock(
-        return_value=httpx.Response(302, headers={"location": "https://www.linkedin.com/in/someone"})
-    )
-    respx.get("https://www.linkedin.com/in/someone").mock(
-        return_value=httpx.Response(200, text="<html></html>")
-    )
-    with pytest.raises(ResumeError, match="LinkedIn"):
+def test_a_redirect_through_linkedin_is_refused_before_fetching_it():
+    _redirect("https://short.example/cv", "https://www.linkedin.com/in/someone")
+    linkedin = _redirect("https://www.linkedin.com/in/someone", "https://cv.example/alex")
+    with pytest.raises(ResumeError) as info:
         load_resume("https://short.example/cv")
+    assert str(info.value) == LINKEDIN_REFUSAL
+    assert not linkedin.called
+
+
+@pytest.mark.parametrize(
+    ("url", "message"),
+    [
+        ("http://cv.example/alex", "not an https page"),
+        ("https://localhost/cv", "localhost is not a public address"),
+        ("https://10.0.0.8/cv", "10.0.0.8 is not a public address"),
+        ("https://[::1]/cv", "::1 is not a public address"),
+        ("https://intranet.example/cv", "intranet.example is not a public address"),
+    ],
+)
+@pytest.mark.parametrize("redirected", [False, True])
+@respx.mock
+def test_only_public_https_pages_are_fetched_at_every_hop(offline_dns, url, message, redirected):
+    offline_dns["intranet.example"] = "192.168.1.20"
+    target = respx.route(url=url)
+    _redirect("https://short.example/cv", url)
+    with pytest.raises(ResumeError, match=message):
+        load_resume("https://short.example/cv" if redirected else url)
+    assert not target.called
+
+
+@respx.mock
+def test_endless_redirects_are_refused():
+    _redirect("https://short.example/cv", "https://short.example/cv")
+    with pytest.raises(ResumeError, match="over 5 redirects"):
+        load_resume("https://short.example/cv")
+
+
+@pytest.mark.parametrize("headers", [{}, {"Content-Encoding": "gzip"}])
+@respx.mock
+def test_a_download_over_the_limit_is_refused(headers):
+    page = b"a" * 1_000_001
+    respx.get("https://cv.example/big").respond(
+        200, content=gzip.compress(page) if headers else page, headers=headers
+    )
+    with pytest.raises(ResumeError, match="over 1 MB"):
+        load_resume("https://cv.example/big")
+
+
+def _serve(monkeypatch, headers):
+    """Every connection gets this reply; returns the addresses connected to."""
+    connected = []
+
+    async def connect_tcp(backend, host, port, *args):
+        connected.append((host, port))
+        return httpcore.AsyncMockStream(
+            [b"HTTP/1.1 200 OK\r\n%sContent-Length: 12\r\n\r\n<p>Hello</p>" % headers]
+        )
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect_tcp)
+    return connected
+
+
+def test_a_broken_compressed_page_is_refused_clearly(monkeypatch):
+    _serve(monkeypatch, b"Content-Encoding: deflate\r\n")
+    with pytest.raises(ResumeError, match="could not decompress https://cv.example/x"):
+        load_resume("https://cv.example/x")
+
+
+@pytest.mark.parametrize(
+    ("site", "name"),
+    [
+        ("cv.example", "cv.example"),
+        ("cv.example.", "cv.example."),
+        ("münchen.example", "xn--mnchen-3ya.example"),
+    ],
+)
+def test_the_download_connects_to_the_address_it_checked(offline_dns, monkeypatch, site, name):
+    offline_dns[name] = "93.184.216.34"
+    connected = _serve(monkeypatch, b"")
+    assert load_resume(f"https://{site}/alex").text == "Hello"
+    assert connected == [("93.184.216.34", 443)]
 
 
 @respx.mock

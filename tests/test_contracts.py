@@ -167,7 +167,12 @@ def test_declared_defaults_are_the_ones_from_before_c0():
             "skill": 35, "seniority": 15, "location": 30, "language": 10, "salary": 10,
         },
     }  # fmt: skip
-    lane_e = {"verify.top_n": 20, "min_verification": "unverifiable", "verify.max_age_days": 60}
+    lane_e = {
+        "verify.top_n": 20,
+        "min_verification": "unverifiable",
+        "verify.max_age_days": 60,
+        "resume.max_download_mb": 10,
+    }
     lane_g = {"preferred_stack": None}  # optional, so setup does not ask for it
     lane_f = {
         "day_rate_floor": None, "excluded_seniority": [], "excluded_contract_type": [],

@@ -67,7 +67,8 @@ wwft init
 ```
 
 `wwft init` asks for your resume (a PDF, DOCX, Markdown or text file, or a URL; LinkedIn URLs are
-refused, use LinkedIn's "Save to PDF" and import the file), then walks through your preferences:
+refused, use LinkedIn's "Save to PDF" and import the file). A URL must be https on a public address, at
+every redirect, and at most `resume.max_download_mb` (default 10) large. Setup then walks through your preferences:
 role families, locations, remote, salary floor, spoken languages with CEFR levels and deal-breakers,
 plus an optional [Adzuna](https://developer.adzuna.com/) key.
 
