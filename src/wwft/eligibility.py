@@ -43,7 +43,10 @@ _ANYWHERE_IN = re.compile(
     r"\banywhere\s+(?:in|within)\s+(?!the world\b)"
 )  # "Anywhere in Spain" is Spain, not worldwide
 _NEGATION = re.compile(r"\b(?:non|except|excluding|excl|outside)\b", re.IGNORECASE)
-_NEGATES_PLACE = re.compile(r"\b(?:no|not|but|excluded|without)\W*$")  # only when a place follows
+_NEGATES_PLACE = re.compile(
+    r"\b(?:but|(?:no|not|excluded|without)(?:\s+(?:available|open|eligible|hiring))?(?:\s+(?:in|to|for|from))?"
+    r"(?:\s+the)?)\W*$"
+)  # only when a place follows
 _GLUE_WORDS = (
     r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|full|fully|hybrid|flexible|"
     r"job|first|100)\b"
@@ -51,7 +54,7 @@ _GLUE_WORDS = (
 _GLUE = re.compile(rf"{_GLUE_WORDS}|[\W_]+")
 _BREAK = r"[,;:/|()]"
 _DASH = re.compile(r"\s[-–—]\s")
-_TOWN_BEFORE = re.compile(r"[^,;:/|()]+[,(|]\s*$")
+_TOWN_BEFORE = re.compile(r"[^,;:/|()]+[,(|]\s*(?:[a-z]{2,3}\s*,\s*)?$")
 _PART = re.compile(rf"{_BREAK}|{_GLUE_WORDS}", re.IGNORECASE)
 
 
@@ -147,7 +150,7 @@ class Places:
         return [part for part in found if len(part) > 2]  # "Omaha, NE" is not the town of Ne
 
     def without_foreign_towns(self, text: str, markets: set[str]) -> str:
-        """The text without a town right before a country outside the markets: "Cologne, Germany"."""
+        """The text without the towns whose country, outside the markets, follows ("Naples, FL, USA")."""
         plain = _plain(text)
         for found in reversed(list(self.pattern.finditer(plain))):
             key = self.by_name[found.group()]

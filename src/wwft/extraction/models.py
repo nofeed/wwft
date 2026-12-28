@@ -95,7 +95,7 @@ class Extraction(BaseModel):
     skills: list[Skill] = Field(default_factory=list)
     spoken_languages: list[SpokenLanguage] = Field(default_factory=list)
     primary_stack: list[Skill] = Field(default_factory=list)  # required stack skills of a tech role
-    region_restriction: Stated[str] | None = None
+    region_restrictions: list[Stated[str]] = Field(default_factory=list)
     compliance: list[Stated[Compliance]] = Field(default_factory=list)  # flags only (finding 19)
 
     def quotes(self) -> list[str]:
@@ -103,12 +103,12 @@ class Extraction(BaseModel):
         single: list[Quoted | None] = [self.salary, self.target_pay, self.seniority_stated]
         single += [self.min_experience_years, self.salary and self.salary.payments_per_year]
         single += [self.salary and self.salary.part_time_pay]
-        single += [self.ad_language, self.employer, self.agency_name, self.region_restriction]
+        single += [self.ad_language, self.employer, self.agency_name]
         single += [self.working_time, self.hours_per_week, self.conversion_prospect, self.reserved_category]
         single += [self.evergreen, self.ccnl, self.ccnl_level, self.ccnl_category]
         found = [item.quote for item in single if item]
         found += [self.salary.field_disagrees] if self.salary and self.salary.field_disagrees else []
         found += self.seniority_inferred.quotes if self.seniority_inferred else []
         many: list[Quoted] = [*self.contract_type, *self.skills, *self.spoken_languages, *self.practical]
-        many += [*self.certificates, *self.agency_signals, *self.compliance]
+        many += [*self.certificates, *self.agency_signals, *self.compliance, *self.region_restrictions]
         return found + [item.quote for item in many]

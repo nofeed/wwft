@@ -19,7 +19,7 @@ class ReasonCode(StrEnum):
     EXCLUDED_STACK = "excluded_stack"  # F
     BELOW_MATCH_THRESHOLD = "below_match_threshold"  # G
     REGION_RESTRICTED = "region_restricted"  # 1b
-    REMOTE_NAMED_COUNTRY = "remote_named_country"  # a flag when only the ad's wording names the country
+    REMOTE_NAMED_COUNTRY = "remote_named_country"  # a flag when only unsure wording names it
     NOT_ELIGIBLE = "not_eligible"  # later
     REQUIRED_LANGUAGE = "required_language"  # F
     AD_LANGUAGE = "ad_language"  # F: only the explicit "hide this language" override

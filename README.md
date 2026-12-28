@@ -196,7 +196,8 @@ hires, and the first of these they name decides:
 4. anything else: shown. "Remote" and its translations state no place; a place wwft doesn't know, such
    as a foreign city with no country, gets the flag "hiring region not recognised".
 
-An office option ("Remote or London") is not a hiring place. A time zone (CET, GMT+1) never restricts: it is kept as the
+Ad wording that may be about pay,
+benefits or a visa ("US only", "right to work in the UK") only flags the job. An office option ("Remote or London") is not a hiring place. A time zone (CET, GMT+1) never restricts: it is kept as the
 job's `stated_zone`, and one that shares fewer than `remote.min_overlap_hours` (default 4) working hours
 (9 to 18) with your computer's time zone gets a flag. Places are every ISO country, the US states and
 regions such as EMEA, LATAM or APAC, named in English and Italian; packs can add names. With

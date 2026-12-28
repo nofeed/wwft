@@ -25,7 +25,7 @@ from wwft.extraction.evergreen import open_application
 from wwft.extraction.language import ad_language
 from wwft.extraction.models import Extraction
 from wwft.extraction.profile import experience, min_experience_years, seniority_inferred, seniority_stated
-from wwft.extraction.region import region_restriction
+from wwft.extraction.region import region_restrictions
 from wwft.extraction.requirements import primary_stack, skills
 from wwft.extraction.reserved import reserved_category
 from wwft.extraction.salary import pay_country, salary
@@ -133,6 +133,6 @@ def extract(job: Mapping[str, Any]) -> Extraction:
         skills=found,
         spoken_languages=spoken_languages(text),
         primary_stack=primary_stack(found, title, company),
-        region_restriction=region_restriction(text),
+        region_restrictions=region_restrictions(text),
         compliance=compliance_issues(text, contracts),
     )

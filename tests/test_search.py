@@ -22,6 +22,7 @@ from wwft.budget import record_fetch
 from wwft.db import set_notice
 from wwft.extraction import Extraction, extract
 from wwft.extraction.models import SpokenLanguage, Stated
+from wwft.extraction.region import region_restrictions
 from wwft.jobs import save_listings, short_day
 from wwft.messages import Message
 from wwft.onboarding import work_rights_from_locations
@@ -1155,6 +1156,12 @@ def _unrecognised(quote):
         ("Cologne, Germany", None, ('hires in Germany: "Cologne, Germany"', [])),
         ("Cologne (Germany)", None, ('hires in Germany: "Cologne (Germany)"', [])),
         ("Cologne - Germany", None, ('hires in Germany: "Cologne - Germany"', [])),
+        ("Cologne, NRW, Germany", None, ('hires in Germany: "Cologne, NRW, Germany"', [])),
+        ("Naples, FL, USA", "US", ('hires in United States: "Naples, FL, USA"', [])),
+        ("London, UK · Milan", "GB", (None, [])),
+        ("Milan / London, UK", "GB", (None, [])),
+        ("Remote - not in Germany", None, _unrecognised("Remote - not in Germany")),
+        ("Remote (not available in the US)", None, _unrecognised("Remote (not available in the US)")),
         ("Cologne", "DE", ('hires in Germany: "Cologne"', [])),
         ("Cologne, Germany / Milan", "DE", (None, [])),
         ("North America", None, ('region restricted: "North America"', [])),
@@ -1206,23 +1213,26 @@ def test_ignoring_named_countries_reads_only_a_stated_region():
 @pytest.mark.parametrize(
     ("location", "wording", "verdict"),
     [
-        ("Remote", "must be based in Spain", ('hires in Spain: "must be based in Spain"', [])),
+        ("Remote", "You must be based in Spain", ('hires in Spain: "must be based in Spain"', [])),
         ("Remote", "must be based in Milan", (None, [])),
-        ("Remote", "LATAM only", ('region restricted: "LATAM only"', [])),
+        ("Remote", "LATAM only", (None, ['region restricted: "LATAM only"'])),
+        ("Remote", "Location: Italy, Spain\nRight to work in Spain", (None, [])),
+        ("Remote", "You must be based in LATAM", ('region restricted: "must be based in LATAM"', [])),
+        ("Remote", "Location: Remote - LATAM", ('region restricted: "Location: Remote - LATAM"', [])),
         ("Madrid, Spain", "must be based in Italy", (None, [])),
         ("Madrid, Spain", "LATAM only", ('region restricted: "Madrid, Spain; LATAM only"', [])),
-        ("Madrid, Spain", "based in outside Italy", ('hires in Spain: "Madrid, Spain"', [])),
+        ("Madrid, Spain", "must be based outside Italy", ('hires in Spain: "Madrid, Spain"', [])),
         ("Remote", "must be based in commuting distance", (None, [])),
     ],
 )
 def test_the_ads_wording_says_where_a_job_hires_too(location, wording, verdict):
-    found = Extraction(region_restriction=Stated(value=wording, quote=wording, confidence=0.7))
+    found = Extraction(region_restrictions=region_restrictions(wording))
     judge = _judge(SearchFilters(), ["eu"])
     assert _judged(judge, _located((location, None)) | {"extraction": found}) == verdict
 
 
 def test_a_region_in_the_ads_text_opens_a_job_its_source_ties_to_a_country():
-    found = Extraction(region_restriction=Stated(value="Location: EU", quote="Location: EU", confidence=0.7))
+    found = Extraction(region_restrictions=region_restrictions("Location: EU"))
     judge = _judge(SearchFilters(), ["eu"])
     assert _judged(judge, _located(("Remote", "DE")) | {"extraction": found}) == (None, [])
 

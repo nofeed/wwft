@@ -31,6 +31,7 @@ from wwft.eligibility import (
 )
 from wwft.employers import Employer, ats_listings, employer_stage
 from wwft.extraction.models import Practical
+from wwft.extraction.region import CLEAR
 from wwft.extraction.salary import pay_country
 from wwft.extraction.stage import extract_stage
 from wwft.hard_filters import Rules, main_stack, measured_or_flag, named
@@ -412,23 +413,28 @@ class Judge:
     def _hiring_country(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """Every place the listings and the ad's wording name, read as one."""
         listings = [listing["fields"] for listing in job["listings"]]
-        wording = job["extraction"].region_restriction
-        said = wording.value if wording and not self.places.negated(wording.value) else ""
-        if not self.places.named(said) and not self._in_market(said, None):
-            said = ""
+        wordings = [w for w in job["extraction"].region_restrictions if not self.places.negated(w.value)]
+        said = [w for w in wordings if self.places.named(w.value) or self._in_market(w.value, None)]
         countries = {(fields.get("country") or "").lower() for fields in listings} & self.places.covers.keys()
         stated = [("; ".join(self._named_places(fields)), fields.get("country")) for fields in listings]
-        quote = "; ".join(dict.fromkeys(filter(None, [*(text for text, _ in stated), said])))
-        if countries & self.markets or any(self._in_market(*place) for place in [*stated, (said, None)]):
+        quote = "; ".join(
+            dict.fromkeys(filter(None, [*(text for text, _ in stated), *(w.value for w in said)]))
+        )
+        places = [*stated, *((w.value, None) for w in said)]
+        if countries & self.markets or any(self._in_market(*place) for place in places):
             return None
         named = {*self.places.named(quote), *countries}
-        verdict = hiring_verdict(quote, named, self.markets, self.work_rights, self.places)
+        by_source = "; ".join(text for text, _ in stated)
+        verdict = hiring_verdict(by_source, named, self.markets, self.work_rights, self.places)
         if verdict != "elsewhere":
-            return self._region_reason(verdict, quote, flags)
-        if not self.respect_regions:
+            reason = self._region_reason(verdict, quote, flags)
+        elif self.respect_regions:
+            country = ", ".join(sorted(map(country_name, named)))
+            reason = Message.of("job.remote_named_country", "hires in {country}", quote, country=country)
+        else:
             return None
-        country = ", ".join(sorted(map(country_name, named)))
-        return Message.of("job.remote_named_country", "hires in {country}", quote, country=country)
+        sure = any(self.places.named(text) for text, _ in stated) or any(w.confidence == CLEAR for w in said)
+        return reason and measured_or_flag(reason, bool(countries) or sure, flags)
 
     def _in_market(self, text: str, country: str | None) -> bool:
         """The text names one of your markets or a place in one. A town alone gives way to the country its
@@ -437,7 +443,9 @@ class Judge:
         if self.markets.intersection(self.places.named(text)):
             return True
         parts = set(self.places.parts(self.places.without_foreign_towns(text, self.markets)))
-        return any(map(self.gazetteer.names_place, parts)) and not (country and len(parts) == 1)
+        return any(map(self.gazetteer.names_place, parts)) and not (
+            country and len(parts) == 1 and not self.places.named(text)
+        )
 
     def _named_places(self, fields: dict[str, Any]) -> list[str]:
         """A listing's stated region and locations, without time zones, office options and bare "Remote"."""
