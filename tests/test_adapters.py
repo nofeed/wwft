@@ -9,7 +9,7 @@ import respx
 from support.source_mocks import fixture, mock_sources
 
 from wwft.budget import Budget, RecordingClient
-from wwft.jobs import tag_work_mode
+from wwft.jobs import city, tag_work_mode
 from wwft.packs import Company, WorkModePhrases, load_pack
 from wwft.sources import (
     REMOTE_SCOPE,
@@ -23,6 +23,7 @@ from wwft.sources import (
     html_to_text,
     jooble,
     lever,
+    normalise_context,
     remotive,
 )
 from wwft.sources.adzuna import Adzuna
@@ -182,11 +183,12 @@ async def test_arbeitnow_pages_and_keeps_only_remote_jobs_for_the_remote_market(
     routes = mock_sources(respx.mock)
     remote = await _search(source_client, Arbeitnow, SearchQuery(country=REMOTE_SCOPE))
     assert routes["arbeitnow"].call_count == 2
-    assert [(j.source_id, j.hiring_region) for j in remote] == [
-        ("backend-remote-1", None),
-        ("platform-remote-2", None),  # "Worldwide" in the location field restricts nothing
+    assert [(j.source_id, j.hiring_region, j.country) for j in remote] == [
+        ("backend-remote-1", None, None),
+        ("platform-remote-2", None, None),  # "Worldwide" in the location field restricts nothing
     ]
-    assert len(await _search(source_client, Arbeitnow, SearchQuery(country="de"))) == 3
+    every = await _search(source_client, Arbeitnow, SearchQuery(country="de"))
+    assert [j.country for j in every] == [None, "GB", None]  # named by the ad's closing link
 
 
 @respx.mock
@@ -202,6 +204,16 @@ async def test_lever_uses_the_recorded_region_only(source_client):
     routes = mock_sources(respx.mock)
     await _search(source_client, Lever, SearchQuery(company=PRIMA.model_copy(update={"region": "eu"})))
     assert routes["lever_prima_eu"].called and not routes["lever_prima_global"].called
+
+
+@pytest.mark.parametrize(("workplace", "location"), [("remote", "Madrid · Milan"), ("hybrid", "Madrid")])
+def test_a_remote_lever_job_names_every_location(workplace, location):
+    raw = fixture("lever_prima.json")[0] | {
+        "workplaceType": workplace, "categories": {"location": "Madrid", "allLocations": ["Milan", "Madrid"]},
+    }  # fmt: skip
+    ctx = normalise_context(Lever.info, SearchQuery(company=PRIMA))
+    job = Lever({}, None).normalise(raw, ctx)
+    assert (job.location, city(job.location)) == (location, "madrid")
 
 
 @respx.mock

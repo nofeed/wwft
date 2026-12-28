@@ -122,9 +122,9 @@ def work_rights_from_locations(conn: sqlite3.Connection) -> tuple[list[str], lis
     countries = [pack.country.lower() for pack in packs if pack.id in found]
     named = hiring_places((pack.region_names for pack in packs), {})
     for where in current(conn, "locations") or []:
-        for covered in named.named(where):
-            if len(covered) == 1:
-                countries += covered
+        for key in named.named(where):
+            if len(named.covers[key]) == 1:
+                countries.append(key)
                 found.setdefault("named", []).append(where)
     return rights_for(countries), _evidence(found)
 

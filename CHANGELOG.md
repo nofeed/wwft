@@ -2,6 +2,22 @@
 
 All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.2] - 2026-12-28
+
+### Changed
+
+- A remote job that hires in a country outside your markets is set aside as "hires in <country>",
+  whatever your `work_rights`: its location, its source or its ad's text says so ("must be based in
+  Spain"). `remote.named_country: ignore` brings back the old reading of the stated region alone.
+- A wider region (EU, EMEA, Worldwide) must cover one of your markets as well as your `work_rights`.
+- An ad's "Location:" line, lists of places and more wordings of where you must live are read.
+- Remote Lever jobs show all their locations, and a Greenhouse location that says remote sets the
+  work mode.
+
+### Fixed
+
+- Arbeitnow jobs have the country their ad names, no longer always Germany.
+
 ## [0.1.1] - 2026-12-24
 
 ### Added

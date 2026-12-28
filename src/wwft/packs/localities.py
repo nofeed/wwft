@@ -138,6 +138,11 @@ class Gazetteer:
         code = hint[1].upper() if hint else None
         return next((found for places in self._packs if (found := places.locate(location, code))), None)
 
+    def names_place(self, part: str) -> bool:
+        """A part that is one of the packs' places or its homonyms, whatever stands beside it."""
+        wanted = normalize(part)
+        return any(wanted in places.spelling or places._candidates(wanted) for places in self._packs)
+
     def names_no_place(self, part: str) -> bool:
         """A work-mode or country word ("Remote", "Italia"), which a location may hold instead of a place."""
         wanted = normalize(part)

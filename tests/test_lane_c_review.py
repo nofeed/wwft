@@ -608,7 +608,7 @@ async def test_a_hard_filter_beats_the_whitelist(ready):
     _add(ready, "company", "USCo", which="whitelist")
     result = await _search(ready)
     assert not any(job["company"] == "USCo" for job in result["jobs"])
-    assert result["set_aside"]['region restricted ("USA Only")'] == 1
+    assert result["set_aside"]['hires in United States ("USA Only")'] == 1
 
 
 def test_undoing_a_learned_entry_removes_just_that_entry_after_later_list_edits(ready):

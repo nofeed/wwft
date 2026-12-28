@@ -98,12 +98,12 @@ def test_one_verdict_lists_its_reasons_in_check_order():
 
 async def test_a_quoted_reason_keeps_the_ads_words_apart_from_its_explanation(ready):
     await _search(ready)
-    (job,) = _listed(ready, reason=ReasonCode.REGION_RESTRICTED)["jobs"]
+    (job,) = _listed(ready, reason=ReasonCode.REMOTE_NAMED_COUNTRY)["jobs"]
     assert job["set_aside"][0] == {
-        "code": "region_restricted",
-        "explanation": "region restricted",
+        "code": "remote_named_country",
+        "explanation": "hires in United States",
         "evidence": "USA Only",
-        "what_would_change": _CHANGES[ReasonCode.REGION_RESTRICTED].render(),
+        "what_would_change": _CHANGES[ReasonCode.REMOTE_NAMED_COUNTRY].render(),
     }
 
 

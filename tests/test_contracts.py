@@ -153,6 +153,7 @@ def test_declared_defaults_are_the_ones_from_before_c0():
         "sources.rate_limits": {}, "sources.max_wait_seconds": 2.0,
         "sources.adzuna.max_locations_per_search": 5, "remote.region_coverage": {},
         "search.page_cache_minutes": 30, "remote.respect_region_restrictions": True,
+        "remote.named_country": "markets",
         "remote.timezone_overlap_check": True, "remote.min_overlap_hours": 4, "work_mode.phrases": None,
         "sources.companies": [],
     }  # fmt: skip
@@ -335,7 +336,8 @@ def test_the_salary_floor_reason_keeps_its_text_and_gets_its_enum_code():
 def test_the_shared_codes_and_scales_are_pinned():
     assert {code.value for code in ReasonCode} == {
         "deal_breaker", "excluded_role_family", "excluded_stack", "below_match_threshold",
-        "region_restricted", "not_eligible", "required_language", "ad_language", "below_salary_floor",
+        "region_restricted", "remote_named_country", "not_eligible",
+        "required_language", "ad_language", "below_salary_floor",
         "below_day_rate_floor",
         "excluded_seniority", "excluded_contract_type", "blacklisted", "already_applied", "already_rejected",
         "duplicate", "probably_closed", "closed", "below_min_verification", "reserved_category",

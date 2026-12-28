@@ -330,9 +330,9 @@ def test_a_stack_in_a_developer_title_is_required_and_a_company_name_is_not():
 
 
 def test_region_restriction():
-    found = run("You must be based in the EU to apply.").region_restriction
-    assert found and found.value == "must be based in the EU to apply"
-    assert run("Remote across Europe").region_restriction is None
+    (found,) = run("You must be based in the EU to apply.").region_restrictions
+    assert found.value == "must be based in the EU to apply"
+    assert run("Remote across Europe").region_restrictions == []
 
 
 @pytest.mark.parametrize(
@@ -458,12 +458,58 @@ def test_seniority_stated_ignores_the_company_name_and_stage_manager(title, comp
     ],
 )
 def test_a_negated_restriction_is_none(text):
-    assert run(text).region_restriction is None
+    assert run(text).region_restrictions == []
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("Applicants are required to be based in Berlin, Munich, or Porto.",
+         "required to be based in Berlin, Munich, or Porto"),
+        ("We're considering candidates located in Italy, Spain or UK",
+         "considering candidates located in Italy, Spain or UK"),
+        ("Positions available for Dutch-speaking applicants residing in the Netherlands.",
+         "available for Dutch-speaking applicants residing in the Netherlands"),
+        ("Join us!\nLocation: EU\n(Remote)", "Location: EU"),
+        ("Location: EU\nYou must be based in Berlin.", "must be based in Berlin"),
+        ("Location: Milan or London\nYou need the right to work in the UK",
+         "Location: Milan or London; right to work in the UK"),
+        ("Must be based in the U.S. to apply.", "Must be based in the U.S. to apply"),
+        ("You must be based in France, the UK, or Italy.", "must be based in France, the UK, or Italy"),
+        ("You must be a resident of Germany.", "must be a resident of Germany"),
+        ("Only for candidates based in the US & LATAM", "Only for candidates based in the US & LATAM"),
+        ("This role is open to candidates across Europe", "open to candidates across Europe"),
+        ("Work from anywhere in the EU.", "anywhere in the EU"),
+        ("Remote (EU)", "Remote (EU)"),
+    ],
+)  # fmt: skip
+def test_more_wordings_of_where_you_must_live(text, value):
+    assert "; ".join(found.value for found in run(text).region_restrictions) == value
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Location: Fully remote", "For candidates located in California: see our privacy notice.",
+     "Our office location: Berlin", "Location: Remote (company HQ in Berlin, Germany)",
+     "Location: Remote. We are headquartered in New York.", "Location: 100% remote, office in Paris, France",
+     "Work from anywhere in the EU up to 30 days a year", "You must be based in commuting distance"],
+)  # fmt: skip
+def test_wording_that_requires_no_place_to_live(text):
+    assert run(text).region_restrictions == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["401(k) match (US only)", "Pay is available to applicants residing in New York upon request",
+     "We will be considering applicants in California", "Candidates need the right to work in the UK"],
+)  # fmt: skip
+def test_wording_that_may_be_about_pay_or_a_visa_is_unsure(text):
+    assert [found.confidence for found in run(text).region_restrictions] == [0.7]
 
 
 def test_an_affirmed_restriction_still_reads():
-    found = run("You must be based in the EU. Not open to students.").region_restriction
-    assert found and found.value.startswith("must be based in the EU")
+    (found,) = run("You must be based in the EU. Not open to students.").region_restrictions
+    assert found.value.startswith("must be based in the EU")
 
 
 def test_a_language_naming_a_market_is_not_a_spoken_language():
@@ -780,7 +826,7 @@ def test_parse_number_tells_thousands_from_decimals():
     "text", ["Remote, US only.", "Europe-only role", "Candidates must be based in Spain"]
 )
 def test_each_restriction_form_reads(text):
-    assert run(text).region_restriction
+    assert run(text).region_restrictions
 
 
 @pytest.mark.parametrize(
@@ -792,11 +838,11 @@ def test_each_restriction_form_reads(text):
     ],
 )
 def test_a_negator_naming_a_bloc_or_a_hyphenated_non_keeps_the_restriction(text):
-    assert run(text).region_restriction
+    assert run(text).region_restrictions
 
 
 def test_the_nearest_negator_decides_the_restriction():
-    assert run("Non EU applicants: no need to be based in Italy.").region_restriction is None
+    assert run("Non EU applicants: no need to be based in Italy.").region_restrictions == []
 
 
 def test_a_stage_opening_the_title_is_quoted_without_the_space_before_it():
@@ -2204,11 +2250,11 @@ def test_a_negator_cut_by_the_window_start_is_no_negator():
     ],
 )
 def test_a_negator_stops_at_clause_punctuation(text):
-    assert run(text).region_restriction
+    assert run(text).region_restrictions
 
 
 def test_a_next_word_negator_cancels_only_the_next_word():
-    assert run("Zero meetings culture and you must be based in the EU.").region_restriction
+    assert run("Zero meetings culture and you must be based in the EU.").region_restrictions
     found = run("Aperto anche a candidati senza esperienza o neolaureati.", "Addetto vendite")
     assert found.seniority_inferred and found.seniority_inferred.value == "entry"
 

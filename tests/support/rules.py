@@ -5,6 +5,8 @@ from datetime import date
 
 from wwft.eligibility import hiring_places
 from wwft.hard_filters import Rules
+from wwft.packs import load_pack
+from wwft.packs.localities import Gazetteer
 from wwft.pay import ECB_SNAPSHOT, Floors
 from wwft.search import Judge
 
@@ -34,5 +36,16 @@ def rules(**changes):
 def judge(filters, work_rights=(), families=(), skills=(), rules=NO_RULES):
     places = hiring_places([], {})
     return Judge(
-        filters, list(families), list(work_rights), places, None, set(skills), date.today(), None, {}, rules
+        filters,
+        list(families),
+        list(work_rights),
+        places,
+        None,
+        set(skills),
+        date.today(),
+        None,
+        {},
+        rules,
+        {"it"},
+        Gazetteer([load_pack("it")]),
     )

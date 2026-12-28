@@ -19,6 +19,7 @@ class ReasonCode(StrEnum):
     EXCLUDED_STACK = "excluded_stack"  # F
     BELOW_MATCH_THRESHOLD = "below_match_threshold"  # G
     REGION_RESTRICTED = "region_restricted"  # 1b
+    REMOTE_NAMED_COUNTRY = "remote_named_country"  # a flag when only unsure wording names it
     NOT_ELIGIBLE = "not_eligible"  # later
     REQUIRED_LANGUAGE = "required_language"  # F
     AD_LANGUAGE = "ad_language"  # F: only the explicit "hide this language" override
@@ -73,7 +74,8 @@ class ReasonCode(StrEnum):
 SET_ASIDE_CODES = frozenset({
     ReasonCode.DEAL_BREAKER, ReasonCode.EXCLUDED_ROLE_FAMILY,
     ReasonCode.EXCLUDED_STACK, ReasonCode.BELOW_MATCH_THRESHOLD, ReasonCode.REGION_RESTRICTED,
-    ReasonCode.NOT_ELIGIBLE, ReasonCode.REQUIRED_LANGUAGE, ReasonCode.AD_LANGUAGE,
+    ReasonCode.REMOTE_NAMED_COUNTRY, ReasonCode.NOT_ELIGIBLE, ReasonCode.REQUIRED_LANGUAGE,
+    ReasonCode.AD_LANGUAGE,
     ReasonCode.BELOW_SALARY_FLOOR, ReasonCode.BELOW_DAY_RATE_FLOOR, ReasonCode.EXCLUDED_SENIORITY,
     ReasonCode.EXCLUDED_CONTRACT_TYPE, ReasonCode.BLACKLISTED, ReasonCode.ALREADY_APPLIED,
     ReasonCode.ALREADY_REJECTED, ReasonCode.DUPLICATE, ReasonCode.PROBABLY_CLOSED, ReasonCode.CLOSED,

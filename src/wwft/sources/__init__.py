@@ -55,6 +55,7 @@ _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _FILLER = re.compile(r"\b(?:full|fully|hybrid|flexible|job|only|first)\b|\b100\s*%", re.IGNORECASE)
 _OFFICE_OPTION = re.compile(r"\bremote\s+or\b|\bor\s+remote\b", re.IGNORECASE)
 _HYBRID = re.compile(r"\bhybrid\b", re.IGNORECASE)
+_NOT_FULLY_REMOTE = re.compile(r"\b(?:hybrid|not?|non)\b", re.IGNORECASE)
 _NOT_A_PLACE = re.compile(r"on-?site|office|worldwide|anywhere", re.IGNORECASE)
 
 
@@ -252,13 +253,24 @@ class Installed:
     version: str
 
 
+def office_option(location: str) -> bool:
+    """ "Remote or London"; "Remote US or Remote Canada" names two hiring places instead."""
+    return bool(_OFFICE_OPTION.search(location)) and len(_REMOTE.findall(location)) == 1
+
+
+def says_remote(location: str | None) -> bool:
+    """A location that makes the job remote; "Not remote" or "hybrid, 2 days remote" does not."""
+    text = location or ""
+    return bool(_REMOTE.search(text)) and not _NOT_FULLY_REMOTE.search(text)
+
+
 def stated_region(location: str | None) -> str | None:
     """A location that says where a remote hire may be ("Remote - UK", "UK only"); an office location
     ("London, United Kingdom"), an office option ("Remote or London") or filler ("Fully Remote",
     "Remote / Hybrid") says nothing about it."""
     text = (location or "").strip()
     places = _FILLER.sub("", _REMOTE.sub("", text)).strip(" -,:/()")
-    if _OFFICE_OPTION.search(text):
+    if office_option(text):
         return None
     return text if places and (_REMOTE.search(text) or _ONLY.search(text)) else None
 
@@ -271,7 +283,7 @@ def work_mode_note(location: str | None) -> str | None:
         return None
     if _HYBRID.search(text):
         return "hybrid"
-    place = _OFFICE_OPTION.sub("", text).strip(" -,:/()") if _OFFICE_OPTION.search(text) else ""
+    place = _OFFICE_OPTION.sub("", text).strip(" -,:/()") if office_option(text) else ""
     return None if _NOT_A_PLACE.fullmatch(place) or not place else f"office:{place}"
 
 

@@ -6,6 +6,7 @@ from contextlib import closing
 from importlib import import_module
 
 import pytest
+from support.stored import store_job
 
 from wwft import config, db
 from wwft.budget import last_fetch
@@ -211,6 +212,17 @@ def test_an_existing_setup_is_told_once_that_work_rights_is_unset(monkeypatch, s
     conn = db.open_db(paths)
     assert db.pop_notices(conn) == notices
     conn.close()
+
+
+def test_upgrading_drops_the_country_assumed_for_arbeitnow(store):
+    for source in ("arbeitnow", "lever"):
+        store_job(store, source, title=source, country="DE", url=f"https://x/{source}")
+    with store.conn:
+        dict(db.migrations())[454](store.conn)
+    assert [tuple(row) for row in store.conn.execute("SELECT title, country FROM jobs ORDER BY title")] == [
+        ("arbeitnow", None),
+        ("lever", "DE"),
+    ]
 
 
 def test_upgrading_splits_stated_zones_and_lowercases_work_rights(monkeypatch):

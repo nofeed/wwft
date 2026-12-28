@@ -248,6 +248,14 @@ DECLARED: tuple[Setting, ...] = (
         default=True,
     ),
     Setting(
+        "remote.named_country",
+        "a remote job that names the country it hires in: markets sets it aside unless that is one of your "
+        "markets; ignore reads only regions stated as remote (Remote - UK)",
+        TypeAdapter(Literal["markets", "ignore"]),
+        str.strip,
+        default="markets",
+    ),
+    Setting(
         "remote.region_coverage",
         "countries a region in an ad covers, replacing wwft's own, e.g. eu: at, be, ch",
         TypeAdapter(dict[RegionId, list[CountryCode]]),

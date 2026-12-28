@@ -10,7 +10,7 @@ from typing import Literal, TypedDict
 
 from wwft.claims import normalize
 
-Region = Literal["open", "restricted", "unrecognised"]
+Region = Literal["open", "restricted", "unrecognised", "elsewhere"]
 # A time zone an ad states ("CET +/- 3 hours", "GMT+1", "European time zones") is not a hiring region.
 _ONE_ZONE = (
     r"\b(CET|CEST|EET|EEST|WET|WEST|BST|GMT|UTC|PST|PDT|EST|EDT|CST|CDT|MST|MDT)\b"
@@ -43,10 +43,19 @@ _ANYWHERE_IN = re.compile(
     r"\banywhere\s+(?:in|within)\s+(?!the world\b)"
 )  # "Anywhere in Spain" is Spain, not worldwide
 _NEGATION = re.compile(r"\b(?:non|except|excluding|excl|outside)\b", re.IGNORECASE)
-_NEGATES_PLACE = re.compile(r"\b(?:no|not|but|excluded|without)\W*$")  # only when a place follows
-_GLUE = re.compile(
-    r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|remote|full|fully|hybrid|flexible|job|first|100)\b|[\W_]+"
+_NEGATES_PLACE = re.compile(
+    r"\b(?:but|(?:no|not|excluded|without)(?:\s+(?:available|open|eligible|hiring))?(?:\s+(?:in|to|for|from))?"
+    r"(?:\s+the)?)\W*$"
+)  # only when a place follows
+_GLUE_WORDS = (
+    r"\b(?:only|or|and|in|within|based|from|the|of|solo|e|o|residents|citizens|full|fully|hybrid|flexible|"
+    r"job|first|100)\b"
 )
+_GLUE = re.compile(rf"{_GLUE_WORDS}|[\W_]+")
+_BREAK = r"[,;:/|()]"
+_DASH = re.compile(r"\s[-–—]\s")
+_TOWN_BEFORE = re.compile(r"[^,;:/|()]+[,(|]\s*(?:[a-z]{2,3}\s*,\s*)?$")
+_PART = re.compile(rf"{_BREAK}|{_GLUE_WORDS}", re.IGNORECASE)
 
 
 class _Region(TypedDict):
@@ -61,6 +70,7 @@ class _Data(TypedDict):
     states: dict[str, list[str]]
     countries: dict[str, list[str]]
     regions: dict[str, _Region]
+    remote_words: list[str]
 
 
 @cache
@@ -99,32 +109,68 @@ def blocs() -> dict[str, set[str]]:
 
 
 def _plain(text: str) -> str:
-    return _ANYWHERE_IN.sub("", normalize(text))
+    return _ANYWHERE_IN.sub("", normalize(_DASH.sub(" | ", text)))  # normalize would join "Madrid - Milan"
 
 
 @dataclass(frozen=True)
 class Places:
     """Every name a stated hiring region can use, and the countries each one covers."""
 
-    by_name: Mapping[str, frozenset[str]]
+    by_name: Mapping[str, str]  # name: country code or region id
+    covers: Mapping[str, frozenset[str]]
     pattern: re.Pattern[str]
+    remote_words: re.Pattern[str]
 
-    def named(self, text: str) -> list[frozenset[str]]:
+    def named(self, text: str) -> list[str]:
         return [self.by_name[name] for name in self.pattern.findall(_plain(text))]
 
-    def negated(self, text: str) -> bool:
-        """A place directly after "no", "not", "but", "excluded" or "without": "Europe (no UK)"."""
+    def covered(self, keys: Iterable[str], work_rights: list[str]) -> bool:
+        rights = {country for right in work_rights for country in blocs().get(right, {right})}
+        return any(rights & self.covers[key] for key in keys)
+
+    def affirmed(self, text: str) -> str:
+        """What stands before the first negation ("non", or "no", "not", "but", "excluded" or "without"
+        directly before a place): "italy (" in "Italy (not UK)"."""
         plain = _plain(text)
-        return any(_NEGATES_PLACE.search(plain[: found.start()]) for found in self.pattern.finditer(plain))
+        before = (_NEGATES_PLACE.search(plain[: found.start()]) for found in self.pattern.finditer(plain))
+        cuts = [found.start() for found in (_NEGATION.search(plain), *before) if found]
+        return plain[: min(cuts, default=len(plain))]
+
+    def negated(self, text: str) -> bool:
+        return self.affirmed(text) != _plain(text)
 
     def has_unnamed(self, text: str) -> bool:
         """Words left once the places and the glue between them are taken out: "Milan" in "USA, Milan"."""
-        return bool(_GLUE.sub("", self.pattern.sub(" ", _plain(text))))
+        return bool(_GLUE.sub("", self.remote_words.sub(" ", self.pattern.sub(" ", _plain(text)))))
+
+    def parts(self, text: str) -> list[str]:
+        """What may each be a place: "Madrid" and "Milan" in "Madrid / Remote Milan"."""
+        pieces = [*re.split(_BREAK, text), *_PART.split(text)]  # "Greve in Chianti" holds a glue word
+        found = (self.remote_words.sub(" ", normalize(part)).strip() for part in pieces)
+        return [part for part in found if len(part) > 2]  # "Omaha, NE" is not the town of Ne
+
+    def without_foreign_towns(self, text: str, markets: set[str]) -> str:
+        """The text without the towns whose country, outside the markets, follows ("Naples, FL, USA")."""
+        plain = _plain(text)
+        for found in reversed(list(self.pattern.finditer(plain))):
+            key = self.by_name[found.group()]
+            if key in _data()["countries"] and key not in markets:
+                plain = _TOWN_BEFORE.sub(" ", plain[: found.start()]) + plain[found.start() :]
+        return plain
 
 
-def hiring_places(extra: Iterable[Mapping[str, list[str]]], coverage: Mapping[str, list[str]]) -> Places:
-    """Core's names in English and the pack languages plus the names packs add; `coverage` replaces the
-    countries core gives a region (the user's `remote.region_coverage`)."""
+def _alternatives(names: Iterable[str]) -> re.Pattern[str]:
+    words = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?<![a-z0-9])(?:{words})(?![a-z0-9])")
+
+
+def hiring_places(
+    extra: Iterable[Mapping[str, list[str]]],
+    coverage: Mapping[str, list[str]],
+    remote_words: Iterable[str] = (),
+) -> Places:
+    """Core's names in English and the pack languages plus the names and remote words packs add; `coverage`
+    replaces the countries core gives a region (the user's `remote.region_coverage`)."""
     data = _data()
     covers = _covers() | {key: frozenset(codes) for key, codes in coverage.items()}
     names = [
@@ -133,16 +179,14 @@ def hiring_places(extra: Iterable[Mapping[str, list[str]]], coverage: Mapping[st
         {key: region["names"] for key, region in data["regions"].items()},
         *extra,
     ]
-    by_name: dict[str, frozenset[str]] = {}
-    owner: dict[str, str] = {}
+    by_name: dict[str, str] = {}
     for added in names:
         for key, found in added.items():
             for name in found:
-                if owner.setdefault(normalize(name), key) != key:
-                    raise ValueError(f"{name!r} names both {owner[normalize(name)]!r} and {key!r}")
-                by_name[normalize(name)] = covers[key]
-    words = "|".join(re.escape(name) for name in sorted(by_name, key=len, reverse=True))
-    return Places(by_name, re.compile(rf"(?<![a-z0-9])(?:{words})(?![a-z0-9])"))
+                if by_name.setdefault(normalize(name), key) != key:
+                    raise ValueError(f"{name!r} names both {by_name[normalize(name)]!r} and {key!r}")
+    remote = {normalize(word) for word in [*data["remote_words"], *remote_words]}
+    return Places(by_name, covers, _alternatives(by_name), _alternatives(remote))
 
 
 @cache
@@ -184,14 +228,38 @@ def region_verdict(hiring_region: str | None, work_rights: list[str], known: Pla
     if not text:
         return "open"
     named = known.named(text)
-    rights = {country for right in work_rights for country in blocs().get(right, {right})}
-    if _NEGATION.search(text) or known.negated(text):
+    if known.negated(text):
         return "unrecognised"
-    if any(rights & covered for covered in named):
+    if known.covered(named, work_rights):
         return "open"
     if known.has_unnamed(text):
         return "unrecognised"
     return "restricted" if named else "open"  # nothing but glue ("Remote", "Hybrid") states no region
+
+
+def hiring_verdict(text: str, named: set[str], markets: set[str], rights: list[str], known: Places) -> Region:
+    """Where a remote job that names no place in your markets hires, from all its locations and what they
+    name: a wider region ("EU") must cover both a market, as you work from there, and your rights."""
+    if known.negated(text):
+        return "unrecognised"
+    regions = named & _data()["regions"].keys()
+    if known.covered(regions, list(markets)) and known.covered(regions, rights):
+        return "open"
+    if named and not regions:
+        return "elsewhere"
+    if named <= regions and known.has_unnamed(text):
+        return "unrecognised"
+    return "restricted" if regions else "open"
+
+
+def country_named(name: str) -> str | None:
+    """The uppercase ISO code of a country's name."""
+    code = _country_by_name().get(normalize(name))
+    return code and code.upper()
+
+
+def country_name(code: str) -> str:
+    return _data()["countries"][code][0]
 
 
 def _abbreviation_range(name: str, sign: str | None, number: str | None) -> tuple[float, float]:
