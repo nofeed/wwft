@@ -412,27 +412,32 @@ class Judge:
     def _hiring_country(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         """Every place the listings and the ad's wording name, read as one."""
         listings = [listing["fields"] for listing in job["listings"]]
-        countries = {(fields.get("country") or "").lower() for fields in listings} & self.places.covers.keys()
-        places = (place for fields in listings for place in self._named_places(fields))
-        stated = "; ".join(dict.fromkeys(places))
         wording = job["extraction"].region_restriction
-        said = wording.value if wording and self.places.named(wording.value) else ""
-        if self.places.negated(said):
+        said = wording.value if wording and not self.places.negated(wording.value) else ""
+        if not self.places.named(said) and not self._in_market(said, None):
             said = ""
-        quote = "; ".join(filter(None, [stated, said]))
-        named = {*self.places.named(quote), *countries}
-        in_market = bool(named & self.markets) or any(
-            map(self.gazetteer.names_place, self.places.parts(quote))
-        )
-        verdict = hiring_verdict(quote, named, in_market, self.work_rights, self.places)
-        if verdict != "elsewhere":
-            reason = self._region_reason(verdict, quote, flags)
-        elif self.respect_regions:
-            country = ", ".join(sorted(map(country_name, named)))
-            reason = Message.of("job.remote_named_country", "hires in {country}", quote, country=country)
-        else:
+        countries = {(fields.get("country") or "").lower() for fields in listings} & self.places.covers.keys()
+        stated = [("; ".join(self._named_places(fields)), fields.get("country")) for fields in listings]
+        quote = "; ".join(dict.fromkeys(filter(None, [*(text for text, _ in stated), said])))
+        if countries & self.markets or any(self._in_market(*place) for place in [*stated, (said, None)]):
             return None
-        return reason and measured_or_flag(reason, bool(countries or self.places.named(stated)), flags)
+        named = {*self.places.named(quote), *countries}
+        verdict = hiring_verdict(quote, named, self.markets, self.work_rights, self.places)
+        if verdict != "elsewhere":
+            return self._region_reason(verdict, quote, flags)
+        if not self.respect_regions:
+            return None
+        country = ", ".join(sorted(map(country_name, named)))
+        return Message.of("job.remote_named_country", "hires in {country}", quote, country=country)
+
+    def _in_market(self, text: str, country: str | None) -> bool:
+        """The text names one of your markets or a place in one. A town alone gives way to the country its
+        source states: "Cologne" is also a town near Bergamo."""
+        text = self.places.affirmed(text)
+        if self.markets.intersection(self.places.named(text)):
+            return True
+        parts = set(self.places.parts(self.places.without_foreign_towns(text, self.markets)))
+        return any(map(self.gazetteer.names_place, parts)) and not (country and len(parts) == 1)
 
     def _named_places(self, fields: dict[str, Any]) -> list[str]:
         """A listing's stated region and locations, without time zones, office options and bare "Remote"."""

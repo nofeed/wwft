@@ -461,6 +461,33 @@ def test_a_negated_restriction_is_none(text):
     assert run(text).region_restriction is None
 
 
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("Applicants are required to be based in Berlin, Munich, or Porto.",
+         "required to be based in Berlin, Munich, or Porto"),
+        ("We're considering candidates located in Italy, Spain or UK",
+         "considering candidates located in Italy, Spain or UK"),
+        ("Positions available for Dutch-speaking applicants residing in the Netherlands.",
+         "available for Dutch-speaking applicants residing in the Netherlands"),
+        ("Join us!\nLocation: EU\n(Remote)", "Location: EU"),
+        ("Location: EU\nYou must be based in Berlin.", "must be based in Berlin"),
+    ],
+)  # fmt: skip
+def test_more_wordings_of_where_you_must_live(text, value):
+    found = run(text).region_restriction
+    assert found and found.value == value
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Location: Fully remote", "For candidates located in California: see our privacy notice.",
+     "Our office location: Berlin"],
+)  # fmt: skip
+def test_wording_that_requires_no_place_to_live(text):
+    assert run(text).region_restriction is None
+
+
 def test_an_affirmed_restriction_still_reads():
     found = run("You must be based in the EU. Not open to students.").region_restriction
     assert found and found.value.startswith("must be based in the EU")

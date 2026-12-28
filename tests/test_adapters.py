@@ -183,11 +183,12 @@ async def test_arbeitnow_pages_and_keeps_only_remote_jobs_for_the_remote_market(
     routes = mock_sources(respx.mock)
     remote = await _search(source_client, Arbeitnow, SearchQuery(country=REMOTE_SCOPE))
     assert routes["arbeitnow"].call_count == 2
-    assert [(j.source_id, j.hiring_region, j.country) for j in remote] == [  # the feed states no country
+    assert [(j.source_id, j.hiring_region, j.country) for j in remote] == [
         ("backend-remote-1", None, None),
         ("platform-remote-2", None, None),  # "Worldwide" in the location field restricts nothing
     ]
-    assert len(await _search(source_client, Arbeitnow, SearchQuery(country="de"))) == 3
+    every = await _search(source_client, Arbeitnow, SearchQuery(country="de"))
+    assert [j.country for j in every] == [None, "GB", None]  # named by the ad's closing link
 
 
 @respx.mock

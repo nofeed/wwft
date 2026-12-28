@@ -1,4 +1,4 @@
-"""Arbeitnow states no country: the one stored for its listings was assumed."""
+"""The country stored for Arbeitnow listings was assumed; the next fetch reads the one each ad names."""
 
 import sqlite3
 

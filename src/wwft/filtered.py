@@ -32,7 +32,7 @@ _CHANGES: dict[ReasonCode, Message] = {
     ),
     ReasonCode.REMOTE_NAMED_COUNTRY: Message.of(
         "filtered.change_remote_named_country",
-        "Add the country itself to work_rights if you can work there, or set remote.named_country to ignore.",
+        "Add the country to your markets if you live there, or set remote.named_country to ignore.",
     ),
     ReasonCode.NOT_ELIGIBLE: Message.of(
         "filtered.change_not_eligible", "Add the country to work_rights if you can work there."

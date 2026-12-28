@@ -1,7 +1,9 @@
 """Arbeitnow job board API: a feed of mostly German jobs, used here for its remote listings."""
 
+import re
 from datetime import UTC, datetime, timedelta
 
+from wwft.eligibility import country_named
 from wwft.sources import (
     REMOTE_SCOPE,
     Country,
@@ -18,6 +20,8 @@ from wwft.sources import (
 
 API = "https://www.arbeitnow.com/api/job-board-api"
 MAX_PAGES = 3
+# The feed has no country field; each ad's closing link names it: "Find Jobs in France on Arbeitnow".
+_COUNTRY = re.compile(r"\bJobs in ([^\n]{2,40}) on Arbeitnow\s*$")
 
 
 class Arbeitnow(SourceAdapter):
@@ -55,6 +59,8 @@ class Arbeitnow(SourceAdapter):
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
         location = (raw.get("location") or "").strip() or None
         is_remote = raw.get("remote") is True
+        description = html_to_text(raw.get("description") or "")
+        closing = _COUNTRY.search(description)
         return Job(
             source=self.info.id,
             source_id=raw["slug"],
@@ -62,10 +68,11 @@ class Arbeitnow(SourceAdapter):
             title=raw["title"],
             company=raw.get("company_name") or None,
             location=location,
+            country=country_named(closing[1]) if closing else None,
             remote="remote" if is_remote else "unknown",
             hiring_region=stated_region(location) if is_remote else None,
             employment_type=", ".join(raw.get("job_types") or []) or None,
             posted_at=datetime.fromtimestamp(int(raw["created_at"]), UTC).date(),
             raw=raw,
-            description=html_to_text(raw.get("description") or ""),
+            description=description,
         )

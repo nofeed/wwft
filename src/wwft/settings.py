@@ -249,8 +249,8 @@ DECLARED: tuple[Setting, ...] = (
     ),
     Setting(
         "remote.named_country",
-        "a remote job whose location names a country: markets sets it aside unless that is one of your "
-        "markets or listed itself in work_rights; ignore reads only regions stated as remote (Remote - UK)",
+        "a remote job that names the country it hires in: markets sets it aside unless that is one of your "
+        "markets; ignore reads only regions stated as remote (Remote - UK)",
         TypeAdapter(Literal["markets", "ignore"]),
         str.strip,
         default="markets",

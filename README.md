@@ -182,20 +182,21 @@ source failing never stops the others. Remote-only boards run when `remote` is a
 makes one remote call per market (`it:remote`: the pack's remote words, no place; never cached) and
 it is switched off alone with `adzuna:it:remote` in `sources.disabled`.
 
-A remote job hires where its locations and its source's country field say, and the first of these it
-names decides:
+You work from one of your markets: a remote job that hires only somewhere else is no use to you. Its
+locations, its source's country and its ad's text ("must be based in Spain", "Location: EU") say where it
+hires, and the first of these they name decides:
 
-1. one of your markets, or a place in one ("Madrid / Milan" when your market is Italy): shown;
-2. a wider region (EU, EMEA, Worldwide): your `work_rights` decide, and a region that doesn't cover them
-   is set aside. EEA and Swiss rights satisfy EU and EEA ads; `remote.region_coverage` replaces the
+1. one of your markets, or a place in one ("Madrid / Milan" when your market is Italy): shown.
+   "Cologne, Germany" isn't the Cologne near Bergamo;
+2. a wider region (EU, EMEA, Worldwide): shown when it covers one of your markets and your
+   `work_rights`, else set aside. EEA and Swiss rights satisfy EU and EEA ads; `remote.region_coverage` replaces the
    countries of a region, e.g. `eu: at, be, ch`;
-3. another country ("Madrid, Spain", "USA only"): set aside as "hires in Spain", unless `work_rights`
-   lists that country itself (`us`; `eu` doesn't open Spain);
+3. another country ("Madrid, Spain", "USA only"): set aside as "hires in Spain", whatever your
+   `work_rights`;
 4. anything else: shown. "Remote" and its translations state no place; a place wwft doesn't know, such
    as a foreign city with no country, gets the flag "hiring region not recognised".
 
-A country or region that only the ad's text names ("must be based in Spain") is a flag. An office option
-("Remote or London") is not a hiring place. A time zone (CET, GMT+1) never restricts: it is kept as the
+An office option ("Remote or London") is not a hiring place. A time zone (CET, GMT+1) never restricts: it is kept as the
 job's `stated_zone`, and one that shares fewer than `remote.min_overlap_hours` (default 4) working hours
 (9 to 18) with your computer's time zone gets a flag. Places are every ISO country, the US states and
 regions such as EMEA, LATAM or APAC, named in English and Italian; packs can add names. With

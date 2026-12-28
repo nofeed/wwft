@@ -2,6 +2,22 @@
 
 All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.2] - 2026-12-28
+
+### Changed
+
+- A remote job that hires in a country outside your markets is set aside as "hires in <country>",
+  whatever your `work_rights`: its location, its source or its ad's text says so ("must be based in
+  Spain"). `remote.named_country: ignore` brings back the old reading of the stated region alone.
+- A wider region (EU, EMEA, Worldwide) must cover one of your markets as well as your `work_rights`.
+- An ad's "Location:" line, lists of places and more wordings of where you must live are read.
+- Remote Lever jobs show all their locations, and a Greenhouse location that says remote sets the
+  work mode.
+
+### Fixed
+
+- Arbeitnow jobs have the country their ad names, no longer always Germany.
+
 ## [0.1.1] - 2026-12-24
 
 ### Added
@@ -33,11 +49,6 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 - A feed source whose fetch fails or is rate limited still shows the jobs of its last fetch, with when
   they were fetched, if that was within 24 hours.
 - `markets` can't be set empty.
-- A remote job that names a country outside your markets, or whose source gives one, is set aside as
-  "hires in <country>", unless `work_rights` lists that country itself. `remote.named_country: ignore`
-  brings back the old reading, where an office location doesn't count.
-- Remote Lever jobs show all their locations, a Greenhouse location that says remote sets the work
-  mode, and Arbeitnow jobs no longer claim Germany as their country.
 - The guides to writing a source and a market pack moved to `docs/`.
 - The contract filter acts on permanent, and the work mode filter on hybrid read from the ad's
   wording: the labelled set now measures both.

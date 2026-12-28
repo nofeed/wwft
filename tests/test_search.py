@@ -1127,7 +1127,7 @@ def _unrecognised(quote):
         ("Madrid · Milan", "ES", (None, [])),
         ("Remote, United States or Italy", None, (None, [])),
         ("Milano o Remoto", None, (None, [])),
-        ("Remote Milan", "GB", (None, [])),
+        ("Remote Milan", "GB", ('hires in United Kingdom: "Remote Milan"', [])),
         ("Sesto San Giovanni", None, (None, [])),
         ("Lombardia", None, (None, [])),
         ("Rovereto sulla Luna", "IT", (None, [])),
@@ -1149,7 +1149,15 @@ def _unrecognised(quote):
         ("Madrid - Milan", "ES", (None, [])),
         ("Greve in Chianti", None, (None, [])),
         ("Brianza", None, (None, [])),
-        ("Italy (not UK)", None, _unrecognised("Italy (not UK)")),
+        ("Italy (not UK)", None, (None, [])),
+        ("Not Italy", None, _unrecognised("Not Italy")),
+        ("Worldwide except Italy", None, _unrecognised("Worldwide except Italy")),
+        ("Cologne, Germany", None, ('hires in Germany: "Cologne, Germany"', [])),
+        ("Cologne (Germany)", None, ('hires in Germany: "Cologne (Germany)"', [])),
+        ("Cologne - Germany", None, ('hires in Germany: "Cologne - Germany"', [])),
+        ("Cologne", "DE", ('hires in Germany: "Cologne"', [])),
+        ("Cologne, Germany / Milan", "DE", (None, [])),
+        ("North America", None, ('region restricted: "North America"', [])),
         ("Europe (no UK)", None, _unrecognised("Europe (no UK)")),
         ("Berlin", None, _unrecognised("Berlin")),
         ("Remote (CA)", None, _unrecognised("Remote (CA)")),
@@ -1169,10 +1177,21 @@ def test_a_remote_job_hires_where_its_location_says(location, country, verdict):
     assert _judged(judge, _located(("Remote", None), (location, country))) == verdict
 
 
-def test_a_named_country_passes_when_work_rights_list_it_itself():
-    job = _located(("USA only", None))
-    assert _judged(_judge(SearchFilters(), ["eu", "us"]), job) == (None, [])
-    assert _judged(_judge(SearchFilters(), ["eu", "es"]), _located(("Madrid", "ES"))) == (None, [])
+@pytest.mark.parametrize(
+    ("location", "verdict"),
+    [
+        ("USA only", ('hires in United States: "USA only"', [])),
+        ("North America", ('region restricted: "North America"', [])),
+        ("Worldwide", (None, [])),
+    ],
+)
+def test_work_rights_abroad_do_not_open_a_job_you_would_move_for(location, verdict):
+    assert _judged(_judge(SearchFilters(), ["eu", "us"]), _located((location, None))) == verdict
+
+
+def test_a_region_needs_your_work_rights_too():
+    job = _located(("EU", None))
+    assert _judged(_judge(SearchFilters(), ["us"]), job) == ('region restricted: "EU"', [])
 
 
 def test_ignoring_named_countries_reads_only_a_stated_region():
@@ -1187,18 +1206,25 @@ def test_ignoring_named_countries_reads_only_a_stated_region():
 @pytest.mark.parametrize(
     ("location", "wording", "verdict"),
     [
-        ("Remote", "must be based in Spain", (None, ['hires in Spain: "must be based in Spain"'])),
-        ("Remote", "LATAM only", (None, ['region restricted: "LATAM only"'])),
+        ("Remote", "must be based in Spain", ('hires in Spain: "must be based in Spain"', [])),
+        ("Remote", "must be based in Milan", (None, [])),
+        ("Remote", "LATAM only", ('region restricted: "LATAM only"', [])),
         ("Madrid, Spain", "must be based in Italy", (None, [])),
         ("Madrid, Spain", "LATAM only", ('region restricted: "Madrid, Spain; LATAM only"', [])),
         ("Madrid, Spain", "based in outside Italy", ('hires in Spain: "Madrid, Spain"', [])),
         ("Remote", "must be based in commuting distance", (None, [])),
     ],
 )
-def test_a_country_only_the_ads_wording_names_is_a_flag(location, wording, verdict):
+def test_the_ads_wording_says_where_a_job_hires_too(location, wording, verdict):
     found = Extraction(region_restriction=Stated(value=wording, quote=wording, confidence=0.7))
     judge = _judge(SearchFilters(), ["eu"])
     assert _judged(judge, _located((location, None)) | {"extraction": found}) == verdict
+
+
+def test_a_region_in_the_ads_text_opens_a_job_its_source_ties_to_a_country():
+    found = Extraction(region_restriction=Stated(value="Location: EU", quote="Location: EU", confidence=0.7))
+    judge = _judge(SearchFilters(), ["eu"])
+    assert _judged(judge, _located(("Remote", "DE")) | {"extraction": found}) == (None, [])
 
 
 def test_with_region_restrictions_off_a_named_country_is_shown():
