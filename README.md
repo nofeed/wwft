@@ -270,8 +270,9 @@ is done.
 `cache/`), for testing; MCP clients pass only some environment variables to servers, so set it in
 the server's `env` block if you need it there.
 
-`config.toml` is made readable only by you (mode 600) on Linux and macOS. On Windows that step is
-skipped and the file keeps your user profile's permissions. See `config.example.toml` for its shape;
+`config.toml`, the database with its backups, and the resume copies are readable only by you on Linux
+and macOS (mode 600, in folders of mode 700); files from an earlier version are fixed the next time wwft
+runs. On Windows that step is skipped and the files keep your user profile's permissions. See `config.example.toml` for its shape;
 `WWFT_ADZUNA_APP_ID` and `WWFT_ADZUNA_APP_KEY` override it.
 
 Your resume and preferences stay in the local database and are never sent to job sources.

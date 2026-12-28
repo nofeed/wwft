@@ -12,8 +12,9 @@ from wwft.budget import last_fetch
 from wwft.companies import legal_forms
 from wwft.jobs import dedupe_key, gender_forms
 from wwft.packs import installed_packs, load_packs
-from wwft.paths import resolve_paths
-from wwft.settings import current, mark_setup_complete, unreported_changes, write_preference
+from wwft.paths import private_dir, private_file, resolve_paths
+from wwft.resume import Resume, store_resume
+from wwft.settings import current, mark_setup_complete, open_store, unreported_changes, write_preference
 from wwft.sources import Job
 
 
@@ -110,12 +111,62 @@ def test_config_file_is_private_on_posix():
     assert stat.S_IMODE(paths.config_file.stat().st_mode) == 0o600
 
 
+@pytest.fixture
+def usual_umask():
+    before = os.umask(0o022)  # new files are readable by everyone unless wwft says otherwise
+    yield
+    os.umask(before)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+@pytest.mark.parametrize("made_earlier", [False, True])
+def test_the_database_its_copies_and_the_resumes_are_private(usual_umask, monkeypatch, made_earlier):
+    paths, every = resolve_paths(), db.migrations()
+    monkeypatch.setattr(db, "migrations", lambda: every[:-1])
+    db.open_db(paths).close()
+    if made_earlier:
+        for name in ("wwft.db", "wwft.db.bak-1", f"resumes/{'1' * 64}.pdf"):
+            (paths.data_dir / name).touch()
+            (paths.data_dir / name).chmod(0o644)
+        paths.data_dir.chmod(0o755)
+        paths.resumes_dir.chmod(0o755)
+    monkeypatch.setattr(db, "migrations", lambda: every)
+    with open_store() as store:
+        store.conn.execute("PRAGMA journal_mode = WAL")
+        store.conn.execute("CREATE TABLE written (id)")
+        store_resume(store, Resume("cv.txt", "text", "Rome", b"Rome"))
+        found = [paths.data_dir, *paths.data_dir.rglob("*")]
+        modes = {str(path.relative_to(paths.data_dir)): stat.S_IMODE(path.stat().st_mode) for path in found}
+    assert modes.pop(".") == modes.pop("resumes") == 0o700
+    assert set(modes.values()) == {0o600}
+    assert {"wwft.db", "wwft.db-wal", "wwft.db-shm", f"wwft.db.bak-{every[-2][0]}"} <= modes.keys()
+    assert any(name.startswith("resumes/") for name in modes)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_opening_leaves_other_files_links_and_the_modification_time_alone(tmp_path):
+    paths = resolve_paths()
+    db.open_db(paths).close()
+    outside = tmp_path / "outside.pdf"
+    others = [outside, paths.data_dir / "notes.txt", paths.resumes_dir / "mine.pdf"]
+    for path in others:
+        path.touch()
+        path.chmod(0o644)
+    (paths.resumes_dir / f"{'0' * 64}.pdf").symlink_to(outside)
+    os.utime(paths.db_file, (1, 1))
+    db.open_db(paths).close()
+    assert [stat.S_IMODE(path.stat().st_mode) for path in others] == [0o644] * 3
+    assert paths.db_file.stat().st_mtime == 1
+
+
 def test_chmod_is_skipped_off_posix(monkeypatch):
     paths = resolve_paths()
-    monkeypatch.setattr(config.os, "name", "nt")
+    monkeypatch.setattr(os, "name", "nt")
     calls = []
     monkeypatch.setattr(type(paths.config_file), "chmod", lambda self, mode: calls.append(mode))
     config.set_key(paths, "adzuna", "app_key", "test-key")
+    private_dir(paths.data_dir, "*")
+    private_file(paths.db_file)
     assert calls == []
 
 

@@ -15,6 +15,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from wwft.db import now
+from wwft.paths import private_file
 from wwft.settings import Store
 from wwft.sources import html_to_text
 
@@ -120,9 +121,9 @@ def load_resume(source: str) -> Resume:
 
 
 def store_resume(store: Store, resume: Resume) -> None:
-    store.paths.resumes_dir.mkdir(parents=True, exist_ok=True)
     stored = store.paths.resumes_dir / f"{resume.sha256}{SUFFIX_BY_KIND[resume.kind]}"
     if not stored.exists():
+        private_file(stored)
         stored.write_bytes(resume.raw)
     with store.conn:
         store.conn.execute(
