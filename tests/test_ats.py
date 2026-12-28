@@ -41,11 +41,21 @@ async def test_greenhouse_jobs_read_as_a_page_with_their_own_employer(source_cli
 
 
 @pytest.mark.parametrize(
-    ("location", "mode"), [("Remote, United Kingdom", "remote"), ("London", "unknown"), (None, "unknown")]
+    ("location", "mode", "region"),
+    [
+        ("Remote, United Kingdom", "remote", "Remote, United Kingdom"),
+        ("London - Remote", "remote", "London - Remote"),
+        ("Remote", "remote", None),
+        ("Not remote - London", "unknown", None),
+        ("London (hybrid, 2 days remote)", "unknown", None),
+        ("London", "unknown", None),
+        (None, "unknown", None),
+    ],
 )
-def test_a_greenhouse_location_that_says_remote_sets_the_work_mode(location, mode):
+def test_a_greenhouse_location_that_says_remote_sets_the_work_mode(location, mode, region):
     posting = fixture("greenhouse_shopfully.json")["jobs"][0] | {"location": {"name": location}}
-    assert Greenhouse({}, None).normalise(posting, _ctx(SHOPFULLY)).remote == mode
+    job = Greenhouse({}, None).normalise(posting, _ctx(SHOPFULLY))
+    assert (job.remote, job.hiring_region) == (mode, region)
 
 
 @respx.mock

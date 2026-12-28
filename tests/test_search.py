@@ -1135,6 +1135,21 @@ def _unrecognised(quote):
         ("Berlin, Europe", "DE", (None, [])),
         ("Spain or EU", None, (None, [])),
         ("Madrid, LATAM", None, _unrecognised("Madrid, LATAM")),
+        ("Spain, LATAM", None, ('region restricted: "Spain, LATAM"', [])),
+        (
+            "Remote US or Remote Canada",
+            None,
+            (
+                'hires in Canada, United States: "Remote US or Remote Canada"',
+                [],
+            ),
+        ),
+        ("Monaco di Baviera", None, ('hires in Germany: "Monaco di Baviera"', [])),
+        ("Jersey City, NJ", None, ('hires in United States: "Jersey City, NJ"', [])),
+        ("Madrid - Milan", "ES", (None, [])),
+        ("Greve in Chianti", None, (None, [])),
+        ("Brianza", None, (None, [])),
+        ("Italy (not UK)", None, _unrecognised("Italy (not UK)")),
         ("Europe (no UK)", None, _unrecognised("Europe (no UK)")),
         ("Berlin", None, _unrecognised("Berlin")),
         ("Remote (CA)", None, _unrecognised("Remote (CA)")),
@@ -1175,6 +1190,7 @@ def test_ignoring_named_countries_reads_only_a_stated_region():
         ("Remote", "must be based in Spain", (None, ['hires in Spain: "must be based in Spain"'])),
         ("Remote", "LATAM only", (None, ['region restricted: "LATAM only"'])),
         ("Madrid, Spain", "must be based in Italy", (None, [])),
+        ("Madrid, Spain", "LATAM only", ('region restricted: "Madrid, Spain; LATAM only"', [])),
         ("Madrid, Spain", "based in outside Italy", ('hires in Spain: "Madrid, Spain"', [])),
         ("Remote", "must be based in commuting distance", (None, [])),
     ],
@@ -1188,6 +1204,32 @@ def test_a_country_only_the_ads_wording_names_is_a_flag(location, wording, verdi
 def test_with_region_restrictions_off_a_named_country_is_shown():
     judge = replace(_judge(SearchFilters(), ["eu"]), respect_regions=False)
     assert _judged(judge, _located(("Madrid", "ES"))) == (None, [])
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("places", "country", "shown"),
+    [
+        (["Madrid"], "ES", False),
+        (["Madrid", "Milan"], "ES", True),
+        (["Heimarbeit"], None, True),
+    ],
+)
+async def test_a_remote_lever_job_is_judged_by_every_location(ready, monkeypatch, places, country, shown):
+    pack = load_pack("it")
+    words = [*pack.remote_search_words, "Heimarbeit"]
+    monkeypatch.setattr(
+        search, "active_packs", lambda _: [pack.model_copy(update={"remote_search_words": words})]
+    )
+    routes = mock_sources(respx.mock)
+    raw = fixture("lever_prima.json")[0] | {
+        "workplaceType": "remote", "country": country, "salaryRange": None,
+        "categories": {"location": places[0], "allLocations": places},
+    }  # fmt: skip
+    routes["lever_prima_eu"].respond(json=[raw])
+    result = await search_jobs(ready, SearchFilters(sources=["lever"]))
+    assert [job["flags"] for job in result["jobs"]] == ([[]] if shown else [])
+    assert ('hires in Spain ("Madrid")' in result["set_aside"]) is not shown
 
 
 @respx.mock

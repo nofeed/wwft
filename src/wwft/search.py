@@ -69,7 +69,6 @@ from wwft.settings import (
     work_mode_phrases,
 )
 from wwft.sources import (
-    OFFICE_OPTION,
     PERIOD_WORDS,
     REMOTE_SCOPE,
     SOURCE_ERRORS,
@@ -85,6 +84,7 @@ from wwft.sources import (
     load_sources,
     market_of,
     normalise_context,
+    office_option,
     source_name,
     work_mode_note,
 )
@@ -436,7 +436,7 @@ class Judge:
 
     def _named_places(self, fields: dict[str, Any]) -> list[str]:
         """A listing's stated region and locations, without time zones, office options and bare "Remote"."""
-        locations = [w for w in (fields.get("location") or "").split(" · ") if not OFFICE_OPTION.search(w)]
+        locations = [w for w in (fields.get("location") or "").split(" · ") if not office_option(w)]
         found = (split_zone(text)[0] for text in [fields.get("hiring_region"), *locations])
         return [text for text in found if text and (self.places.named(text) or self.places.has_unnamed(text))]
 

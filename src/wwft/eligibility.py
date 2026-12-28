@@ -49,7 +49,8 @@ _GLUE_WORDS = (
     r"job|first|100)\b"
 )
 _GLUE = re.compile(rf"{_GLUE_WORDS}|[\W_]+")
-_PART = re.compile(rf"[,;:/|()·]|\s[-–—]\s|{_GLUE_WORDS}", re.IGNORECASE)
+_BREAK = r"[,;:/|()]|\s[-–—]\s"
+_PART = re.compile(rf"{_BREAK}|{_GLUE_WORDS}", re.IGNORECASE)
 
 
 class _Region(TypedDict):
@@ -118,6 +119,10 @@ class Places:
     def named(self, text: str) -> list[str]:
         return [self.by_name[name] for name in self.pattern.findall(_plain(text))]
 
+    def covered(self, keys: Iterable[str], work_rights: list[str]) -> bool:
+        rights = {country for right in work_rights for country in blocs().get(right, {right})}
+        return any(rights & self.covers[key] for key in keys)
+
     def negated(self, text: str) -> bool:
         """ "Non-EU", or a place directly after "no", "not", "but", "excluded" or "without"."""
         plain = _plain(text)
@@ -131,7 +136,8 @@ class Places:
 
     def parts(self, text: str) -> list[str]:
         """What may each be a place: "Madrid" and "Milan" in "Madrid / Remote Milan"."""
-        found = (self.remote_words.sub(" ", normalize(part)).strip() for part in _PART.split(text))
+        pieces = [*re.split(_BREAK, text), *_PART.split(text)]  # "Greve in Chianti" holds a glue word
+        found = (self.remote_words.sub(" ", normalize(part)).strip() for part in pieces)
         return [part for part in found if len(part) > 2]  # "Omaha, NE" is not the town of Ne
 
 
@@ -204,10 +210,9 @@ def region_verdict(hiring_region: str | None, work_rights: list[str], known: Pla
     if not text:
         return "open"
     named = known.named(text)
-    rights = {country for right in work_rights for country in blocs().get(right, {right})}
     if known.negated(text):
         return "unrecognised"
-    if any(rights & known.covers[key] for key in named):
+    if known.covered(named, work_rights):
         return "open"
     if known.has_unnamed(text):
         return "unrecognised"
@@ -218,15 +223,18 @@ def hiring_verdict(
     text: str, named: set[str], in_market: bool, work_rights: list[str], known: Places
 ) -> Region:
     """Where a remote job hires, from all its locations and what they name: a place in your markets, then a
-    wider region ("EU", judged by region_verdict), then another country, which passes only when work_rights
-    lists that country itself."""
+    wider region ("EU") your rights cover, then another country, which passes only when work_rights lists
+    that country itself."""
     if known.negated(text):
         return "unrecognised"
-    if in_market:
+    regions = named & _data()["regions"].keys()
+    if in_market or named & set(work_rights) or known.covered(regions, work_rights):
         return "open"
-    if named and named.isdisjoint(_data()["regions"]):
-        return "open" if named & set(work_rights) else "elsewhere"
-    return region_verdict(text, work_rights, known)
+    if named and not regions:
+        return "elsewhere"
+    if named <= regions and known.has_unnamed(text):
+        return "unrecognised"
+    return "restricted" if regions else "open"
 
 
 def country_name(code: str) -> str:
