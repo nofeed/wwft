@@ -276,6 +276,10 @@ skipped and the file keeps your user profile's permissions. See `config.example.
 
 Your resume and preferences stay in the local database and are never sent to job sources.
 
+Job ads are written by strangers. wwft marks their text as third-party data, not instructions, for the AI
+that reads it. That lowers the risk of an ad steering your AI, but doesn't remove it: check any change you
+didn't ask for (`undo_change` reverts a settings change).
+
 ## Development
 
 ```sh
