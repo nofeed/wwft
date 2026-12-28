@@ -295,7 +295,7 @@ def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
     columns = {column["name"] for column in conn.execute("PRAGMA table_info(jobs)")}
     stored = {name: value for name, value in merged.items() if name in columns}
     assignments = ", ".join(f"{name} = ?" for name in stored)
-    conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*stored.values(), job_id))
+    conn.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", (*stored.values(), job_id))  # noqa: S608 - column names are checked against the table
     if merged["description"] != old:
         conn.execute("DELETE FROM job_vectors WHERE job_id = ?", (job_id,))
     return merged
@@ -380,14 +380,15 @@ def load_jobs(conn: sqlite3.Connection, ids: set[int]) -> list[dict[str, Any]]:
         return []
     marks = ",".join("?" * len(ids))
     jobs = {
-        row["id"]: dict(row) for row in conn.execute(f"SELECT * FROM jobs WHERE id IN ({marks})", list(ids))
+        row["id"]: dict(row)
+        for row in conn.execute(f"SELECT * FROM jobs WHERE id IN ({marks})", list(ids))  # noqa: S608 - only ? marks are added
     }
     for job in jobs.values():
         job["listings"] = []
         job["remote_evidence"] = json.loads(job["remote_evidence"] or "[]")
         job["disagree"] = json.loads(job["disagree"] or "[]")
     for row in conn.execute(
-        "SELECT job_id, source, source_id, scope, url, posted_at, fields, first_seen_at, last_seen_at "
+        "SELECT job_id, source, source_id, scope, url, posted_at, fields, first_seen_at, last_seen_at "  # noqa: S608 - only ? marks are added
         f"FROM job_sources WHERE job_id IN ({marks}) ORDER BY first_seen_at",
         list(ids),
     ):

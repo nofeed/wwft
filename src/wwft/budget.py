@@ -104,7 +104,7 @@ def last_fetch(
     """When the latest fetch that ended so started; a partial one doesn't make the cache fresh."""
     marks = ",".join("?" * len(statuses))
     row = conn.execute(
-        "SELECT max(at) AS at FROM source_fetches WHERE source = ? AND scope = ? AND kind = 'fetch' "
+        "SELECT max(at) AS at FROM source_fetches WHERE source = ? AND scope = ? AND kind = 'fetch' "  # noqa: S608 - only ? marks are added
         f"AND status IN ({marks})",
         (source, scope, *statuses),
     ).fetchone()

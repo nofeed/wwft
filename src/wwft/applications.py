@@ -380,7 +380,7 @@ def get_application(conn: sqlite3.Connection, application_id: int) -> dict[str, 
 
 def create_application(conn: sqlite3.Connection, row: dict[str, Any], note: str | None) -> int:
     marks = ", ".join("?" * len(row))
-    cursor = conn.execute(f"INSERT INTO applications ({', '.join(row)}) VALUES ({marks})", list(row.values()))
+    cursor = conn.execute(f"INSERT INTO applications ({', '.join(row)}) VALUES ({marks})", list(row.values()))  # noqa: S608 - column names come from this module and history.COLUMNS
     application_id = inserted_id(cursor)
     status = row["current_status"]  # any status but applied is news of today, not of the applied date
     day = row.get("applied_at") if status == "applied" else None
@@ -403,7 +403,7 @@ def _update(
         set_status(conn, application_id, status=status, note=update.note)
     if given:
         assignments = ", ".join(f"{name} = ?" for name in given)
-        conn.execute(f"UPDATE applications SET {assignments} WHERE id = ?", (*given.values(), application_id))
+        conn.execute(f"UPDATE applications SET {assignments} WHERE id = ?", (*given.values(), application_id))  # noqa: S608 - column names come from this module
 
 
 def track(store: Store, update: TrackApplication) -> dict[str, Any]:

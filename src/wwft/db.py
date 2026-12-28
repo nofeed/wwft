@@ -86,7 +86,7 @@ def migrate(conn: sqlite3.Connection) -> None:
 
 
 def inserted_id(cursor: sqlite3.Cursor) -> int:
-    assert cursor.lastrowid is not None  # always set after an INSERT
+    assert cursor.lastrowid is not None  # noqa: S101 - narrows the type: always set after an INSERT
     return cursor.lastrowid
 
 

@@ -162,7 +162,8 @@ def stored(
     marks = ",".join("?" * len(ids))
     oldest = (datetime.now(UTC) - since).isoformat() if since else ""
     rows = conn.execute(
-        f"SELECT * FROM verifications WHERE job_id IN ({marks}) AND checked_at >= ?", [*ids, oldest]
+        f"SELECT * FROM verifications WHERE job_id IN ({marks}) AND checked_at >= ?",  # noqa: S608 - only ? marks are added
+        [*ids, oldest],
     )
     return {
         row["job_id"]: Verification(

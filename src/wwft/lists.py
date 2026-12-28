@@ -34,7 +34,7 @@ class ListChange(BaseModel):
 def layer_lists(conn: sqlite3.Connection, *layers: str) -> dict[str, list[dict[str, Any]]]:
     """The entries of these layers together, each with its layer."""
     marks = ", ".join("?" * len(layers))
-    rows = conn.execute(f"SELECT * FROM list_entries WHERE layer IN ({marks}) ORDER BY id", layers)
+    rows = conn.execute(f"SELECT * FROM list_entries WHERE layer IN ({marks}) ORDER BY id", layers)  # noqa: S608 - only ? marks are added
     found: dict[str, list[dict[str, Any]]] = {which: [] for which in LISTS}
     for row in rows:
         found[row["list"]].append(dict(row))
