@@ -279,15 +279,17 @@ def test_an_existing_setup_is_told_once_that_work_rights_is_unset(monkeypatch, s
     conn.close()
 
 
-def test_upgrading_drops_the_country_searched(store):
-    for source in ("adzuna", "jooble", "lever"):
-        store_job(store, source, title=source, country="IT", url=f"https://x/{source}")
+def test_upgrading_drops_the_countries_no_ad_states(store):
+    for source in ("adzuna", "arbeitnow", "jooble", "lever"):
+        store_job(store, source, title=source, country="DE", url=f"https://x/{source}")
     with store.conn:
-        dict(db.migrations())[454](store.conn)
+        for number in (454, 455):
+            dict(db.migrations())[number](store.conn)
     assert [tuple(row) for row in store.conn.execute("SELECT title, country FROM jobs ORDER BY title")] == [
         ("adzuna", None),
+        ("arbeitnow", None),
         ("jooble", None),
-        ("lever", "IT"),
+        ("lever", "DE"),
     ]
 
 

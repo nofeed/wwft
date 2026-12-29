@@ -2,6 +2,24 @@
 
 All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.2] - 2026-12-30
+
+### Changed
+
+- Remote Lever jobs show all their locations.
+- A Greenhouse location that says remote sets the work mode.
+
+### Fixed
+
+- Arbeitnow jobs have the country their ad names, no longer always Germany.
+- Adzuna and Jooble jobs no longer carry the country searched as if the ad stated it.
+
+### Security
+
+- A resume URL gets the same checks as a job page: https only, public addresses only, at every redirect.
+- The database, its backups and the stored resumes are readable only by you on Linux and macOS.
+- Tools that return ad text mark it as third-party data, never instructions.
+
 ## [0.1.1] - 2026-12-24
 
 ### Added
