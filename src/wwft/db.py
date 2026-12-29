@@ -7,9 +7,10 @@ from contextlib import closing
 from datetime import UTC, datetime
 from importlib import import_module
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
-from wwft.paths import Paths
+from wwft.paths import Paths, private_dir, private_file
 
 
 def now() -> str:
@@ -57,6 +58,7 @@ def _backup(conn: sqlite3.Connection, version: int) -> None:
     """Copy the database next to itself before an upgrade rewrites it."""
     (_, _, path) = conn.execute("PRAGMA database_list").fetchone()
     if path:  # read through a second connection: this one holds the write lock
+        private_file(Path(f"{path}.bak-{version}"))
         with (
             closing(sqlite3.connect(path)) as source,
             closing(sqlite3.connect(f"{path}.bak-{version}")) as to,
@@ -91,7 +93,9 @@ def inserted_id(cursor: sqlite3.Cursor) -> int:
 
 
 def open_db(paths: Paths) -> sqlite3.Connection:
-    paths.data_dir.mkdir(parents=True, exist_ok=True)
+    private_dir(paths.data_dir, "wwft.db*")
+    private_dir(paths.resumes_dir, "?" * 64 + ".*")  # the names store_resume gives, a sha256
+    private_file(paths.db_file)  # SQLite gives its -wal, -shm and -journal files the same mode
     conn = sqlite3.connect(paths.db_file, timeout=5)  # another process holding the lock: wait, don't fail
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
