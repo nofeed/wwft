@@ -51,7 +51,7 @@ def check_layer(conn: sqlite3.Connection, layer: str) -> None:
 
 
 def _exists(conn: sqlite3.Connection, kind: str, name: str) -> bool:
-    found = conn.execute(f"SELECT 1 FROM {LAYER_TABLES[kind]} WHERE name = ?", (name,)).fetchone()
+    found = conn.execute(f"SELECT 1 FROM {LAYER_TABLES[kind]} WHERE name = ?", (name,)).fetchone()  # noqa: S608 - the table name comes from LAYER_TABLES
     return found is not None
 
 

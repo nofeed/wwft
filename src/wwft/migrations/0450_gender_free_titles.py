@@ -18,7 +18,7 @@ from wwft.settings import current
 def _merge(conn: sqlite3.Connection, kept: int, other: int) -> None:
     """Applications and feedback (lane C, after 0008) follow the merged job to the one kept."""
     for table in ("applications", "feedback"):
-        conn.execute(f"UPDATE {table} SET job_id = ? WHERE job_id = ?", (kept, other))
+        conn.execute(f"UPDATE {table} SET job_id = ? WHERE job_id = ?", (kept, other))  # noqa: S608 - the table names are the two above
     absorb(conn, kept, other)
 
 

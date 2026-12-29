@@ -111,7 +111,8 @@ async def job_vectors(
     ids = [job["id"] for job in jobs]
     marks = ",".join("?" * len(ids))
     rows = conn.execute(
-        f"SELECT job_id, vector FROM job_vectors WHERE model = ? AND job_id IN ({marks})", [name, *ids]
+        f"SELECT job_id, vector FROM job_vectors WHERE model = ? AND job_id IN ({marks})",  # noqa: S608 - only ? marks are added
+        [name, *ids],
     )
     found = {row["job_id"]: np.frombuffer(row["vector"], dtype=np.float32) for row in rows}
     missing = [job for job in jobs if job["id"] not in found]

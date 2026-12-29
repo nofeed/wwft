@@ -56,7 +56,10 @@ line-length = 110
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "W", "UP", "B", "SIM", "BLE", "C901", "PLR0912", "PLR0913", "PLR0915", "ERA001", "RUF100"]
+select = ["E", "F", "I", "W", "UP", "B", "SIM", "BLE", "C901", "PLR0912", "PLR0913", "PLR0915", "ERA001", "RUF100", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
 
 [tool.mypy]
 python_version = "3.12"
