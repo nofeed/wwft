@@ -272,7 +272,8 @@ the server's `env` block if you need it there.
 
 `config.toml`, the database with its backups, and the resume copies are readable only by you on Linux
 and macOS (mode 600, in folders of mode 700); files from an earlier version are fixed the next time wwft
-runs. On Windows that step is skipped and the files keep your user profile's permissions. See `config.example.toml` for its shape;
+runs. wwft still starts when it can't change a file's mode (another user's backup, some USB disks); that file
+keeps its own. On Windows that step is skipped and the files keep your user profile's permissions. See `config.example.toml` for its shape;
 `WWFT_ADZUNA_APP_ID` and `WWFT_ADZUNA_APP_KEY` override it.
 
 Your resume and preferences stay in the local database and are never sent to job sources.

@@ -1,9 +1,11 @@
+import errno
 import json
 import os
 import sqlite3
 import stat
 from contextlib import closing
 from importlib import import_module
+from pathlib import Path
 
 import pytest
 
@@ -157,6 +159,18 @@ def test_opening_leaves_other_files_links_and_the_modification_time_alone(tmp_pa
     db.open_db(paths).close()
     assert [stat.S_IMODE(path.stat().st_mode) for path in others] == [0o644] * 3
     assert paths.db_file.stat().st_mtime == 1
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+@pytest.mark.parametrize("code", [errno.EPERM, errno.ENOTSUP, errno.ENOENT])
+def test_files_that_cannot_be_made_private_do_not_stop_wwft(monkeypatch, code):
+    def refuse(path, mode):
+        raise OSError(code, os.strerror(code), str(path))
+
+    monkeypatch.setattr(Path, "chmod", refuse)
+    with open_store() as store:
+        store_resume(store, Resume("cv.txt", "text", "Rome", b"Rome"))
+        assert len(list(store.paths.resumes_dir.iterdir())) == 1
 
 
 def test_chmod_is_skipped_off_posix(monkeypatch):

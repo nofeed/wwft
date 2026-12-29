@@ -31,7 +31,8 @@ class Paths:
 
 def _only_owner(path: Path, mode: int) -> None:
     if os.name == "posix":  # on Windows a file inherits the user profile's ACL
-        with suppress(FileNotFoundError):  # another process can remove a -wal or -journal file meanwhile
+        # Another user's file, a disk without permissions or a -wal just removed must not stop wwft.
+        with suppress(OSError):
             path.chmod(mode)
 
 
