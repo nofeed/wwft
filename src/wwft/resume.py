@@ -1,9 +1,11 @@
 """Resume import from a file or URL. Errors name the source and the problem, never the resume's text."""
 
+import asyncio
 import hashlib
 import io
 import sqlite3
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -14,7 +16,10 @@ from docx.opc.exceptions import PackageNotFoundError
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from wwft.budget import open_http, page_request
 from wwft.db import now
+from wwft.employers import host
+from wwft.pages import UNREAD, Refused, opened, pin_public, pinned_transport, read_body, require_https
 from wwft.paths import private_file
 from wwft.settings import Store
 from wwft.sources import html_to_text
@@ -84,20 +89,36 @@ def _is_linkedin(host: str) -> bool:
     return any(host == h or host.endswith("." + h) for h in LINKEDIN_HOSTS)
 
 
-def _fetch(url: str) -> tuple[str, bytes]:
-    if _is_linkedin((urlparse(url).hostname or "").lower()):
-        raise ResumeError(LINKEDIN_REFUSAL)
+async def _download(url: str, limit: int) -> tuple[str, bytes]:
+    pins: dict[str, str] = {}
+
+    async def check(hop: str) -> None:
+        if _is_linkedin(host(str(httpx.URL(hop)))):
+            raise ResumeError(LINKEDIN_REFUSAL)
+        require_https(hop)
+        await pin_public(hop, pins)
+
+    async with open_http(FETCH_TIMEOUT_SECONDS, pinned_transport(pins)) as http:
+
+        async def get(hop: str) -> httpx.Response:
+            return await http.send(page_request(http, hop), stream=True, follow_redirects=False)
+
+        async with asyncio.timeout(FETCH_TIMEOUT_SECONDS), opened(url, check, get) as (found, response, _):
+            response.raise_for_status()
+            raw = await read_body(found, response, limit)
+    is_pdf = "application/pdf" in response.headers.get("content-type", "") or raw.startswith(b"%PDF")
+    return ("pdf" if is_pdf else "html"), raw
+
+
+def _fetch(url: str, limit: int) -> tuple[str, bytes]:
     try:
-        response = httpx.get(url, follow_redirects=True, timeout=FETCH_TIMEOUT_SECONDS)
-        response.raise_for_status()
-    except httpx.HTTPError as exc:
+        return asyncio.run(_download(url, limit))
+    except Refused as refused:
+        raise ResumeError(str(refused)) from refused
+    except zlib.error as exc:
+        raise ResumeError(f"could not decompress {url}") from exc
+    except UNREAD as exc:
         raise ResumeError(f"could not fetch {url}: {type(exc).__name__}") from exc
-    if _is_linkedin(response.url.host):
-        raise ResumeError(LINKEDIN_REFUSAL)
-    is_pdf = "application/pdf" in response.headers.get("content-type", "") or response.content.startswith(
-        b"%PDF"
-    )
-    return ("pdf" if is_pdf else "html"), response.content
 
 
 def _read_file(source: str) -> tuple[str, bytes]:
@@ -111,9 +132,9 @@ def _read_file(source: str) -> tuple[str, bytes]:
         raise ResumeError(f"could not open {path}: {exc.strerror}") from exc
 
 
-def load_resume(source: str) -> Resume:
+def load_resume(source: str, max_download_mb: int) -> Resume:
     is_url = urlparse(source).scheme in ("http", "https")
-    kind, raw = _fetch(source) if is_url else _read_file(source)
+    kind, raw = _fetch(source, max_download_mb * 1_000_000) if is_url else _read_file(source)
     text = _extract(kind, raw).strip()
     if not text:
         raise ResumeError("no text found in the resume; scanned, image-only PDFs are not supported")

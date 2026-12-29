@@ -67,7 +67,8 @@ wwft init
 ```
 
 `wwft init` asks for your resume (a PDF, DOCX, Markdown or text file, or a URL; LinkedIn URLs are
-refused, use LinkedIn's "Save to PDF" and import the file), then walks through your preferences:
+refused, use LinkedIn's "Save to PDF" and import the file). A URL must be https on a public address, at
+every redirect, and at most `resume.max_download_mb` (default 10) large. Setup then walks through your preferences:
 role families, locations, remote, salary floor, spoken languages with CEFR levels and deal-breakers,
 plus an optional [Adzuna](https://developer.adzuna.com/) key.
 
@@ -277,6 +278,10 @@ keeps its own. On Windows that step is skipped and the files keep your user prof
 `WWFT_ADZUNA_APP_ID` and `WWFT_ADZUNA_APP_KEY` override it.
 
 Your resume and preferences stay in the local database and are never sent to job sources.
+
+Job ads are written by strangers. wwft marks their text as third-party data, not instructions, for the AI
+that reads it. That lowers the risk of an ad steering your AI, but doesn't remove it: check any change you
+didn't ask for (`undo_change` reverts a settings change).
 
 ## Development
 

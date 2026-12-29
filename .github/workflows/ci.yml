@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
       - name: Ruff lint
@@ -28,6 +30,8 @@ jobs:
           uv export --frozen --no-emit-project --no-emit-package wwft-market-it -o requirements.txt  # our own pack, from git: no hash to audit
           # CVE-2026-137940: pillow (via the optional embeddings extra), no fixed release yet; drop when Dependabot bumps pillow
           uvx pip-audit==2.10.1 -r requirements.txt --disable-pip --require-hashes --ignore-vuln CVE-2026-137940
+      - name: zizmor (workflow security)
+        run: uvx zizmor==1.33.1 .github/workflows
       - name: Build sdist and wheel
         run: uv build
 
@@ -39,6 +43,8 @@ jobs:
         python: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
@@ -56,6 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       # The gitleaks Action needs a license key for organization repos; the CLI does not.
       - name: Scan history for secrets
@@ -86,6 +93,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv build
       - name: pip install in a clean Python 3.12

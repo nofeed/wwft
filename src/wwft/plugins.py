@@ -101,7 +101,7 @@ def owners(found: set[Registered], name: str, missing: str) -> set[str]:
 
 
 def run(command: list[str]) -> int:
-    return subprocess.run(command, check=False).returncode
+    return subprocess.run(command, check=False).returncode  # noqa: S603 - an argument list, no shell, from the user's own terminal command
 
 
 def add(kind: Kind, target: str) -> int:

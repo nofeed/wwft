@@ -191,7 +191,7 @@ def _replaced(conn: sqlite3.Connection, row: sqlite3.Row, *paths: str) -> bool:
     same = "".join(f" AND json_extract(payload, '{path}') = json_extract(?1, '{path}')" for path in paths)
     return (
         conn.execute(
-            f"SELECT 1 FROM learned_rules WHERE kind = ?3 AND status = 'applied' AND id > ?2{same}",
+            f"SELECT 1 FROM learned_rules WHERE kind = ?3 AND status = 'applied' AND id > ?2{same}",  # noqa: S608 - the paths are constants in this module
             (row["payload"], row["id"], row["kind"]),
         ).fetchone()
         is not None

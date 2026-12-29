@@ -512,6 +512,13 @@ DECLARED: tuple[Setting, ...] = (
         int,
         default=60,
     ),
+    Setting(
+        "resume.max_download_mb",
+        "largest resume, in MB, wwft downloads from a URL",
+        TypeAdapter(Annotated[int, Field(ge=1)]),
+        int,
+        default=10,
+    ),
     Setting("sources.adzuna.app_id", "Adzuna app id", TypeAdapter(NonEmpty), str.strip, secret=True),
     Setting("sources.adzuna.app_key", "Adzuna app key", TypeAdapter(NonEmpty), str.strip, secret=True),
     Setting("sources.jooble.key", "Jooble Italy API key", TypeAdapter(NonEmpty), str.strip, secret=True),

@@ -32,7 +32,7 @@ USER_ERRORS = (ResumeError, SettingError, PackError, LayerError)
 
 
 def import_resume(store: Store, source: str) -> Resume:
-    resume = load_resume(source)
+    resume = load_resume(source, current(store.conn, "resume.max_download_mb"))
     store_resume(store, resume)
     return resume
 
