@@ -662,8 +662,8 @@ def installed_packs() -> list[MarketPack]:
 
 
 def location_parts(location: str) -> list[str]:
-    """Milano (MI), Lombardia -> [milano, lombardia]: comma, slash or " - " parts, without parentheses."""
-    parts = re.split(r"[,/]|\s-\s", re.sub(r"\(.*?\)", " ", location))
+    """Milano (MI), Lombardia -> [milano, lombardia]: comma, slash, · or " - " parts, no parentheses."""
+    parts = re.split(r"[,/·]|\s-\s", re.sub(r"\(.*?\)", " ", location))
     return [normalize(part) for part in parts if part.strip()]
 
 

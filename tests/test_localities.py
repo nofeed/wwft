@@ -126,3 +126,7 @@ def test_the_packs_region_words_are_known_parts():
     places = Gazetteer([pack.model_copy(update={"region_names": {"europe": ["Europa"]}})])
     found = places.locate("Milano, Europa")
     assert found and found.name == "Milano"
+
+
+def test_a_job_in_several_places_is_at_the_first(italy_places):
+    assert italy_places.locate("Milano · Roma") == italy_places.locate("Milano")

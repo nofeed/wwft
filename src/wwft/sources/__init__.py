@@ -55,7 +55,11 @@ _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _FILLER = re.compile(r"\b(?:full|fully|hybrid|flexible|job|only|first)\b|\b100\s*%", re.IGNORECASE)
 _OFFICE_OPTION = re.compile(r"\bremote\s+or\b|\bor\s+remote\b", re.IGNORECASE)
 _HYBRID = re.compile(r"\bhybrid\b", re.IGNORECASE)
-_NOT_FULLY_REMOTE = re.compile(r"\b(?:hybrid|not?|non|partial\w*|partly|\d+\s+days?)\b", re.IGNORECASE)
+_NOT_FULLY_REMOTE = re.compile(
+    r"\b(?:hybrid|partial\w*|partly|semi|occasional\w*|days?|not?[ -]+(?:\w+ )?remote|"
+    r"remote\W+not|non[ -]remote)\b|\b(?!100\b)\d+\s*%",
+    re.IGNORECASE,
+)
 _NOT_A_PLACE = re.compile(r"on-?site|office|worldwide|anywhere", re.IGNORECASE)
 
 
