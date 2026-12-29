@@ -100,6 +100,7 @@ async def test_adzuna_leaves_what_a_listing_does_not_state_empty(source_client):
     assert (bare.company, bare.salary_min, bare.currency, bare.posted_at, bare.employment_type) == (
         None, None, None, None, None,
     )  # fmt: skip
+    assert bare.country is None  # the country searched is not one the ad states
     assert (predicted.company, predicted.salary_min, predicted.salary_max, predicted.currency) == (
         "Esempio Salute S.r.l.", None, None, None,
     )  # fmt: skip
@@ -115,7 +116,7 @@ async def test_jooble_sends_one_request_and_keeps_pointers(source_client):
     assert body == {"keywords": "backend", "location": "Milano", "ResultOnPage": 50}
     assert (found.source_id, found.title, found.company, found.location, found.country) == (
         "-4410000000000000001", "Sviluppatore Backend Python", "Esempio Software S.r.l.", "Milano, Lombardia",
-        "IT",
+        None,  # the country searched is not one the ad states
     )  # fmt: skip
     assert (found.description, found.salary_min, found.salary_max) == ("", 35000, 45000)
     assert (found.currency, found.pay_period, bare.salary_min) == ("EUR", "unknown", None)

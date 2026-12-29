@@ -94,7 +94,6 @@ class Adzuna(SourceAdapter):
             title=raw["title"],
             company=(raw.get("company") or {}).get("display_name"),
             location=(raw.get("location") or {}).get("display_name"),
-            country=(ctx.country or "").upper() or None,
             salary_min=salary_min,
             salary_max=salary_max,
             currency=ctx.currency if salary_min or salary_max else None,
