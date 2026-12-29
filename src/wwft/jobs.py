@@ -301,6 +301,15 @@ def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
     return merged
 
 
+def forget_countries(conn: sqlite3.Connection, source: str) -> None:
+    """Drop the country a source's stored listings were given without the ad stating it."""
+    conn.execute(
+        "UPDATE job_sources SET fields = json_set(fields, '$.country', NULL) WHERE source = ?", (source,)
+    )
+    for row in conn.execute("SELECT DISTINCT job_id FROM job_sources WHERE source = ?", (source,)).fetchall():
+        refresh_job(conn, row["job_id"])
+
+
 def _iso(day: date | None) -> str | None:
     return day.isoformat() if day else None
 

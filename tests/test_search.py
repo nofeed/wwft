@@ -1258,6 +1258,20 @@ async def test_an_adzuna_remote_listing_with_no_region_is_included_with_no_flag(
 
 
 @respx.mock
+@pytest.mark.parametrize("place", ["", "Madrid, Spain"])
+async def test_the_country_searched_is_not_one_an_ad_states(ready, place):
+    routes = mock_sources(respx.mock)
+    set_setting(ready, "sources.jooble.key", "test-key", "user")
+    title = "Backend Engineer, full remote"
+    adzuna = fixture("adzuna_it.json")["results"][0] | {"title": title, "location": {"display_name": place}}
+    jooble = fixture("jooble_it.json")["jobs"][0] | {"title": title, "location": place}
+    routes["adzuna"].respond(json={"results": [adzuna]})
+    routes["jooble"].respond(json={"jobs": [jooble]})
+    result = await search_jobs(ready, SearchFilters(sources=["adzuna", "jooble"]))
+    assert [(job["country"], job["location"]) for job in result["jobs"]] == [(None, place or None)] * 2
+
+
+@respx.mock
 async def test_a_hybrid_option_in_a_remote_location_is_flagged_for_any_source(ready):
     routes = mock_sources(respx.mock)
     body = fixture("adzuna_it.json")

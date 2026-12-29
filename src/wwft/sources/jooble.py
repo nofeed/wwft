@@ -63,7 +63,6 @@ class Jooble(SourceAdapter):
             title=raw["title"],
             company=raw.get("company") or None,
             location=raw.get("location") or None,
-            country=(ctx.country or "").upper() or None,
             salary_min=low,
             salary_max=high,
             currency=currency,
