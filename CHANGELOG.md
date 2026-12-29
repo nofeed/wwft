@@ -2,7 +2,7 @@
 
 All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.2] - 2026-12-29
+## [0.1.2] - 2026-12-30
 
 ### Changed
 
