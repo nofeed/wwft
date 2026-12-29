@@ -127,6 +127,10 @@ def open_http(timeout: float, transport: httpx.AsyncBaseTransport | None = None)
     return httpx.AsyncClient(timeout=timeout, headers=headers, follow_redirects=True, transport=transport)
 
 
+def page_request(http: httpx.AsyncClient, url: str) -> httpx.Request:
+    return http.build_request("GET", url, headers={"Accept-Encoding": "gzip, deflate"})
+
+
 class RecordingClient:
     """An adapter's HTTP client: refuses a request over budget and logs every one it sends.
 
@@ -185,8 +189,7 @@ class RecordingClient:
     async def open(self, url: str) -> httpx.Response:
         """One request, redirects not followed and the body not read or decoded: the caller reads and
         closes it."""
-        request = self._http.build_request("GET", url, headers={"Accept-Encoding": "gzip, deflate"})
-        return await self._send(request, stream=True, follow_redirects=False)
+        return await self._send(page_request(self._http, url), stream=True, follow_redirects=False)
 
     async def _send(self, request: httpx.Request, **options: Any) -> httpx.Response:
         url = str(request.url)

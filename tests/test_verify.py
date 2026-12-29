@@ -11,7 +11,7 @@ import pytest
 import respx
 from support.stored import candidates, context, store_job
 
-from wwft import verify
+from wwft import pages, verify
 from wwft.budget import record_fetch
 from wwft.db import now
 from wwft.employers import employer_stage, set_company
@@ -163,6 +163,16 @@ async def test_a_redirect_from_www_to_the_bare_host_without_the_job_means_closed
     assert closed.set_aside[0].render() == "closed"
 
 
+@respx.mock
+async def test_a_redirect_back_to_the_same_page_without_the_job_means_closed(in_italy):
+    respx.get(JOB_PAGE).side_effect = [
+        httpx.Response(302, headers={"Location": JOB_PAGE, "Set-Cookie": "seen=1"}),
+        httpx.Response(200, html=_page("careers")),
+    ]
+    closed, _ = await _checked(in_italy)
+    assert closed.set_aside[0].render() == "closed"
+
+
 @respx.mock  # no route: the host name can't even be encoded, so nothing is sent
 async def test_a_host_name_with_an_empty_label_leaves_the_job_unverifiable(in_italy, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", REAL_GETADDRINFO)
@@ -245,7 +255,7 @@ async def test_the_page_check_connects_to_the_address_it_checked(in_italy, offli
 
 async def test_a_host_its_check_did_not_approve_is_never_connected():
     with pytest.raises(httpcore.ConnectError, match="www.bottegarossi.it was not checked"):
-        await verify._PinnedBackend({}).connect_tcp("www.bottegarossi.it", 443)
+        await pages.PinnedBackend({}).connect_tcp("www.bottegarossi.it", 443)
 
 
 def _spend(store, source, requests):
