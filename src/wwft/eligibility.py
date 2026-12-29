@@ -150,6 +150,12 @@ def _country_by_name() -> dict[str, str]:
     return {normalize(name): code for code, found in _data()["countries"].items() for name in found}
 
 
+def country_named(name: str) -> str | None:
+    """The uppercase ISO code of a country's name."""
+    code = _country_by_name().get(normalize(name))
+    return code and code.upper()
+
+
 def work_right(code: str) -> str:
     """A `work_rights` entry, stored lowercase: a bloc (eu, eea) or a country's ISO code (uk, Italy too)."""
     code = code.strip()

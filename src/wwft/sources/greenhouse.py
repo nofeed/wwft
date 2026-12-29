@@ -12,6 +12,8 @@ from wwft.sources import (
     SourceInfo,
     day_of,
     html_to_text,
+    says_remote,
+    stated_region,
 )
 from wwft.sources.ats import BoardAdapter
 
@@ -52,13 +54,16 @@ class Greenhouse(BoardAdapter):
         return posting
 
     def normalise(self, raw: RawJob, ctx: NormaliseContext) -> Job:
+        location = (raw.get("location") or {}).get("name")
         return Job(
             source=self.info.id,
             source_id=str(raw["id"]),
             url=raw["absolute_url"],
             title=raw["title"].strip(),
             company=self.employer_hint(raw, ctx),
-            location=(raw.get("location") or {}).get("name"),
+            location=location,
+            remote="remote" if says_remote(location) else "unknown",
+            hiring_region=stated_region(location) if says_remote(location) else None,
             posted_at=day_of(raw.get("first_published")),
             updated_at=day_of(raw.get("updated_at")),
             raw=raw,
