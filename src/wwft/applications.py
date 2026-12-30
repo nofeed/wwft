@@ -189,8 +189,13 @@ class History:
         companies = dict.fromkeys(
             key for name in names if name and (key := normalize_company(name, self.forms))
         )
-        listed = (self.by_listing.get(key) for key in listing_keys(job))
-        if found := self.by_job.get(job["id"]) or next(filter(None, listed), None):
+        listed = (
+            app
+            for key in listing_keys(job)
+            if (app := self.by_listing.get(key))
+            and jobs.same_country(job, app | {"country": None}, [])  # one job once held several countries
+        )
+        if found := self.by_job.get(job["id"]) or next(listed, None):
             if found["current_status"] == "rejected" and found["status_since"] > self.rejected_since:
                 return self._rejected(found), True
             return self._applied(found)
@@ -267,16 +272,27 @@ class History:
 
 
 def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
-    """Of listings with the same employer, city and nearly the same title, the first stays."""
-    kept: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    """Of listings with the same employer, city, country and nearly the same title, the first stays."""
+    groups: dict[tuple[str, str], list[Candidate]] = {}
     for candidate in candidates:
         job = candidate.job
-        if not job["company"]:
-            continue
-        group = kept.setdefault(
-            (normalize_company(job["company"], history.forms), city(job["location"], history.places)), []
-        )
-        twin = next((other for other in group if history.similar_titles(other["title"], job["title"])), None)
+        if job["company"]:
+            key = normalize_company(job["company"], history.forms), city(job["location"], history.places)
+            groups.setdefault(key, []).append(candidate)
+    for group in groups.values():
+        _keep_first(group, history)
+
+
+def _keep_first(group: list[Candidate], history: History) -> None:
+    kept: list[dict[str, Any]] = []
+    shown = [candidate.job for candidate in group if not candidate.set_aside]
+    for candidate in group:
+        job = candidate.job
+
+        def alike(others: list[dict[str, Any]], title: str = job["title"]) -> Iterator[dict[str, Any]]:
+            return (other for other in others if history.similar_titles(other["title"], title))
+
+        twin = next((other for other in alike(kept) if jobs.same_country(job, other, alike(shown))), None)
         if twin:
             candidate.set_aside.append(
                 Message.of(
@@ -284,7 +300,7 @@ def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
                 )
             )
         elif not candidate.set_aside:  # a job set aside is never the one that stays
-            group.append(job)
+            kept.append(job)
 
 
 def _unnamed_client(app: dict[str, Any]) -> frozenset[str]:
@@ -413,7 +429,7 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
     linked: dict[str, Any] = {}
     if update.job_id is not None:
         job = require_job(conn, update.job_id)
-        via = source_name(job["listings"][0]["source"], installed_infos())
+        via = source_name(job["listings"][0]["source"], installed_infos()) if job["listings"] else None
         company, title = job["company"], job["title"]
         update = update.model_copy(update={"location": job["location"]})
         linked = {"job_id": update.job_id, "listings": json.dumps(listing_keys(job))}

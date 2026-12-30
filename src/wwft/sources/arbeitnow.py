@@ -24,6 +24,11 @@ MAX_PAGES = 3
 _COUNTRY = re.compile(r"\bJobs in (?:the )?([^\n]{2,40}) on Arbeitnow\s*$")
 
 
+def country_of(description: str) -> str | None:
+    closing = _COUNTRY.search(description)
+    return country_named(closing[1]) if closing else None
+
+
 class Arbeitnow(SourceAdapter):
     info = SourceInfo(
         id="arbeitnow",
@@ -60,7 +65,6 @@ class Arbeitnow(SourceAdapter):
         location = (raw.get("location") or "").strip() or None
         is_remote = raw.get("remote") is True
         description = html_to_text(raw.get("description") or "")
-        closing = _COUNTRY.search(description)
         return Job(
             source=self.info.id,
             source_id=raw["slug"],
@@ -68,7 +72,7 @@ class Arbeitnow(SourceAdapter):
             title=raw["title"],
             company=raw.get("company_name") or None,
             location=location,
-            country=country_named(closing[1]) if closing else None,
+            country=country_of(description),
             remote="remote" if is_remote else "unknown",
             hiring_region=stated_region(location) if is_remote else None,
             employment_type=", ".join(raw.get("job_types") or []) or None,

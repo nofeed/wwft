@@ -3,7 +3,7 @@
 import json
 import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import date
 from itertools import pairwise
 from typing import Any
@@ -11,7 +11,7 @@ from typing import Any
 from wwft.claims import LINE_BREAK_HYPHEN, normalize, phrase_pattern
 from wwft.companies import normalize_company
 from wwft.db import inserted_id
-from wwft.eligibility import split_zone
+from wwft.eligibility import country_named, only_glue, place_named, split_zone
 from wwft.extraction.vocabulary import (
     SENTENCE_END,
     any_of,
@@ -22,6 +22,7 @@ from wwft.extraction.vocabulary import (
 )
 from wwft.messages import Message, t
 from wwft.packs import MarketPack, WorkModePhrases
+from wwft.packs.localities import Gazetteer
 from wwft.sources import Job, SourceInfo, WorkMode, source_name
 
 _SPLIT = re.compile(r"[,(/·]")
@@ -181,19 +182,26 @@ def normalize_title(title: str, forms: re.Pattern[str]) -> str:
 
 
 def listing_key(
-    company: str, title: str, location: str | None, legal_forms: frozenset[str], title_forms: re.Pattern[str]
+    company: str, title: str, place: str, legal_forms: frozenset[str], title_forms: re.Pattern[str]
 ) -> str:
-    """Company (legal form ignored), title (gender forms ignored) and city."""
-    return "|".join(
-        (normalize_company(company, legal_forms), normalize_title(title, title_forms), city(location))
-    )
+    """Company (legal form ignored), title (gender forms ignored) and place (see place_key)."""
+    return "|".join((normalize_company(company, legal_forms), normalize_title(title, title_forms), place))
 
 
-def dedupe_key(job: Job, legal_forms: frozenset[str], title_forms: re.Pattern[str]) -> str:
+def dedupe_key(job: Job, legal_forms: frozenset[str], title_forms: re.Pattern[str], places: Gazetteer) -> str:
     """Exact match on listing_key; no company only matches itself."""
     if not job.company:
         return f"{job.source}:{job.source_id}"
-    return listing_key(job.company, job.title, job.location, legal_forms, title_forms)
+    place = place_key(job.location, job.country, places)
+    return listing_key(job.company, job.title, place, legal_forms, title_forms)
+
+
+def first_listing(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
+    """The fields of the listing a job's stored key was made from."""
+    row = conn.execute(
+        "SELECT fields FROM job_sources WHERE job_id = ? ORDER BY id LIMIT 1", (job_id,)
+    ).fetchone()
+    return json.loads(row["fields"] or "{}") if row else {}
 
 
 def absorb(conn: sqlite3.Connection, kept: int, other: int) -> None:
@@ -246,6 +254,40 @@ def city_name(location: str | None) -> str:
 
 def city(location: str | None) -> str:
     return normalize(city_name(location))
+
+
+def _parts(location: str | None) -> list[str]:
+    return [part.strip(" )") for part in _SPLIT.split(location or "")]
+
+
+def place_key(location: str | None, country: str | None, places: Gazetteer) -> str:
+    """A location's city; for work-mode wording ("Remote, Italy") or no location, also the country or region
+    its other parts name, or else the country its source states."""
+    first, *rest = _parts(location)
+    if not only_glue(first) and (country_named(first) or not places.names_no_place(first)):
+        return city(location)
+    named = {place for part in rest if (place := place_named(part))}
+    stated = sorted(named) or [(stated_country(None, country) or "").lower()]
+    return " ".join((city(location), *stated)).strip()
+
+
+def stated_country(location: str | None, country: str | None) -> str | None:
+    """The ISO code of the one country a location names, or else of the one its source states."""
+    named = {code for part in _parts(location) if (code := country_named(part))}
+    if len(named) == 1 and "·" not in (location or ""):  # one of several places does not speak for all
+        return named.pop()
+    return (country_named(country) or country.strip().upper()) if country else None
+
+
+def same_country(
+    job: Mapping[str, Any], other: Mapping[str, Any], alike: Iterable[Mapping[str, Any]]
+) -> bool:
+    """Whether two jobs may be one: never across countries, and a job that states no country only when
+    those alike state one at most."""
+    here, there = (stated_country(one["location"], one["country"]) for one in (job, other))
+    if here and there:
+        return here == there
+    return len({stated_country(one["location"], one["country"]) for one in alike} - {None}) <= 1
 
 
 def _fields(job: Job) -> dict[str, Any]:
@@ -301,13 +343,18 @@ def refresh_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]:
     return merged
 
 
-def forget_countries(conn: sqlite3.Connection, source: str) -> None:
-    """Drop the country a source's stored listings were given without the ad stating it."""
-    conn.execute(
-        "UPDATE job_sources SET fields = json_set(fields, '$.country', NULL) WHERE source = ?", (source,)
-    )
-    for row in conn.execute("SELECT DISTINCT job_id FROM job_sources WHERE source = ?", (source,)).fetchall():
-        refresh_job(conn, row["job_id"])
+def restate_countries(conn: sqlite3.Connection, source: str, stated: Callable[[str], str | None]) -> None:
+    """Replace the country of a source's stored listings with the one each ad's text states."""
+    rows = conn.execute("SELECT id, job_id, fields FROM job_sources WHERE source = ?", (source,)).fetchall()
+    for row in rows:
+        fields = json.loads(row["fields"] or "{}")
+        fields["country"] = stated(fields.get("description") or "")
+        conn.execute(
+            "UPDATE job_sources SET fields = ? WHERE id = ?",
+            (json.dumps(fields, ensure_ascii=False), row["id"]),
+        )
+    for job_id in {row["job_id"] for row in rows}:
+        refresh_job(conn, job_id)
 
 
 def _iso(day: date | None) -> str | None:
@@ -340,6 +387,11 @@ def save_listings(
     with conn:
         for key, job in keyed:
             job_id = _job_id(conn, job, key, seen_at)
+            left = conn.execute(
+                "SELECT o.job_id FROM job_sources s JOIN job_sources o ON o.job_id = s.job_id "
+                "WHERE o.id != s.id AND s.source = ? AND s.source_id = ? AND s.job_id != ?",
+                (job.source, job.source_id, job_id),
+            ).fetchone()
             conn.execute(
                 "INSERT INTO job_sources (job_id, source, source_id, scope, url, posted_at, raw, fields, "
                 "ats, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
@@ -361,6 +413,8 @@ def save_listings(
                 ),
             )
             refresh_job(conn, job_id)
+            if left:  # the job the listing moved from, when it keeps others
+                refresh_job(conn, left["job_id"])
 
 
 def current_job_ids(conn: sqlite3.Connection, source: str, scope: str) -> set[int]:

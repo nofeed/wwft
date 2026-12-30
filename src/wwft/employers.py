@@ -283,11 +283,14 @@ def trace_to_ats(candidates: list[Candidate], resolver: Resolver, packs: list[Ma
     joined = set()
     for key, group in found.items():
         for c in group:
+            alike = [b for b in boards.get(key, []) if _same_place(b.job, c.job, packs) is not False]
+            rivals = [o.job for o in alike + group if _same_place(o.job, c.job, packs) is not False]
             twin = next(
                 (
                     b
-                    for b in boards.get(key, [])
-                    if (same := _same_place(b.job, c.job, packs)) or (same is None and len(group) == 1)
+                    for b in alike
+                    if (_same_place(b.job, c.job, packs) or len(group) == 1)
+                    and jobs.same_country(b.job, c.job, rivals)
                 ),
                 None,
             )

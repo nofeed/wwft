@@ -35,6 +35,7 @@ def _job(job_id=1, urls=(), **fields):
         "title": f"Role {job_id}",
         "company": "Acme",
         "location": "Milano",
+        "country": None,
         "description": "text",
     }
     return job | fields | {"listings": [{"source": "x", "source_id": url, "url": url} for url in urls]}

@@ -156,6 +156,24 @@ def country_named(name: str) -> str | None:
     return code and code.upper()
 
 
+@cache
+def _place_by_name() -> dict[str, str]:
+    data = _data()
+    regions = {key: region["names"] for key, region in data["regions"].items()}
+    names = [*data["countries"].items(), *data["states"].items(), *regions.items()]
+    return {normalize(name): key for key, found in names for name in found}
+
+
+def place_named(name: str) -> str | None:
+    """The country code (a US state's too) or region id a name stands for."""
+    return _place_by_name().get(normalize(name))
+
+
+def only_glue(text: str) -> bool:
+    """Nothing but words that name no place ("Fully remote", "Remote job"), or nothing at all."""
+    return not _GLUE.sub("", normalize(text))
+
+
 def work_right(code: str) -> str:
     """A `work_rights` entry, stored lowercase: a bloc (eu, eea) or a country's ISO code (uk, Italy too)."""
     code = code.strip()
