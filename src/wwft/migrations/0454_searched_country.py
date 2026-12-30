@@ -2,9 +2,9 @@
 
 import sqlite3
 
-from wwft.jobs import restate_countries
+from wwft.jobs import restate
 
 
 def migrate(conn: sqlite3.Connection) -> None:
     for source in ("adzuna", "jooble"):
-        restate_countries(conn, source, lambda _: None)
+        restate(conn, source, "country", lambda _: None)

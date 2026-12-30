@@ -282,8 +282,8 @@ def test_an_existing_setup_is_told_once_that_work_rights_is_unset(monkeypatch, s
 
 def test_upgrading_keeps_only_the_countries_ads_state(store):
     for source in ("adzuna", "arbeitnow", "jooble", "lever"):
-        ad = "Find Jobs in the United Kingdom on Arbeitnow" if source == "arbeitnow" else "text"
-        store_job(store, source, title=source, country="DE", url=f"https://x/{source}", description=ad)
+        raw = {"description": "Find Jobs in the United Kingdom on Arbeitnow"} if source == "arbeitnow" else {}
+        store_job(store, source, title=source, country="DE", url=f"https://x/{source}", raw=raw)
     with store.conn:
         for number in (454, 455):
             dict(db.migrations())[number](store.conn)

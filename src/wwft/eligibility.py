@@ -156,17 +156,23 @@ def country_named(name: str) -> str | None:
     return code and code.upper()
 
 
+def country_stated(country: str | None) -> str | None:
+    """The uppercase ISO code of the country a source's field states by code or name; None for other text."""
+    code = (country or "").strip()
+    return country_named(code) or (code.upper() if code.lower() in _data()["countries"] else None)
+
+
 @cache
 def _place_by_name() -> dict[str, str]:
     data = _data()
-    regions = {key: region["names"] for key, region in data["regions"].items()}
-    names = [*data["countries"].items(), *data["states"].items(), *regions.items()]
-    return {normalize(name): key for key, found in names for name in found}
+    wider = [*data["states"].items(), *((key, region["names"]) for key, region in data["regions"].items())]
+    return _country_by_name() | {normalize(name): key for key, found in wider for name in found}
 
 
 def place_named(name: str) -> str | None:
-    """The country code (a US state's too) or region id a name stands for."""
-    return _place_by_name().get(normalize(name))
+    """The uppercase ISO code of the country a name (a US state's too) stands for, or a region's id."""
+    place = _place_by_name().get(normalize(name))
+    return place.upper() if place in _data()["countries"] else place
 
 
 def only_glue(text: str) -> bool:
@@ -179,9 +185,8 @@ def work_right(code: str) -> str:
     code = code.strip()
     if code.lower() in blocs():
         return code.lower()
-    named = _country_by_name().get(normalize(code))
-    if named or code.lower() in _data()["countries"]:
-        return named or code.lower()
+    if country := country_stated(code):
+        return country.lower()
     raise ValueError(f"unknown country or bloc {code!r}: use eu, eea or a two-letter code such as it")
 
 

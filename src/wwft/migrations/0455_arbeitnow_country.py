@@ -2,9 +2,9 @@
 
 import sqlite3
 
-from wwft.jobs import restate_countries
+from wwft.jobs import restate
 from wwft.sources.arbeitnow import country_of
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    restate_countries(conn, "arbeitnow", country_of)
+    restate(conn, "arbeitnow", "country", country_of)
