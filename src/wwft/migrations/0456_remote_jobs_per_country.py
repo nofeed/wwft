@@ -15,6 +15,8 @@ from wwft.sources.lever import location_of
 
 
 def migrate(conn: sqlite3.Connection) -> None:
+    rows = conn.execute("SELECT id, dedupe_key, title, company FROM jobs WHERE company != ''").fetchall()
+    keyed_by = {row["id"]: city(first_listing(conn, row["id"]).get("location")) for row in rows}
     restate(conn, "lever", "location", location_of)
     try:
         packs = installed_packs()
@@ -22,10 +24,8 @@ def migrate(conn: sqlite3.Connection) -> None:
     except PackError:  # a broken plugin pack: keys stay as they are
         return
     forms, places = gender_forms(packs), Gazetteer(packs)
-    for row in conn.execute("SELECT id, dedupe_key, title, company FROM jobs WHERE company != ''").fetchall():
-        fields = first_listing(conn, row["id"])
-        location, title, company = fields.get("location"), row["title"], row["company"]
-        if listing_key(company, title, city(location), legal, forms) == row["dedupe_key"]:
-            place = place_key(location, fields.get("country"), places)
-            key = listing_key(company, title, place, legal, forms)
+    for row in rows:
+        title, company = row["title"], row["company"]
+        if listing_key(company, title, keyed_by[row["id"]], legal, forms) == row["dedupe_key"]:
+            key = listing_key(company, title, place_key(first_listing(conn, row["id"]), places), legal, forms)
             conn.execute("UPDATE OR IGNORE jobs SET dedupe_key = ? WHERE id = ?", (key, row["id"]))

@@ -19,7 +19,8 @@ from wwft.extraction import company_name
 from wwft.extraction.agency import agency_signals
 from wwft.extraction.employer import company_of, employer_and_agency
 from wwft.messages import Message, t
-from wwft.packs import Company, MarketPack, place_names
+from wwft.packs import Company, MarketPack, installed_packs, place_names
+from wwft.packs.localities import Gazetteer
 from wwft.pipeline import Candidate, PipelineContext
 from wwft.settings import SettingError, Store, active_packs, watched_boards
 from wwft.sources import SourceInfo, source_name
@@ -270,11 +271,10 @@ class Located(NamedTuple):
         return bool(self.places & other.places) if self.places and other.places else None
 
 
-def _located(c: Candidate, packs: list[MarketPack]) -> Located:
+def _located(c: Candidate, packs: list[MarketPack], places: Gazetteer) -> Located:
     where = c.job["location"]
-    return Located(
-        c, place_names(where, packs) if where else set(), jobs.city(where), jobs.job_country(c.job)
-    )
+    named = place_names(where, packs) if where else set()
+    return Located(c, named, jobs.city(where), jobs.job_country(c.job, places))
 
 
 def _origin(one: Located, alike: list[Located]) -> jobs.Origin:
@@ -299,8 +299,9 @@ def trace_to_ats(candidates: list[Candidate], resolver: Resolver, packs: list[Ma
         if key := twin_key(c.job):
             (boards if ats_listings(c.job, resolver.sources) else found).setdefault(key, []).append(c)
     joined = set()
+    places = Gazetteer(installed_packs())
     for key in found.keys() & boards.keys():
-        listed, group = ([_located(c, packs) for c in side[key]] for side in (boards, found))
+        listed, group = ([_located(c, packs, places) for c in side[key]] for side in (boards, found))
         origins = [_origin(board, listed + group) for board in listed]
         for ad in group:
             origin = _origin(ad, listed + group)

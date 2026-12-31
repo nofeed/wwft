@@ -106,8 +106,8 @@ def common_titles(conn: sqlite3.Connection, gender: re.Pattern[str]) -> frozense
 
 
 def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Each with its job's description, location (job_location) and country (None without a job), the day its
-    current status was set (status_since) and of its last event (updated_at)."""
+    """Each with its job's description, location (job_location), country and hiring_region (None without a
+    job), the day its current status was set (status_since) and of its last event (updated_at)."""
     rows = conn.execute(
         "WITH events AS (SELECT application_id, id, date, "
         "status IS NOT lag(status) OVER (PARTITION BY application_id ORDER BY id) AS starts "
@@ -115,7 +115,7 @@ def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         "since AS (SELECT application_id, date AS status_since, max(id) FROM events WHERE starts "
         "GROUP BY application_id), "
         "updated AS (SELECT application_id, max(date) AS updated_at FROM events GROUP BY application_id) "
-        "SELECT a.*, j.description, j.location AS job_location, j.country, "
+        "SELECT a.*, j.description, j.location AS job_location, j.country, j.hiring_region, "
         "s.status_since, u.updated_at FROM applications a "
         "LEFT JOIN jobs j ON j.id = a.job_id "
         "LEFT JOIN since s ON s.application_id = a.id LEFT JOIN updated u ON u.application_id = a.id "
@@ -194,7 +194,8 @@ class History:
             app
             for key in listing_keys(job)
             if (app := self.by_listing.get(key))
-            and not self._abroad(job, app)  # one job once held several countries
+            # The ad you applied through; the others of a job may be for another country.
+            and (list(key) == json.loads(app["listings"])[0] or not self._abroad(job, app))
         )
         if found := self.by_job.get(job["id"]) or next(listed, None):
             if found["current_status"] == "rejected" and found["status_since"] > self.rejected_since:
@@ -226,11 +227,10 @@ class History:
             if here and _comune(app["location"], self.places) == here and not self._abroad(job, app)
         )
 
-    @staticmethod
-    def _abroad(job: dict[str, Any], app: dict[str, Any]) -> bool:
+    def _abroad(self, job: dict[str, Any], app: dict[str, Any]) -> bool:
         """Whether a job and the one applied to are for different countries."""
-        here = jobs.job_country(job)
-        there = jobs.settled_country(app["job_location"] or app["location"], app["country"])
+        here = jobs.job_country(job, self.places)
+        there = jobs.settled_country(app | {"location": app["job_location"] or app["location"]}, self.places)
         return bool(here and there) and here != there
 
     def _same_client(self, job: dict[str, Any], agency: str) -> list[dict[str, Any]]:
@@ -297,12 +297,11 @@ def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
 
 
 def _keep_first(group: list[Candidate], history: History) -> None:
-    countries = [(c.job["title"], country) for c in group if (country := jobs.job_country(c.job))]
+    countries = [(c.job["title"], jobs.job_country(c.job, history.places)) for c in group]
     kept: list[tuple[dict[str, Any], jobs.Origin]] = []
-    for candidate in group:
-        job, title = candidate.job, candidate.job["title"]
-        alike = (country for other, country in countries if history.similar_titles(other, title))
-        origin = jobs.origin(jobs.job_country(job), alike)
+    for candidate, (title, country) in zip(group, countries, strict=True):
+        alike = (theirs for other, theirs in countries if theirs and history.similar_titles(other, title))
+        origin = jobs.origin(country, alike)
         same = (other for other, theirs in kept if origin.fits(theirs))
         if twin := next((other for other in same if history.similar_titles(other["title"], title)), None):
             candidate.set_aside.append(
@@ -311,7 +310,7 @@ def _keep_first(group: list[Candidate], history: History) -> None:
                 )
             )
         elif not candidate.set_aside:  # a job set aside is never the one that stays
-            kept.append((job, origin))
+            kept.append((candidate.job, origin))
 
 
 def _unnamed_client(app: dict[str, Any]) -> frozenset[str]:
@@ -443,7 +442,9 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
         via = source_name(job["listings"][0]["source"], installed_infos()) if job["listings"] else None
         company, title = job["company"], job["title"]
         update = update.model_copy(update={"location": job["location"]})
-        linked = {"job_id": update.job_id, "listings": json.dumps(listing_keys(job))}
+        linked = {"job_id": update.job_id}
+        if job["listings"]:  # none when its only one moved: the application keeps those it has
+            linked["listings"] = json.dumps(listing_keys(job))
     if not title:
         raise SettingError(t("track.need_job", "give a job_id, or the title and company of the job"))
     given = {

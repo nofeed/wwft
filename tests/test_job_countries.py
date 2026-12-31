@@ -1,6 +1,5 @@
 """One title advertised in several countries is one job per country, however its ads arrive."""
 
-import json
 import time
 from itertools import permutations
 
@@ -20,7 +19,7 @@ from wwft.sources.lever import location_of
 ITALY = Gazetteer(load_packs(["it"]))
 
 
-def _ad(store, number, location, source="remotive", title="Backend Engineer", **fields):
+def _ad(store, number, location, source="greenhouse", title="Backend Engineer", **fields):
     fields = {"company": "Acme"} | fields
     return store_job(store, source, source_id=str(number), title=title, location=location,
                      url=f"https://x.example/{number}", **fields)  # fmt: skip
@@ -47,17 +46,20 @@ def _hidden(found):
         ("Remote", "Worldwide", "remote"),
         ("Remote job", "Germany", "remote job@DE"),
         ("Remote CA", "US", "remote ca"),
+        ("Remote - Italy", None, "remote italy@IT"),
+        ("Europe", "ES", "europe@ES"),
+        ("Remote (DE)", None, "remote@de"),
         ("Remote, Canada", None, "remote@CA"),
         (None, "it", "@IT"),
         (None, None, ""),
         ("Milano, Italy", "IT", "milano"),
         ("Milano (MI)", None, "milano"),
         ("Madrid, Spain", "ES", "madrid"),
-        ("Italy, Remote", "IT", "italy"),
+        ("Italy, Remote", "IT", "italy@IT"),
     ],
 )
 def test_only_remote_wording_takes_a_country_into_the_key(location, country, expected):
-    assert place_key(location, country, ITALY) == expected
+    assert place_key({"location": location, "country": country}, ITALY) == expected
 
 
 @pytest.mark.parametrize(
@@ -74,13 +76,23 @@ def test_only_remote_wording_takes_a_country_into_the_key(location, country, exp
         ("Remote, Europe", "ES", "ES"),
         ("Remote, Europe", None, "europe"),
         ("Milan · Madrid, Spain", "IT", "IT"),
-        ("Remote, IT", None, ""),
+        ("Remote, IT", None, "it"),
+        ("Remote, IT", "Italy", "IT"),
+        ("Remote - Italy", None, "IT"),
+        ("(Remote) Italy", None, "IT"),
+        ("Remote, US only", None, "US"),
+        ("Remote, Italy and Spain", None, "ES IT"),
+        ("Remote, Europe (no UK)", None, "GB europe no"),
+        ("Da remoto (DE)", None, "de"),
+        ("Da remoto", None, ""),
+        ("Milano (MI)", None, ""),
+        ("WFH", None, ""),
         ("Remote", "ITA", ""),
         ("Remote", None, ""),
     ],
 )
 def test_a_country_has_one_code_however_it_is_stated(location, country, expected):
-    assert settled_country(location, country) == expected
+    assert settled_country({"location": location, "country": country}, ITALY) == expected
 
 
 ADS = [("Remote, Italy", None), ("Remote", "ES"), ("Remote", None)]
@@ -111,6 +123,28 @@ async def test_close_titles_in_two_countries_are_both_shown(ready, other):
 @pytest.mark.parametrize("location", ["Remote, Europe", "Remote, Italy, Spain"])
 def test_one_wide_location_listed_under_two_countries_is_two_jobs(ready, location):
     assert _ad(ready, 1, location, country="IT") != _ad(ready, 2, location, country="ES")
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ({"hiring_region": "USA"}, {"hiring_region": "Italy"}),
+        ({"hiring_region": "Europe"}, {"hiring_region": "Italy"}),
+        ({"location": "Remote (DE)"}, {"location": "Remote (ES)"}),
+        ({"location": "Remote, IT"}, {"location": "Remote, Spain"}),
+        ({"location": "Da remoto (Milano)"}, {"location": "Da remoto (Roma)"}),
+        ({"location": "Remote - Italy"}, {"location": "Remote - Spain"}),
+        ({"location": "EMEA", "country": "IT"}, {"location": "EMEA", "country": "ES"}),
+        ({"location": "WFH", "country": "IT"}, {"location": "WFH", "country": "ES"}),
+        ({"location": "Homeoffice", "country": "IT"}, {"location": "Homeoffice", "country": "ES"}),
+    ],
+)
+@pytest.mark.parametrize("title", ["Backend Engineer", "Senior Backend Engineer"])
+async def test_remote_ads_that_may_be_for_different_countries_are_both_shown(ready, one, other, title):
+    ads = [{"location": None, "remote": "remote"} | fields for fields in (one, other)]
+    ids = [_ad(ready, 1, **ads[0]), _ad(ready, 2, title=title, **ads[1])]
+    assert len(set(ids)) == 2
+    assert _hidden(await _searched(ready, *ids)) == [[], []]
 
 
 @pytest.mark.parametrize("locations", [("Remote", "Remote, Italy"), ("Remote, Italy", "Remote")])
@@ -164,15 +198,23 @@ def test_the_same_place_from_two_sources_is_one_job(ready):
 async def test_an_ad_joins_a_board_job_only_in_its_country(ready, listed, ads, left):
     ids = [_ad(ready, n, where, "greenhouse", country=code, company="Acme S.r.l.")
            for n, (where, code) in enumerate(listed)]  # fmt: skip
-    ids += [_ad(ready, n, where, country=code) for n, (where, code) in enumerate(ads, len(listed))]
+    ids += [_ad(ready, n, where, "remotive", country=code)
+            for n, (where, code) in enumerate(ads, len(listed))]  # fmt: skip
     found = await employer_stage(candidates(ready, *ids), context(ready, ids))
     assert len(found) == left
-    assert all(len(job_country(c.job).split()) <= 1 for c in found)
+    assert all(len(job_country(c.job, ITALY).split()) <= 1 for c in found)
+
+
+@pytest.mark.parametrize(("region", "left"), [("Italy", 1), ("USA", 2), ("Worldwide", 2)])
+async def test_a_hiring_region_is_the_country_of_an_ad_with_no_location(ready, region, left):
+    board = _ad(ready, 1, "Remote, Italy", company="Acme S.r.l.")
+    ad = _ad(ready, 2, None, "remotive", remote="remote", hiring_region=region)
+    assert len(await employer_stage(candidates(ready, board, ad), context(ready, [board, ad]))) == left
 
 
 async def test_one_title_in_many_towns_is_traced_quickly(ready):
     board = _ad(ready, 1, "Remote", source="greenhouse", company="Acme S.r.l.")
-    (ad,) = candidates(ready, _ad(ready, 2, "Milano, Italia"))
+    (ad,) = candidates(ready, _ad(ready, 2, "Milano, Italia", "remotive"))
     found = candidates(ready, board)
     for town in load_packs(["it"])[0].municipalities[:600]:
         listing = {**ad.job["listings"][0], "fields": {"location": town.name}}
@@ -188,6 +230,39 @@ async def test_an_application_never_hides_the_same_town_name_abroad(ready):
     abroad = _ad(ready, 2, "Verona", country="US", title="Senior Backend Engineer")
     (found,) = await _searched(ready, abroad)
     assert (found.set_aside, [flag.code for flag in found.flags]) == ([], ["job.applied_same_role_elsewhere"])
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("Remote, Italy", "Remote, Italy, Spain"),
+        ("Remote, Europe", "Remote, Italy"),
+        ("Remote", "Remote, Spain"),
+    ],
+)
+async def test_the_ad_applied_to_stays_applied_when_its_countries_change(ready, before, after):
+    applied = _ad(ready, 1, before)
+    applications.track(ready, TrackApplication(job_id=applied))
+    moved = _ad(ready, 1, after)
+    applications.track(ready, TrackApplication(job_id=applied, status="screening"))
+    other = _ad(ready, 2, "Remote, Germany")
+    found = await _searched(ready, moved, other)
+    assert _hidden(found) == [["job.already_applied"], []]
+    assert [flag.code for flag in found[1].flags] == ["job.applied_same_role_elsewhere"]
+
+
+@pytest.mark.parametrize("order", [(1, 2), (2, 1)])
+def test_a_job_that_loses_an_ad_keeps_only_what_the_others_state(ready, order):
+    def fetch(number, location):
+        title = ("BACKEND ENGINEER", "Backend Engineer")[number - 1]
+        return _ad(ready, number, location, title=title, updated_at=f"2026-12-1{9 - number}")
+
+    job_id = fetch(1, "Remote, Italy")
+    assert fetch(2, "Remote, Italy") == job_id
+    for number in order:
+        fetch(number, ("Remote, Spain", "Remote, Italy")[number - 1])
+    (kept,) = load_jobs(ready.conn, {job_id})
+    assert (kept["title"], kept["updated_at"]) == ("Backend Engineer", "2026-12-17")
 
 
 MERGED = {
@@ -239,12 +314,13 @@ async def test_a_wrongly_merged_job_splits_at_the_next_fetch(ready, ads, order):
     assert [flag.code for flag in spain.flags] == ["job.applied_same_role_elsewhere"]
 
 
-def test_a_remote_lever_job_with_several_locations_keeps_its_id(ready):
-    raw = {"workplaceType": "remote", "categories": {"location": "Remote, Italy",
+@pytest.mark.parametrize(("location", "stored"), [("Remote, Italy", "remote"), (None, "")])
+def test_a_remote_lever_job_with_several_locations_keeps_its_id(ready, location, stored):
+    raw = {"workplaceType": "remote", "categories": {"location": location,
            "allLocations": ["Remote, Italy", "Remote, Spain"]}}  # fmt: skip
-    old = _ad(ready, 1, "Remote, Italy", source="lever", raw=raw)
+    old = _ad(ready, 1, location, source="lever", raw=raw)
     with ready.conn:
-        ready.conn.execute("UPDATE jobs SET dedupe_key = 'acme|backend engineer|remote'")
+        ready.conn.execute("UPDATE jobs SET dedupe_key = 'acme|backend engineer|' || ?", (stored,))
     assert _upgrade(ready) == [(old, "acme|backend engineer|remote@ES IT")]
     assert _ad(ready, 1, location_of(raw), source="lever", raw=raw) == old
 
@@ -271,4 +347,4 @@ def test_a_job_whose_only_listing_moved_can_still_be_tracked(ready):
     assert old != moved
     applications.track(ready, TrackApplication(job_id=old))
     row = ready.conn.execute("SELECT job_id, via, listings FROM applications").fetchone()
-    assert (row["job_id"], row["via"], json.loads(row["listings"])) == (old, None, [])
+    assert (row["job_id"], row["via"], row["listings"]) == (old, None, None)
