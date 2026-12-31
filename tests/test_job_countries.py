@@ -87,6 +87,13 @@ def test_only_remote_wording_takes_a_country_into_the_key(location, country, exp
         ("Da remoto", None, ""),
         ("Milano (MI)", None, ""),
         ("WFH", None, ""),
+        ("Remote, Europe or USA", None, "US europe"),
+        ("Remote, Europe or USA", "IT", "IT"),
+        ("Quartu Sant'Elena (CA)", None, ""),
+        ("Perosa Argentina, Italia", None, "IT"),
+        ("Palau", None, ""),
+        ("Monaco di Baviera", "DE", "DE"),
+        ("Milano (Remote, Europe)", None, ""),
         ("Remote", "ITA", ""),
         ("Remote", None, ""),
     ],
@@ -130,6 +137,8 @@ def test_one_wide_location_listed_under_two_countries_is_two_jobs(ready, locatio
     [
         ({"hiring_region": "USA"}, {"hiring_region": "Italy"}),
         ({"hiring_region": "Europe"}, {"hiring_region": "Italy"}),
+        ({"hiring_region": "USA"}, {"hiring_region": "USA or Europe"}),
+        ({"location": "WFH", "hiring_region": "Italy"}, {"location": "WFH", "hiring_region": "Spain"}),
         ({"location": "Remote (DE)"}, {"location": "Remote (ES)"}),
         ({"location": "Remote, IT"}, {"location": "Remote, Spain"}),
         ({"location": "Da remoto (Milano)"}, {"location": "Da remoto (Roma)"}),
@@ -179,6 +188,7 @@ async def test_a_job_already_set_aside_still_counts_as_a_country_an_ad_may_be_fo
 
 def test_the_same_place_from_two_sources_is_one_job(ready):
     assert _ad(ready, 1, "Remote, Italy") == _ad(ready, 1, "Remote (Italy)", source="arbeitnow")
+    assert _ad(ready, 3, "Palau (SS)") == _ad(ready, 3, "Palau, Italia", source="arbeitnow")
     assert _ad(ready, 2, "Milano, Italy") == _ad(ready, 2, "Milano (MI)", source="arbeitnow")
 
 
@@ -192,6 +202,7 @@ def test_the_same_place_from_two_sources_is_one_job(ready):
         ([("Remote", "IT"), ("Remote", "ES")], [("Remote", None)], 3),
         ([(None, "ES")], [(None, "IT")], 2),
         ([(None, "ES"), (None, "IT")], [("Milano", None)], 3),
+        ([(None, "IT"), ("Madrid", "ES")], [("Milano", None)], 2),
         ([("Milano", "IT")], [("Milano, Lombardia", None), (None, "DE")], 2),
     ],
 )
@@ -251,6 +262,27 @@ async def test_the_ad_applied_to_stays_applied_when_its_countries_change(ready, 
     assert [flag.code for flag in found[1].flags] == ["job.applied_same_role_elsewhere"]
 
 
+async def test_a_status_update_does_not_forget_the_ad_applied_to(ready):
+    applied = _ad(ready, 1, "Remote, Italy")
+    assert _ad(ready, 2, "Remote, Italy", "arbeitnow") == applied
+    applications.track(ready, TrackApplication(job_id=applied))
+    moved = _ad(ready, 1, "Remote, Italy, Spain")
+    applications.track(ready, TrackApplication(job_id=applied, status="screening"))
+    assert _hidden(await _searched(ready, moved)) == [["job.already_applied"]]
+
+
+async def test_an_application_is_for_the_country_its_job_has_now(ready):
+    applied = _ad(ready, 1, "Remote, Italy", "remotive")
+    spain = _ad(ready, 2, "Remote, Spain")
+    with ready.conn:
+        absorb(ready.conn, applied, spain)
+        refresh_job(ready.conn, applied)
+    application = applications.track(ready, TrackApplication(job_id=applied))
+    assert application["location"] == "Remote, Spain"  # the board's, while one job held both
+    (found,) = await _searched(ready, _ad(ready, 2, "Remote, Spain"))
+    assert (found.set_aside, [flag.code for flag in found.flags]) == ([], ["job.applied_same_role_elsewhere"])
+
+
 @pytest.mark.parametrize("order", [(1, 2), (2, 1)])
 def test_a_job_that_loses_an_ad_keeps_only_what_the_others_state(ready, order):
     def fetch(number, location):
@@ -301,7 +333,10 @@ def _upgrade(store):
 async def test_a_wrongly_merged_job_splits_at_the_next_fetch(ready, ads, order):
     kept = _merged_by_0_1_1(ready, ads)
     assert _upgrade(ready) == [(kept, "acme|backend engineer|remote@IT")]
+    with ready.conn:
+        ready.conn.execute("INSERT INTO job_vectors VALUES (?, 'm', x'00')", (kept,))
     ids = {n: _fetched(ready, n, ads) for n in order}
+    assert not ready.conn.execute("SELECT * FROM job_vectors").fetchall()  # made from both ads' text
     assert ids[1] == kept != ids[2]
     found = {job["id"]: job for job in load_jobs(ready.conn, set(ids.values()))}
     for n, text in ((1, ""), (2, "in Spain")):
@@ -314,7 +349,9 @@ async def test_a_wrongly_merged_job_splits_at_the_next_fetch(ready, ads, order):
     assert [flag.code for flag in spain.flags] == ["job.applied_same_role_elsewhere"]
 
 
-@pytest.mark.parametrize(("location", "stored"), [("Remote, Italy", "remote"), (None, "")])
+@pytest.mark.parametrize(
+    ("location", "stored"), [("Remote, Italy", "remote"), (None, ""), ("Remote · Italy", "remote · italy")]
+)
 def test_a_remote_lever_job_with_several_locations_keeps_its_id(ready, location, stored):
     raw = {"workplaceType": "remote", "categories": {"location": location,
            "allLocations": ["Remote, Italy", "Remote, Spain"]}}  # fmt: skip
@@ -347,4 +384,4 @@ def test_a_job_whose_only_listing_moved_can_still_be_tracked(ready):
     assert old != moved
     applications.track(ready, TrackApplication(job_id=old))
     row = ready.conn.execute("SELECT job_id, via, listings FROM applications").fetchone()
-    assert (row["job_id"], row["via"], row["listings"]) == (old, None, None)
+    assert (row["job_id"], row["via"], row["listings"]) == (old, None, "[]")

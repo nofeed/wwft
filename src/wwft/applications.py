@@ -420,8 +420,10 @@ def _update(
     """Apply the changes; a new status (or a note) is appended to the history, nothing is deleted. A city
     fills one the application lacks."""
     row = conn.execute(
-        "SELECT current_status, location FROM applications WHERE id = ?", (application_id,)
+        "SELECT current_status, location, job_id, listings FROM applications WHERE id = ?", (application_id,)
     ).fetchone()
+    if row["listings"] and row["job_id"] == given.get("job_id"):
+        del given["listings"]  # those you applied through, even if they have moved to another job
     if row["location"] is None and update.location:
         given["location"] = update.location
     status = update.status or row["current_status"]
@@ -442,9 +444,7 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
         via = source_name(job["listings"][0]["source"], installed_infos()) if job["listings"] else None
         company, title = job["company"], job["title"]
         update = update.model_copy(update={"location": job["location"]})
-        linked = {"job_id": update.job_id}
-        if job["listings"]:  # none when its only one moved: the application keeps those it has
-            linked["listings"] = json.dumps(listing_keys(job))
+        linked = {"job_id": update.job_id, "listings": json.dumps(listing_keys(job))}
     if not title:
         raise SettingError(t("track.need_job", "give a job_id, or the title and company of the job"))
     given = {

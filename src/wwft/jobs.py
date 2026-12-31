@@ -258,6 +258,8 @@ def city(location: str | None) -> str:
 def _wide(location: str | None, places: Gazetteer) -> bool:
     """No location, or one that starts with work-mode, country or region words ("Remote", "Europe")."""
     first = city_name(location)
+    if places.locate(first):  # Palau is a town too
+        return False
     return not core_places().unnamed(first) or places.names_no_place(first)
 
 
@@ -271,17 +273,23 @@ def place_key(ad: Mapping[str, Any], places: Gazetteer) -> str:
 
 def settled_country(ad: Mapping[str, Any], places: Gazetteer) -> str:
     """The country an ad is for: the only one its location and hiring region name, else the one its source
-    states, else all they name, with the words of a wide location wwft can't read; "" when there is none."""
-    location, known = ad.get("location") or "", core_places()
-    text = f"{location}, {ad.get('hiring_region') or ''}"
+    states, else all they name, with the words of a wide location wwft can't read; "" when there is none or
+    it is a known town."""
+    location, region, known = ad.get("location") or "", ad.get("hiring_region") or "", core_places()
+    wide = _wide(location, places)
+    # A town's own name states no country ("Perosa Argentina").
+    stated_in = location if wide else location.removeprefix(city_name(location))
+    text = stated_in if region in location else f"{stated_in}, {region}"
     named = {key.upper() if known.covers[key] == {key} else key for key in known.keys(text)}
     countries = [key for key in named if key.isupper()]
-    # One of several places, or one left out ("Europe, no UK"), does not speak for all.
-    if len(countries) == 1 and "·" not in location and not known.negated(text):
+    # One of several places ("USA or Europe"), or one left out ("Europe, no UK"), does not speak for all.
+    within = len(countries) == 1 and all(countries[0].lower() in covered for covered in known.named(text))
+    if within and "·" not in location and not known.negated(text):
         return countries[0]
-    if stated := country_stated(ad.get("country")):
-        return stated
-    parts = [part.strip(" )") for part in _SPLIT.split(text)] if _wide(location, places) else []
+    stated = country_stated(ad.get("country"))
+    if stated or places.locate(city_name(location)):
+        return stated or ""
+    parts = [part.strip(" )") for part in _SPLIT.split(text)] if wide else []
     unread = known.unnamed(", ".join(part for part in parts if not places.names_no_place(part)))
     return " ".join(sorted({*named, *unread}))
 
