@@ -29,6 +29,17 @@ WORKPLACE: dict[str, WorkMode] = {
 PERIODS: dict[str, PayPeriod] = {"per-year-salary": "year", "per-month-salary": "month"}
 
 
+def location_of(raw: RawJob) -> str | None:
+    """A posting's location; a remote one's every location."""
+    categories = raw.get("categories") or {}
+    location: str | None = categories.get("location")
+    if WORKPLACE.get(raw.get("workplaceType") or "") != "remote":
+        return location
+    return (
+        " · ".join(dict.fromkeys(filter(None, [location, *(categories.get("allLocations") or [])]))) or None
+    )
+
+
 class Lever(BoardAdapter):
     info = SourceInfo(
         id="lever",
@@ -96,18 +107,16 @@ class Lever(BoardAdapter):
         period: PayPeriod = PERIODS.get(salary.get("interval", ""), "unknown")
         salary = salary if period != "unknown" else {}
         workplace = WORKPLACE.get(raw.get("workplaceType") or "", "unknown")
-        location = categories.get("location")
-        places = dict.fromkeys(filter(None, [location, *(categories.get("allLocations") or [])]))
         return Job(
             source=self.info.id,
             source_id=raw["id"],
             url=raw["hostedUrl"],
             title=raw["text"],
             company=self.employer_hint(raw, ctx),
-            location=" · ".join(places) or None if workplace == "remote" else location,
+            location=location_of(raw),
             country=raw.get("country"),
             remote=workplace,
-            hiring_region=stated_region(location) if workplace == "remote" else None,
+            hiring_region=stated_region(categories.get("location")) if workplace == "remote" else None,
             salary_min=salary.get("min"),
             salary_max=salary.get("max"),
             currency=salary.get("currency"),

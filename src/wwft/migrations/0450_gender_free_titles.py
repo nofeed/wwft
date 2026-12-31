@@ -5,12 +5,11 @@ would, when those inputs give the stored key without dropping forms; any other j
 company, or a listing stored before it recorded a location). Running it again changes nothing.
 """
 
-import json
 import sqlite3
 
 from wwft.companies import legal_forms
 from wwft.db import set_notice
-from wwft.jobs import absorb, gender_forms, listing_key, rekey
+from wwft.jobs import absorb, city, first_listing, gender_forms, listing_key, rekey
 from wwft.packs import PackError, installed_packs, load_packs
 from wwft.settings import current
 
@@ -32,16 +31,13 @@ def migrate(conn: sqlite3.Connection) -> None:
     plain = gender_forms([])
 
     def key_of(row: sqlite3.Row) -> str:
-        listing = conn.execute(
-            "SELECT fields FROM job_sources WHERE job_id = ? ORDER BY id LIMIT 1", (row["id"],)
-        ).fetchone()
-        location = json.loads(listing["fields"] or "{}").get("location") if listing else None
+        place = city(first_listing(conn, row["id"]).get("location"))
         if (
             not row["company"]
-            or listing_key(row["company"], row["title"], location, legal, plain) != row["dedupe_key"]
+            or listing_key(row["company"], row["title"], place, legal, plain) != row["dedupe_key"]
         ):
             return str(row["dedupe_key"])  # not the inputs its key was made from: keep it
-        return listing_key(row["company"], row["title"], location, legal, forms)
+        return listing_key(row["company"], row["title"], place, legal, forms)
 
     if merged := rekey(conn, key_of, _merge):
         set_notice(conn, "jobs.merged_titles", merged)

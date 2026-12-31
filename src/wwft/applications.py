@@ -106,8 +106,8 @@ def common_titles(conn: sqlite3.Connection, gender: re.Pattern[str]) -> frozense
 
 
 def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Each with its job's description (None without a job), the day its current status was set
-    (status_since) and of its last event (updated_at)."""
+    """Each with its job's description, location (job_location), country and hiring_region (None without a
+    job), the day its current status was set (status_since) and of its last event (updated_at)."""
     rows = conn.execute(
         "WITH events AS (SELECT application_id, id, date, "
         "status IS NOT lag(status) OVER (PARTITION BY application_id ORDER BY id) AS starts "
@@ -115,7 +115,8 @@ def load_applications(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         "since AS (SELECT application_id, date AS status_since, max(id) FROM events WHERE starts "
         "GROUP BY application_id), "
         "updated AS (SELECT application_id, max(date) AS updated_at FROM events GROUP BY application_id) "
-        "SELECT a.*, j.description, s.status_since, u.updated_at FROM applications a "
+        "SELECT a.*, j.description, j.location AS job_location, j.country, j.hiring_region, "
+        "s.status_since, u.updated_at FROM applications a "
         "LEFT JOIN jobs j ON j.id = a.job_id "
         "LEFT JOIN since s ON s.application_id = a.id LEFT JOIN updated u ON u.application_id = a.id "
         "ORDER BY a.applied_at DESC, a.id DESC"
@@ -189,14 +190,19 @@ class History:
         companies = dict.fromkeys(
             key for name in names if name and (key := normalize_company(name, self.forms))
         )
-        listed = (self.by_listing.get(key) for key in listing_keys(job))
-        if found := self.by_job.get(job["id"]) or next(filter(None, listed), None):
+        listed = (
+            app
+            for key in listing_keys(job)
+            if (app := self.by_listing.get(key))
+            # The ad you applied through; the others of a job may be for another country.
+            and (list(key) == json.loads(app["listings"])[0] or not self._abroad(job, app))
+        )
+        if found := self.by_job.get(job["id"]) or next(listed, None):
             if found["current_status"] == "rejected" and found["status_since"] > self.rejected_since:
                 return self._rejected(found), True
             return self._applied(found)
         same_role = [app for company in companies for app in self._same_role(job, company)]
-        here = _comune(job["location"], self.places)
-        if found := next(self._in(same_role, here), None):
+        if found := next(self._in(same_role, job), None):
             return self._applied(found)
         if same_role:
             return self._elsewhere(same_role[0]), False
@@ -206,15 +212,26 @@ class History:
         title_only = self._same_role(job, "" if companies else agency) if companies or agency else []
         if employer.agency and not companies:
             title_only += self._same_client(job, employer.agency)
-        found = next((app for app in self._in(title_only, here) if not self._common(app["title"])), None)
+        found = next((app for app in self._in(title_only, job) if not self._common(app["title"])), None)
         return (self._possible(found), False) if found else None
 
     def _common(self, title: str) -> bool:
         return self._read(title)[0] in self.common
 
-    def _in(self, apps: list[dict[str, Any]], here: str) -> Iterator[dict[str, Any]]:
-        """The applications in municipality here; none when it is unknown."""
-        return (app for app in apps if here and _comune(app["location"], self.places) == here)
+    def _in(self, apps: list[dict[str, Any]], job: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        """The applications in a job's municipality; none when it is unknown."""
+        here = _comune(job["location"], self.places)
+        return (
+            app
+            for app in apps
+            if here and _comune(app["location"], self.places) == here and not self._abroad(job, app)
+        )
+
+    def _abroad(self, job: dict[str, Any], app: dict[str, Any]) -> bool:
+        """Whether a job and the one applied to are for different countries."""
+        here = jobs.job_country(job, self.places)
+        there = jobs.settled_country(app | {"location": app["job_location"] or app["location"]}, self.places)
+        return bool(here and there) and here != there
 
     def _same_client(self, job: dict[str, Any], agency: str) -> list[dict[str, Any]]:
         """Applications to a post by any agency for a client described alike, with a close title."""
@@ -267,24 +284,33 @@ class History:
 
 
 def set_aside_duplicates(candidates: list[Candidate], history: History) -> None:
-    """Of listings with the same employer, city and nearly the same title, the first stays."""
-    kept: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    """Of listings with the same employer, city, country and nearly the same title, the first stays; one for
+    no stated country duplicates one that is, when those alike are all for one country."""
+    groups: dict[tuple[str, str], list[Candidate]] = {}
     for candidate in candidates:
         job = candidate.job
-        if not job["company"]:
-            continue
-        group = kept.setdefault(
-            (normalize_company(job["company"], history.forms), city(job["location"], history.places)), []
-        )
-        twin = next((other for other in group if history.similar_titles(other["title"], job["title"])), None)
-        if twin:
+        if job["company"]:
+            key = normalize_company(job["company"], history.forms), city(job["location"], history.places)
+            groups.setdefault(key, []).append(candidate)
+    for group in groups.values():
+        _keep_first(group, history)
+
+
+def _keep_first(group: list[Candidate], history: History) -> None:
+    countries = [(c.job["title"], jobs.job_country(c.job, history.places)) for c in group]
+    kept: list[tuple[dict[str, Any], jobs.Origin]] = []
+    for candidate, (title, country) in zip(group, countries, strict=True):
+        alike = (theirs for other, theirs in countries if theirs and history.similar_titles(other, title))
+        origin = jobs.origin(country, alike)
+        same = (other for other, theirs in kept if origin.fits(theirs))
+        if twin := next((other for other in same if history.similar_titles(other["title"], title)), None):
             candidate.set_aside.append(
                 Message.of(
                     "job.duplicate", "duplicate of job {id}: {title}", id=twin["id"], title=twin["title"]
                 )
             )
         elif not candidate.set_aside:  # a job set aside is never the one that stays
-            group.append(job)
+            kept.append((candidate.job, origin))
 
 
 def _unnamed_client(app: dict[str, Any]) -> frozenset[str]:
@@ -394,8 +420,10 @@ def _update(
     """Apply the changes; a new status (or a note) is appended to the history, nothing is deleted. A city
     fills one the application lacks."""
     row = conn.execute(
-        "SELECT current_status, location FROM applications WHERE id = ?", (application_id,)
+        "SELECT current_status, location, job_id, listings FROM applications WHERE id = ?", (application_id,)
     ).fetchone()
+    if row["listings"] and row["job_id"] == given.get("job_id"):
+        del given["listings"]  # those you applied through, even if they have moved to another job
     if row["location"] is None and update.location:
         given["location"] = update.location
     status = update.status or row["current_status"]
@@ -413,7 +441,7 @@ def track(store: Store, update: TrackApplication) -> dict[str, Any]:
     linked: dict[str, Any] = {}
     if update.job_id is not None:
         job = require_job(conn, update.job_id)
-        via = source_name(job["listings"][0]["source"], installed_infos())
+        via = source_name(job["listings"][0]["source"], installed_infos()) if job["listings"] else None
         company, title = job["company"], job["title"]
         update = update.model_copy(update={"location": job["location"]})
         linked = {"job_id": update.job_id, "listings": json.dumps(listing_keys(job))}

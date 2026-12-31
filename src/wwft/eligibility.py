@@ -106,20 +106,27 @@ def _plain(text: str) -> str:
 class Places:
     """Every name a stated hiring region can use, and the countries each one covers."""
 
-    by_name: Mapping[str, frozenset[str]]
+    by_name: Mapping[str, str]  # a country code or a region id
+    covers: Mapping[str, frozenset[str]]
     pattern: re.Pattern[str]
 
-    def named(self, text: str) -> list[frozenset[str]]:
+    def keys(self, text: str) -> list[str]:
+        """The country code or region id of each place named."""
         return [self.by_name[name] for name in self.pattern.findall(_plain(text))]
 
-    def negated(self, text: str) -> bool:
-        """A place directly after "no", "not", "but", "excluded" or "without": "Europe (no UK)"."""
-        plain = _plain(text)
-        return any(_NEGATES_PLACE.search(plain[: found.start()]) for found in self.pattern.finditer(plain))
+    def named(self, text: str) -> list[frozenset[str]]:
+        return [self.covers[key] for key in self.keys(text)]
 
-    def has_unnamed(self, text: str) -> bool:
+    def negated(self, text: str) -> bool:
+        """A place left out: "Non-EU", or one directly after "no", "but" or the like: "Europe (no UK)"."""
+        plain = _plain(text)
+        return bool(_NEGATION.search(text)) or any(
+            _NEGATES_PLACE.search(plain[: found.start()]) for found in self.pattern.finditer(plain)
+        )
+
+    def unnamed(self, text: str) -> list[str]:
         """Words left once the places and the glue between them are taken out: "Milan" in "USA, Milan"."""
-        return bool(_GLUE.sub("", self.pattern.sub(" ", _plain(text))))
+        return _GLUE.sub(" ", self.pattern.sub(" ", _plain(text))).split()
 
 
 def hiring_places(extra: Iterable[Mapping[str, list[str]]], coverage: Mapping[str, list[str]]) -> Places:
@@ -133,16 +140,20 @@ def hiring_places(extra: Iterable[Mapping[str, list[str]]], coverage: Mapping[st
         {key: region["names"] for key, region in data["regions"].items()},
         *extra,
     ]
-    by_name: dict[str, frozenset[str]] = {}
-    owner: dict[str, str] = {}
+    by_name: dict[str, str] = {}
     for added in names:
         for key, found in added.items():
             for name in found:
-                if owner.setdefault(normalize(name), key) != key:
-                    raise ValueError(f"{name!r} names both {owner[normalize(name)]!r} and {key!r}")
-                by_name[normalize(name)] = covers[key]
+                if by_name.setdefault(normalize(name), key) != key:
+                    raise ValueError(f"{name!r} names both {by_name[normalize(name)]!r} and {key!r}")
     words = "|".join(re.escape(name) for name in sorted(by_name, key=len, reverse=True))
-    return Places(by_name, re.compile(rf"(?<![a-z0-9])(?:{words})(?![a-z0-9])"))
+    return Places(by_name, covers, re.compile(rf"(?<![a-z0-9])(?:{words})(?![a-z0-9])"))
+
+
+@cache
+def core_places() -> Places:
+    """Core's names alone: the same whatever packs and preferences the user has."""
+    return hiring_places((), {})
 
 
 @cache
@@ -156,14 +167,19 @@ def country_named(name: str) -> str | None:
     return code and code.upper()
 
 
+def country_stated(country: str | None) -> str | None:
+    """The uppercase ISO code of the country a source's field states by code or name; None for other text."""
+    code = (country or "").strip()
+    return country_named(code) or (code.upper() if code.lower() in _data()["countries"] else None)
+
+
 def work_right(code: str) -> str:
     """A `work_rights` entry, stored lowercase: a bloc (eu, eea) or a country's ISO code (uk, Italy too)."""
     code = code.strip()
     if code.lower() in blocs():
         return code.lower()
-    named = _country_by_name().get(normalize(code))
-    if named or code.lower() in _data()["countries"]:
-        return named or code.lower()
+    if country := country_stated(code):
+        return country.lower()
     raise ValueError(f"unknown country or bloc {code!r}: use eu, eea or a two-letter code such as it")
 
 
@@ -191,11 +207,11 @@ def region_verdict(hiring_region: str | None, work_rights: list[str], known: Pla
         return "open"
     named = known.named(text)
     rights = {country for right in work_rights for country in blocs().get(right, {right})}
-    if _NEGATION.search(text) or known.negated(text):
+    if known.negated(text):
         return "unrecognised"
     if any(rights & covered for covered in named):
         return "open"
-    if known.has_unnamed(text):
+    if known.unnamed(text):
         return "unrecognised"
     return "restricted" if named else "open"  # nothing but glue ("Remote", "Hybrid") states no region
 

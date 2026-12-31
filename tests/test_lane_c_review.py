@@ -37,7 +37,11 @@ def _job(job_id=1, urls=(), **fields):
         "location": "Milano",
         "description": "text",
     }
-    return job | fields | {"listings": [{"source": "x", "source_id": url, "url": url} for url in urls]}
+    return (
+        job
+        | fields
+        | {"listings": [{"source": "x", "source_id": url, "url": url, "fields": {}} for url in urls]}
+    )
 
 
 async def _stage(store, jobs, sources=None):
@@ -685,6 +689,8 @@ def test_a_repost_of_an_application_tracked_by_job_is_already_applied(ready):
         "title": "Rails Developer",
         "via": "Adzuna",
         "location": "Milano",
+        "job_location": "Milano",
+        "country": None,
         "listings": None,
         "description": None,
     }

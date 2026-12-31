@@ -15,6 +15,7 @@ from wwft.budget import last_fetch
 from wwft.companies import legal_forms
 from wwft.jobs import dedupe_key, gender_forms
 from wwft.packs import installed_packs, load_packs
+from wwft.packs.localities import Gazetteer
 from wwft.paths import private_dir, private_file, resolve_paths
 from wwft.resume import Resume, store_resume
 from wwft.settings import current, mark_setup_complete, open_store, unreported_changes, write_preference
@@ -279,15 +280,16 @@ def test_an_existing_setup_is_told_once_that_work_rights_is_unset(monkeypatch, s
     conn.close()
 
 
-def test_upgrading_drops_the_countries_no_ad_states(store):
+def test_upgrading_keeps_only_the_countries_ads_state(store):
     for source in ("adzuna", "arbeitnow", "jooble", "lever"):
-        store_job(store, source, title=source, country="DE", url=f"https://x/{source}")
+        raw = {"description": "Find Jobs in the United Kingdom on Arbeitnow"} if source == "arbeitnow" else {}
+        store_job(store, source, title=source, country="DE", url=f"https://x/{source}", raw=raw)
     with store.conn:
         for number in (454, 455):
             dict(db.migrations())[number](store.conn)
     assert [tuple(row) for row in store.conn.execute("SELECT title, country FROM jobs ORDER BY title")] == [
         ("adzuna", None),
-        ("arbeitnow", None),
+        ("arbeitnow", "GB"),
         ("jooble", None),
         ("lever", "DE"),
     ]
@@ -474,7 +476,8 @@ def test_dedupe_keys_drop_title_gender_forms(monkeypatch, markets, keys, notices
     assert stored == (keys or [key for key, _, _ in jobs])
     fetched = Job(source="x", source_id="2", url="https://x/2", title="Sales Manager | Milano",
                   company="Acme S.p.A.", location="Milano, Lombardia")  # fmt: skip
-    assert dedupe_key(fetched, legal_forms(load_packs(["it"])), gender_forms(installed_packs())) == SALES
+    legal, packs = legal_forms(load_packs(["it"])), installed_packs()
+    assert dedupe_key(fetched, legal, gender_forms(packs), Gazetteer(packs)) == SALES
     assert db.pop_notices(conn) == notices
     kept = 1 if keys else 2
     for table in ("applications", "feedback"):

@@ -19,7 +19,8 @@ from wwft.extraction import company_name
 from wwft.extraction.agency import agency_signals
 from wwft.extraction.employer import company_of, employer_and_agency
 from wwft.messages import Message, t
-from wwft.packs import Company, MarketPack, place_names
+from wwft.packs import Company, MarketPack, installed_packs, place_names
+from wwft.packs.localities import Gazetteer
 from wwft.pipeline import Candidate, PipelineContext
 from wwft.settings import SettingError, Store, active_packs, watched_boards
 from wwft.sources import SourceInfo, source_name
@@ -259,17 +260,34 @@ class Resolver:
         )
 
 
-def _same_place(job: dict[str, Any], other: dict[str, Any], packs: list[MarketPack]) -> bool | None:
-    """Whether two jobs are in the same place; None when either doesn't say."""
-    if not job["location"] or not other["location"]:
-        return None
-    return bool(place_names(job["location"], packs) & place_names(other["location"], packs))
+class Located(NamedTuple):
+    candidate: Candidate
+    places: set[str]  # every name of its places; none when it states no location
+    city: str
+    country: str
+
+    def same_place(self, other: "Located") -> bool | None:
+        """None when either doesn't say."""
+        return bool(self.places & other.places) if self.places and other.places else None
+
+
+def _located(c: Candidate, packs: list[MarketPack], places: Gazetteer) -> Located:
+    where = c.job["location"]
+    named = place_names(where, packs) if where else set()
+    return Located(c, named, jobs.city(where), jobs.job_country(c.job, places))
+
+
+def _origin(one: Located, alike: list[Located]) -> jobs.Origin:
+    """Judged by the jobs in its place; with none there, by those where either states no place."""
+    stated = [other for other in alike if other.country] if not one.country else []
+    near = [o.country for o in stated if one.same_place(o) or one.city == o.city]
+    return jobs.origin(one.country, near or [o.country for o in stated if one.same_place(o) is None])
 
 
 def trace_to_ats(candidates: list[Candidate], resolver: Resolver, packs: list[MarketPack]) -> list[Candidate]:
     """An aggregator's job found on its employer's ATS board joins that job: the ATS text and link then
     stand for it, and the aggregator stays as "found via". A job with no place joins only when it is the
-    one aggregator job of that employer and title."""
+    one aggregator job of that employer and title; none joins a job for another country (see jobs.origin)."""
 
     def twin_key(job: dict[str, Any]) -> tuple[str, str] | None:
         employer: Employer = job["employer"]
@@ -281,19 +299,18 @@ def trace_to_ats(candidates: list[Candidate], resolver: Resolver, packs: list[Ma
         if key := twin_key(c.job):
             (boards if ats_listings(c.job, resolver.sources) else found).setdefault(key, []).append(c)
     joined = set()
-    for key, group in found.items():
-        for c in group:
-            twin = next(
-                (
-                    b
-                    for b in boards.get(key, [])
-                    if (same := _same_place(b.job, c.job, packs)) or (same is None and len(group) == 1)
-                ),
-                None,
-            )
-            if twin:
-                twin.job["listings"] += c.job["listings"]
-                joined.add(id(c))
+    places = Gazetteer(installed_packs())
+    for key in found.keys() & boards.keys():
+        listed, group = ([_located(c, packs, places) for c in side[key]] for side in (boards, found))
+        origins = [_origin(board, listed + group) for board in listed]
+        for ad in group:
+            origin = _origin(ad, listed + group)
+            for board, theirs in zip(listed, origins, strict=True):
+                same = board.same_place(ad)
+                if (same or (same is None and len(group) == 1)) and origin.fits(theirs):
+                    board.candidate.job["listings"] += ad.candidate.job["listings"]
+                    joined.add(id(ad.candidate))
+                    break
     return [c for c in candidates if id(c) not in joined]
 
 

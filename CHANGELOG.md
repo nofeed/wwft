@@ -13,6 +13,7 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 
 - Arbeitnow jobs have the country their ad names, no longer always Germany.
 - Adzuna and Jooble jobs no longer carry the country searched as if the ad stated it.
+- Remote jobs with the same title in different countries are no longer merged.
 
 ### Security
 

@@ -19,6 +19,7 @@ from wwft.jobs import (
     with_stated_zone,
 )
 from wwft.packs import load_packs
+from wwft.packs.localities import Gazetteer
 from wwft.sources import Job
 from wwft.sources.adzuna import Adzuna
 from wwft.sources.arbeitnow import Arbeitnow
@@ -288,7 +289,7 @@ def test_a_literal_unknown_description_is_empty(store):
 def test_title_gender_forms_do_not_tell_jobs_apart(title):
     forms = gender_forms(load_packs(["it"]))
     job = _listing("lever").model_copy(update={"title": title})
-    assert dedupe_key(job, frozenset(), forms) == "acme|sviluppatore backend|milano"
+    assert dedupe_key(job, frozenset(), forms, Gazetteer([])) == "acme|sviluppatore backend|milano"
 
 
 @pytest.mark.parametrize(
