@@ -1006,6 +1006,15 @@ def test_a_job_is_open_when_any_listing_is_open_to_you():
     assert _judged(judge, only_us) == ('region restricted: "US only"', [])
 
 
+def test_an_ad_that_says_you_must_live_abroad_sets_the_job_aside():
+    ad = extract({"title": "x", "description": "You must be based in Spain."})
+    job = _remote_job(None) | {"extraction": ad}
+    assert _judged(_judge(SearchFilters(), ["eu"]), job) == (
+        'region restricted: "must be based in Spain"',
+        [],
+    )
+
+
 def test_every_stated_restriction_is_quoted():
     judge = _judge(SearchFilters(), ["eu"])
     job = _remote_job("US only") | {

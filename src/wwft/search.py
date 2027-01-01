@@ -378,7 +378,7 @@ class Judge:
         if job["remote"] != "remote" or not self.residence.work_rights:
             return None
         listings = (listing["fields"] for listing in job["listings"])
-        found = self.residence.of_job(listings, [said.value for said in job["extraction"].residence])
+        found = self.residence.of_job(listings, job["extraction"].residence)
         if found.verdict == "unclear":
             flags.append(Message.of("job.region_unrecognised", "hiring region not recognised", found.quote))
         elif found.verdict == "country":

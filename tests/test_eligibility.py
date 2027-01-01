@@ -156,12 +156,18 @@ def test_a_long_list_without_a_time_zone_is_split_in_linear_time():
 
 
 @pytest.mark.parametrize(
-    "stated",
-    ["Remote - but must reside in Italy", "Italy (EU), no sponsorship", "Italia, but flexible",
-     "Italy, but US time zone", "Nordic, Italy", "Germany, Europe time zones"],
-)  # fmt: skip
-def test_no_or_but_before_a_word_that_is_not_a_place_is_not_a_negation(stated):
-    assert _verdict(split_zone(stated)[0], ["it"], CORE) in ("open", "silent")
+    ("stated", "verdict"),
+    [
+        ("Remote - but must reside in Italy", "open"),
+        ("Italy (EU), no sponsorship", "open"),
+        ("Italia, but flexible", "open"),
+        ("Nordic, Italy", "open"),
+        ("Italy, but US time zone", "silent"),  # the whole text is read as the zone
+        ("Germany, Europe time zones", "silent"),
+    ],
+)
+def test_no_or_but_before_a_word_that_is_not_a_place_is_not_a_negation(stated, verdict):
+    assert _verdict(split_zone(stated)[0], ["it"], CORE) == verdict
 
 
 def test_nordic_italy_and_nottingham_are_not_negations():

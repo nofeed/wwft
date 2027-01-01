@@ -6,7 +6,8 @@ All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.c
 
 ### Changed
 
-- A remote job tied to a place abroad ("Madrid, Spain", "must be based in Spain") is set aside.
+- A remote job tied to a place abroad ("Madrid, Spain", "must be based in Spain") is set aside; what the ad
+  requires wins over its listed location.
 - A remote job open to a whole country you may work in ("Remote, Spain") is shown with a note to check you
   can live elsewhere.
 - A remote job in a town whose country nobody states ("Berlin") is shown with "hiring region not recognised".

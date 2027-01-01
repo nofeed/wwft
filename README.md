@@ -185,7 +185,8 @@ not tied to your markets; what counts is where it makes you live. It is set asid
 place in another country ("Madrid, Spain"), or only countries and regions your `work_rights` don't cover
 ("USA Only" for someone with EU rights), and the reason quotes that wording. A whole country you may work in
 ("Remote, Spain") is shown with the note "hires in Spain, check you can live elsewhere". An ad that says
-"must be based in Spain" wins over the source. A place in your markets, Worldwide, Europe, EU or no stated
+"must be based in Spain" wins over the source; a place wwft doesn't know there only adds the note. Source
+and ad text naming different countries add the note too. A place in your markets, Worldwide, Europe, EU or no stated
 place pass (EEA and Swiss rights
 satisfy EU and EEA ads; `remote.region_coverage` replaces the countries of a region, e.g.
 `eu: at, be, ch`); a time zone it states (CET, GMT+1) is kept as the job's `stated_zone` and never
