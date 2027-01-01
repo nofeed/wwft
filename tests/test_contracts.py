@@ -346,6 +346,7 @@ def test_the_shared_codes_and_scales_are_pinned():
         "duplicate", "probably_closed", "closed", "below_min_verification", "reserved_category",
         "no_query_match", "other_family", "needs_stack", "work_mode", "outside_locations", "too_old",
         "ad_language_foreign", "required_language_unknown", "sources_disagree", "region_unrecognised",
+        "hires_in_country",
         "hybrid_option", "office_option", "family_unclear", "work_mode_unknown", "location_unknown",
         "ad_text_unavailable", "pay_not_compared", "below_floor_at_entry", "reserved_category_unknown",
         "evergreen", "italian_likely_required", "may_not_comply", "asks_candidate_to_pay",

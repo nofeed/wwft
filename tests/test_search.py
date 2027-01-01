@@ -983,7 +983,7 @@ def _remote_job(region):
         (None, (None, [])),
         ("Worldwide", (None, [])),
         ("EU", (None, [])),
-        ("Germany", (None, [])),  # outside the active markets, inside your work rights
+        ("Germany", (None, ['hires in Germany, check you can live elsewhere: "Germany"'])),
         ("US only", ('region restricted: "US only"', [])),
         ("Narnia", (None, ['hiring region not recognised: "Narnia"'])),  # neither passed nor set aside
     ],
@@ -1004,6 +1004,15 @@ def test_a_job_is_open_when_any_listing_is_open_to_you():
     assert _judged(judge, mixed) == (None, ['hiring region not recognised: "Narnia"'])
     only_us = _remote_job("US only") | {"listings": [{"fields": {"hiring_region": "US only"}}] * 2}
     assert _judged(judge, only_us) == ('region restricted: "US only"', [])
+
+
+def test_an_ad_that_says_you_must_live_abroad_sets_the_job_aside():
+    ad = extract({"title": "x", "description": "You must be based in Spain."})
+    job = _remote_job(None) | {"extraction": ad}
+    assert _judged(_judge(SearchFilters(), ["eu"]), job) == (
+        'region restricted: "must be based in Spain"',
+        [],
+    )
 
 
 def test_every_stated_restriction_is_quoted():
@@ -1107,7 +1116,8 @@ async def test_a_remote_job_whose_region_is_outside_your_markets_is_included(rea
     }
     routes["remotive"].respond(json=body | {"jobs": [*body["jobs"], germany]})
     result = await search_jobs(ready, SearchFilters())
-    assert _by_title(result)[("Backend Engineer", "GermanyCo")]["flags"] == []  # markets are it only
+    flags = ['hires in Germany, check you can live elsewhere: "Germany"']  # markets are it only
+    assert _by_title(result)[("Backend Engineer", "GermanyCo")]["flags"] == flags
     assert result["set_aside"]['region restricted ("USA Only")'] == 1
 
 
@@ -1268,7 +1278,9 @@ async def test_the_country_searched_is_not_one_an_ad_states(ready, place):
     routes["adzuna"].respond(json={"results": [adzuna]})
     routes["jooble"].respond(json={"jobs": [jooble]})
     result = await search_jobs(ready, SearchFilters(sources=["adzuna", "jooble"]))
-    assert [(job["country"], job["location"]) for job in result["jobs"]] == [(None, place or None)] * 2
+    shown = [] if place else [(None, None)] * 2
+    assert [(job["country"], job["location"]) for job in result["jobs"]] == shown
+    assert result["set_aside"] == ({'region restricted ("Madrid, Spain" x2)': 2} if place else {})
 
 
 @respx.mock

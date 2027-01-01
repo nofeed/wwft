@@ -52,6 +52,7 @@ class ReasonCode(StrEnum):
     POSSIBLE_DUPLICATE_AGENCY = "possible_duplicate_agency"  # C, E: a close title at the posting agency
     SOURCES_DISAGREE = "sources_disagree"
     REGION_UNRECOGNISED = "region_unrecognised"
+    HIRES_IN_COUNTRY = "hires_in_country"
     TIMEZONE_OVERLAP_LOW = "timezone_overlap_low"
     HYBRID_OPTION = "hybrid_option"
     OFFICE_OPTION = "office_option"

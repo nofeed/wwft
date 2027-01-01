@@ -19,7 +19,7 @@ from wwft.claims import normalize, phrase_pattern
 from wwft.companies import legal_forms
 from wwft.contracts import ReasonCode, ResultRow, SearchFilters, SetAside
 from wwft.db import now, pop_notices
-from wwft.eligibility import Places, hiring_places, region_verdict, zone_overlap
+from wwft.eligibility import country_name, hiring_places, zone_overlap
 from wwft.employers import Employer, ats_listings, employer_stage
 from wwft.extraction.models import Practical
 from wwft.extraction.salary import pay_country
@@ -48,6 +48,7 @@ from wwft.packs import (
 from wwft.packs.localities import Gazetteer
 from wwft.pipeline import STAGE_ORDER, Candidate, PipelineContext, set_aside_counts, stage
 from wwft.rank import ACCEPTED_WORK_MODES, Commute, mode_acts
+from wwft.residence import Residence
 from wwft.scoring import commute, score_stage
 from wwft.settings import (
     SETTINGS,
@@ -338,8 +339,7 @@ AD_TEXT_UNAVAILABLE = (
 class Judge:
     filters: SearchFilters
     families: list[Any]
-    work_rights: list[str]  # empty: no remote job is set aside for its region
-    places: Places
+    residence: Residence  # without work rights no remote job is set aside for its region
     query_ids: set[int] | None
     skills: set[str]
     today: date
@@ -375,27 +375,19 @@ class Judge:
         return [reason for check in checks if (reason := check(job, flags))], flags
 
     def _region(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
-        if job["remote"] != "remote" or not self.work_rights:
+        if job["remote"] != "remote" or not self.residence.work_rights:
             return None
-        # Open when any listing that states a region is open to you; each region stays as evidence.
-        stated = (listing["fields"].get("hiring_region") for listing in job["listings"])
-        regions = [region.strip() for region in stated if region and region.strip()]
-        if not regions:  # a listing that states no region never outvotes one that restricts
-            return None
-        verdicts: dict[str, list[str]] = {}
-        for region in regions:
-            verdicts.setdefault(region_verdict(region, self.work_rights, self.places), []).append(region)
-        if "open" in verdicts:
-            return None
-        if "unrecognised" in verdicts:
-            quote = "; ".join(dict.fromkeys(verdicts["unrecognised"]))
-            flags.append(Message.of("job.region_unrecognised", "hiring region not recognised", quote))
-            return None
-        if not self.respect_regions:
-            return None
-        return Message.of(
-            "job.region_restricted", "region restricted", "; ".join(dict.fromkeys(verdicts["restricted"]))
-        )
+        listings = (listing["fields"] for listing in job["listings"])
+        found = self.residence.of_job(listings, job["extraction"].residence)
+        if found.verdict == "unclear":
+            flags.append(Message.of("job.region_unrecognised", "hiring region not recognised", found.quote))
+        elif found.verdict == "country":
+            country = " or ".join(sorted(map(country_name, found.countries)))
+            message = "hires in {country}, check you can live elsewhere"
+            flags.append(Message.of("job.hires_in_country", message, found.quote, country=country))
+        elif found.verdict == "elsewhere" and self.respect_regions:
+            return Message.of("job.region_restricted", "region restricted", found.quote)
+        return None
 
     def _zone(self, job: dict[str, Any], flags: list[Message]) -> Message | None:
         if job["remote"] != "remote" or self.min_overlap_hours is None:
@@ -734,8 +726,14 @@ def _judge(store: Store, filters: SearchFilters, packs: list[MarketPack], querie
     return Judge(
         filters.model_copy(update={"locations": places}),
         all_families(packs),
-        current(store.conn, "work_rights") or [],
-        hiring_places((pack.region_names for pack in packs), current(store.conn, "remote.region_coverage")),
+        Residence(
+            frozenset(pack.country.lower() for pack in packs),
+            current(store.conn, "work_rights") or [],
+            hiring_places(
+                (pack.region_names for pack in packs), current(store.conn, "remote.region_coverage")
+            ),
+            Gazetteer(packs),
+        ),
         jobs.matching_ids(store.conn, filters.query) | queried if filters.query.strip() else None,
         set(current(store.conn, "skills") or []),
         date.today(),

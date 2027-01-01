@@ -96,6 +96,7 @@ class Extraction(BaseModel):
     spoken_languages: list[SpokenLanguage] = Field(default_factory=list)
     primary_stack: list[Skill] = Field(default_factory=list)  # required stack skills of a tech role
     region_restriction: Stated[str] | None = None
+    residence: list[Stated[str]] = Field(default_factory=list)  # where the ad says you must live
     compliance: list[Stated[Compliance]] = Field(default_factory=list)  # flags only (finding 19)
 
     def quotes(self) -> list[str]:
@@ -110,5 +111,5 @@ class Extraction(BaseModel):
         found += [self.salary.field_disagrees] if self.salary and self.salary.field_disagrees else []
         found += self.seniority_inferred.quotes if self.seniority_inferred else []
         many: list[Quoted] = [*self.contract_type, *self.skills, *self.spoken_languages, *self.practical]
-        many += [*self.certificates, *self.agency_signals, *self.compliance]
+        many += [*self.certificates, *self.agency_signals, *self.compliance, *self.residence]
         return found + [item.quote for item in many]
