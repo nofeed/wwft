@@ -6,11 +6,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
-from typing import Literal, TypedDict
+from typing import TypedDict
 
 from wwft.claims import normalize
 
-Region = Literal["open", "restricted", "unrecognised"]
 # A time zone an ad states ("CET +/- 3 hours", "GMT+1", "European time zones") is not a hiring region.
 _ONE_ZONE = (
     r"\b(CET|CEST|EET|EEST|WET|WEST|BST|GMT|UTC|PST|PDT|EST|EDT|CST|CDT|MST|MDT)\b"
@@ -167,6 +166,21 @@ def country_named(name: str) -> str | None:
     return code and code.upper()
 
 
+def country_name(code: str) -> str:
+    """The English name of a lowercase country code."""
+    return _data()["countries"][code][0]
+
+
+@cache
+def _state_names() -> frozenset[str]:
+    return frozenset(normalize(name) for names in _data()["states"].values() for name in names)
+
+
+def names_state(text: str) -> bool:
+    """A state names its country but is a place in it ("Remote, California")."""
+    return any(name in _state_names() for name in core_places().pattern.findall(_plain(text)))
+
+
 def country_stated(country: str | None) -> str | None:
     """The uppercase ISO code of the country a source's field states by code or name; None for other text."""
     code = (country or "").strip()
@@ -196,24 +210,6 @@ def split_zone(stated: str | None) -> tuple[str | None, str | None]:
     rest = _EMPTY_PARENS.sub(" ", _ZONE.sub(" ", text))
     region = " ".join(rest.split()).strip(" ,;/-+") if zones else text
     return (region if re.search(r"\w", region) else None), ("; ".join(zones) or None)
-
-
-def region_verdict(hiring_region: str | None, work_rights: list[str], known: Places) -> Region:
-    """Open when the stated region is empty or a place it names covers your rights; restricted when
-    every word of it is a place and none covers them; unrecognised ("Non-EU", "USA, Milan", "Berlin")
-    otherwise: shown with a flag, never set aside."""
-    text = (hiring_region or "").strip()
-    if not text:
-        return "open"
-    named = known.named(text)
-    rights = {country for right in work_rights for country in blocs().get(right, {right})}
-    if known.negated(text):
-        return "unrecognised"
-    if any(rights & covered for covered in named):
-        return "open"
-    if known.unnamed(text):
-        return "unrecognised"
-    return "restricted" if named else "open"  # nothing but glue ("Remote", "Hybrid") states no region
 
 
 def _abbreviation_range(name: str, sign: str | None, number: str | None) -> tuple[float, float]:

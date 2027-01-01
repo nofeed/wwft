@@ -2,6 +2,15 @@
 
 All notable changes to wwft. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.3] - 2027-01-01
+
+### Changed
+
+- A remote job tied to a place abroad ("Madrid, Spain", "must be based in Spain") is set aside.
+- A remote job open to a whole country you may work in ("Remote, Spain") is shown with a note to check you
+  can live elsewhere.
+- A remote job in a town whose country nobody states ("Berlin") is shown with "hiring region not recognised".
+
 ## [0.1.2] - 2026-12-30
 
 ### Changed

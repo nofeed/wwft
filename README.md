@@ -181,15 +181,17 @@ skipped with "rate limited until" a time (feeds serve their last fetch for up to
 source failing never stops the others. Remote-only boards run when `remote` is anything but `onsite`, and Adzuna then also
 makes one remote call per market (`it:remote`: the pack's remote words, no place; never cached) and
 it is switched off alone with `adzuna:it:remote` in `sources.disabled`. A remote job is
-not tied to your markets: it is set aside only when the region its source states names countries or
-regions none of which cover your `work_rights` ("USA Only" for someone with EU rights), and the
-reason quotes that wording. Worldwide, Europe, EU or no stated region pass (EEA and Swiss rights
+not tied to your markets; what counts is where it makes you live. It is set aside when its source states a
+place in another country ("Madrid, Spain"), or only countries and regions your `work_rights` don't cover
+("USA Only" for someone with EU rights), and the reason quotes that wording. A whole country you may work in
+("Remote, Spain") is shown with the note "hires in Spain, check you can live elsewhere". An ad that says
+"must be based in Spain" wins over the source. A place in your markets, Worldwide, Europe, EU or no stated
+place pass (EEA and Swiss rights
 satisfy EU and EEA ads; `remote.region_coverage` replaces the countries of a region, e.g.
 `eu: at, be, ch`); a time zone it states (CET, GMT+1) is kept as the job's `stated_zone` and never
 restricts, but a remote job whose stated zone shares fewer than `remote.min_overlap_hours` (default 4)
 working hours (9 to 18) with your computer's time zone gets a flag; a region naming no place wwft knows is shown with the flag "hiring region not
-recognised". Only a stated remote region counts: an office location ("London, United Kingdom") is
-not one. Places are every ISO country plus regions such as EMEA, LATAM or APAC, named in English and
+recognised", as is a town whose country nobody states ("Berlin"). Places are every ISO country plus regions such as EMEA, LATAM or APAC, named in English and
 Italian; packs can add names. With `work_rights` unset or `remote.respect_region_restrictions` off,
 nothing is set aside for region. Setup proposes `work_rights` from your locations (Milano suggests
 eu; Norway would suggest eea) and stores it, lowercase, only when you confirm it.

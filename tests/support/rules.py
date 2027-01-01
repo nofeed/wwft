@@ -5,7 +5,10 @@ from datetime import date
 
 from wwft.eligibility import hiring_places
 from wwft.hard_filters import Rules
+from wwft.packs import installed_packs
+from wwft.packs.localities import Gazetteer
 from wwft.pay import ECB_SNAPSHOT, Floors
+from wwft.residence import Residence
 from wwft.search import Judge
 
 NO_FLOORS = Floors(
@@ -31,8 +34,12 @@ def rules(**changes):
     return replace(NO_RULES, **changes)
 
 
+def residence(work_rights=(), places=None):
+    """Someone whose market is Italy."""
+    packs = installed_packs()
+    return Residence(frozenset({"it"}), list(work_rights), places or hiring_places([], {}), Gazetteer(packs))
+
+
 def judge(filters, work_rights=(), families=(), skills=(), rules=NO_RULES):
-    places = hiring_places([], {})
-    return Judge(
-        filters, list(families), list(work_rights), places, None, set(skills), date.today(), None, {}, rules
-    )
+    lives = residence(work_rights)
+    return Judge(filters, list(families), lives, None, set(skills), date.today(), None, {}, rules)
